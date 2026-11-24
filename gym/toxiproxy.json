@@ -1,0 +1,8 @@
+[
+  { "name": "gateway-to-checkout", "listen": "0.0.0.0:18001", "upstream": "checkout:8000", "enabled": true },
+  { "name": "gateway-to-cart", "listen": "0.0.0.0:18002", "upstream": "cart:8000", "enabled": true },
+  { "name": "checkout-to-cart", "listen": "0.0.0.0:18003", "upstream": "cart:8000", "enabled": true },
+  { "name": "checkout-to-payment", "listen": "0.0.0.0:18004", "upstream": "payment:8000", "enabled": true },
+  { "name": "payment-to-postgres", "listen": "0.0.0.0:15432", "upstream": "gym-postgres:5432", "enabled": true },
+  { "name": "cart-to-redis", "listen": "0.0.0.0:16379", "upstream": "gym-redis:6379", "enabled": true }
+]

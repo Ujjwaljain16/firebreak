@@ -1,0 +1,16 @@
+[project]
+name = "gymkit"
+version = "0.1.0"
+description = "Incident Gym: shared app factory, telemetry wiring and fault flags"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "fastapi>=0.165.0",
+    "uvicorn>=0.38.0",
+    "opentelemetry-distro>=0.59b0",
+    "opentelemetry-exporter-otlp-proto-http>=1.38.0",
+    "opentelemetry-instrumentation-fastapi>=0.59b0",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.7,<0.12.0"]
+build-backend = "uv_build"

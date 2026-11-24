@@ -2,6 +2,32 @@
 # Host ports bind to 127.0.0.1 only. Never publish 6379 or 5432 here (D-019).
 name: firebreak
 
+# Shared by every gym service (decisions.md D-030)
+x-gym-otel-env: &gym-otel-env
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  OTEL_TRACES_EXPORTER: otlp
+  OTEL_METRICS_EXPORTER: otlp
+  OTEL_LOGS_EXPORTER: otlp
+  OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED: "true"
+  # 5 s export keeps scenario timelines tight; the SDK default is 60 s
+  OTEL_METRIC_EXPORT_INTERVAL: "5000"
+  OTEL_SEMCONV_STABILITY_OPT_IN: http,database
+  # Gym control traffic must never show up in the telemetry Firebreak investigates
+  OTEL_PYTHON_FASTAPI_EXCLUDED_URLS: "healthz,_faults"
+  # gymkit instruments FastAPI itself (to drop ASGI send/receive spans); avoid doing it twice
+  OTEL_PYTHON_DISABLED_INSTRUMENTATIONS: fastapi
+  GYM_FAULT_TOKEN: ${GYM_FAULT_TOKEN:-gym-dev-fault-token}
+
+x-gym-service: &gym-service
+  profiles: [gym]
+  mem_limit: 256m
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=2)"]
+    interval: 5s
+    timeout: 3s
+    retries: 20
+
 services:
   otel-lgtm:
     profiles: [gym]
@@ -22,7 +48,28 @@ services:
       retries: 30
       start_period: 20s
 
-  # Gym database. Internal network only: no host port (5432 belongs to the local Postgres service).
+  # Every service-to-service and service-to-store hop goes through Toxiproxy, one proxy per edge
+  # (gym/toxiproxy.json). The aliases give each hop a service-like hostname, so telemetry never
+  # names the fault tool (decisions.md D-032).
+  toxiproxy:
+    profiles: [gym]
+    image: ghcr.io/shopify/toxiproxy:2.13.0@sha256:5d3dae09bc185dcc5ff6cf43abf6062a4a720aff0c4306a471e773acdcd107aa
+    command: ["-host=0.0.0.0", "-config=/config/toxiproxy.json"]
+    volumes:
+      - ../gym/toxiproxy.json:/config/toxiproxy.json:ro
+    ports:
+      - "127.0.0.1:8474:8474" # control API (gym runner and tests only)
+    networks:
+      default:
+        aliases: [checkout-svc, cart-svc, payment-svc, payment-db, cart-redis]
+    mem_limit: 64m
+    healthcheck:
+      test: ["CMD", "/toxiproxy-cli", "list"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # Gym stores. Internal network only: no host ports (5432 and 6379 belong to the owner's services).
   gym-postgres:
     profiles: [gym]
     image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
@@ -39,38 +86,74 @@ services:
       timeout: 3s
       retries: 20
 
-  payment:
+  gym-redis:
     profiles: [gym]
-    build: ../gym/services/payment
-    image: firebreak-gym/payment:dev
-    environment:
-      OTEL_SERVICE_NAME: payment
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
-      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
-      OTEL_TRACES_EXPORTER: otlp
-      OTEL_METRICS_EXPORTER: otlp
-      OTEL_LOGS_EXPORTER: otlp
-      OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED: "true"
-      # 5 s export keeps scenario timelines tight; the SDK default is 60 s
-      OTEL_METRIC_EXPORT_INTERVAL: "5000"
-      OTEL_SEMCONV_STABILITY_OPT_IN: http,database
-      # Gym control traffic must never show up in the telemetry Firebreak investigates
-      OTEL_PYTHON_FASTAPI_EXCLUDED_URLS: "healthz,_faults"
-      # The app instruments FastAPI itself (to drop ASGI send/receive spans); avoid doing it twice
-      OTEL_PYTHON_DISABLED_INSTRUMENTATIONS: fastapi
-      GYM_DB_URL: postgresql://gym:gym@gym-postgres:5432/gym
-      DB_POOL_MAX: "10"
-      GYM_FAULT_TOKEN: ${GYM_FAULT_TOKEN:-gym-dev-fault-token}
-    ports:
-      - "127.0.0.1:8082:8000"
-    mem_limit: 256m
-    depends_on:
-      gym-postgres:
-        condition: service_healthy
-      otel-lgtm:
-        condition: service_healthy
+    image: redis:8-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    mem_limit: 128m
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=2)"]
-      interval: 5s
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
       timeout: 3s
       retries: 20
+
+  gateway:
+    <<: *gym-service
+    build: { context: ../gym, args: { SERVICE: gateway } }
+    image: firebreak-gym/gateway:dev
+    environment:
+      <<: *gym-otel-env
+      OTEL_SERVICE_NAME: gateway
+      CHECKOUT_URL: http://checkout-svc:18001
+      CART_URL: http://cart-svc:18002
+    ports:
+      - "127.0.0.1:8080:8000" # the gym's public entry point
+    depends_on:
+      toxiproxy: { condition: service_healthy }
+      otel-lgtm: { condition: service_healthy }
+
+  checkout:
+    <<: *gym-service
+    build: { context: ../gym, args: { SERVICE: checkout } }
+    image: firebreak-gym/checkout:dev
+    environment:
+      <<: *gym-otel-env
+      OTEL_SERVICE_NAME: checkout
+      CART_URL: http://cart-svc:18003
+      PAYMENT_URL: http://payment-svc:18004
+    ports:
+      - "127.0.0.1:8081:8000"
+    depends_on:
+      toxiproxy: { condition: service_healthy }
+      otel-lgtm: { condition: service_healthy }
+
+  payment:
+    <<: *gym-service
+    build: { context: ../gym, args: { SERVICE: payment } }
+    image: firebreak-gym/payment:dev
+    environment:
+      <<: *gym-otel-env
+      OTEL_SERVICE_NAME: payment
+      GYM_DB_URL: postgresql://gym:gym@payment-db:15432/gym
+      DB_POOL_MAX: "10"
+    ports:
+      - "127.0.0.1:8082:8000"
+    depends_on:
+      gym-postgres: { condition: service_healthy }
+      toxiproxy: { condition: service_healthy }
+      otel-lgtm: { condition: service_healthy }
+
+  cart:
+    <<: *gym-service
+    build: { context: ../gym, args: { SERVICE: cart } }
+    image: firebreak-gym/cart:dev
+    environment:
+      <<: *gym-otel-env
+      OTEL_SERVICE_NAME: cart
+      REDIS_URL: redis://cart-redis:16379/0
+    ports:
+      - "127.0.0.1:8083:8000"
+    depends_on:
+      gym-redis: { condition: service_healthy }
+      toxiproxy: { condition: service_healthy }
+      otel-lgtm: { condition: service_healthy }

@@ -67,7 +67,9 @@ def test_release_manifest_maps_to_compose_variables() -> None:
     assert releases.env_for("checkout", "1.4.1") == {
         "CHECKOUT_VERSION": "1.4.1",
         "CHECKOUT_PRICE_CHECK_MODE": "per_item",
+        "CHECKOUT_CHARGE_CURRENCY": "EUR",
     }
+    assert releases.env_for("checkout", "1.5.0")["CHECKOUT_CHARGE_CURRENCY"] == "eur"
     assert releases.env_for("payment", "1.4.0") == {"PAYMENT_VERSION": "1.4.0"}
     with pytest.raises(KeyError, match="no release"):
         releases.env_for("checkout", "9.9.9")

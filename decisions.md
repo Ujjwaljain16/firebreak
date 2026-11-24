@@ -53,6 +53,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | D-037 | `gym_control`: faults, releases and reset live with the Gym; deploys emit OTLP events | Accepted | M1 |
 | D-038 | Payment pool: warm floor of 4; `pool_max` swaps the pool because `resize()` can't shrink | Accepted | M1 |
 | D-039 | Scenario runner: drift pre-flight, fresh telemetry, timeline, `for:` alerts, three records | Accepted | M1 |
+| D-040 | Diagnosis contract, scoring (AC@k, pass^k, scenario-level bootstrap), heuristic baseline | Accepted | M1 |
 | P-001 | Log template mining: drain3 vs in-house | Pending | M2 |
 | P-002 | Second model provider for fallback | Pending | M2/M3 |
 | P-003 | Embedding model + whether a reranker earns its place | Pending | M6 |
@@ -381,6 +382,26 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Consequences:** a scenario takes ~60 s (backend) + timeline + alert + observation; `db-latency-01` is about 5 minutes. Scored runs happen where drift ≤1% (CI today). Timeline events can land up to one 5 s tick late, and deploys are stamped when they complete, so ground truth records actual times (red herring scheduled 45 s, recorded 52.9 s). **The end-of-run reset emits its own rollback deploy event after the window closes**, so M2's change tools must scope queries to the incident window, not "the last N minutes".
 - **First end-to-end run (laptop, unscored):** `db-latency-01` fired `GatewayCheckoutSlow` 46 s after the fault (gateway checkout p95 = 2.1 s); drift −4.72%, so it was correctly recorded `scored: false`; the backend started clean; the Gym was clean afterwards.
 - **Revisit when:** M7 needs faults held open during remediation, or backend recreation becomes the bottleneck for suite runtime.
+
+## D-040: The diagnosis contract, how it's scored, and the baseline to beat
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** M1.7 needs one output shape for every agent, a scorer that can't be gamed by repetition, and a non-LLM baseline, before any LLM code exists (D-002).
+- **Decision:**
+  1. **`firebreak.domain.Diagnosis`** (Firebreak's first runtime model; `pydantic` and `httpx` become its first runtime dependencies). It has `agent`, `status` (`diagnosed` / `no_fault` / `inconclusive`), and hypotheses ranked by confidence (validated), each with service, fault class, confidence, summary and evidence IDs. The fault-class vocabulary must equal the Gym's: a unit test parses the Gym's `FaultClass` from source with `ast` (Firebreak can't import it) and fails on any divergence.
+  2. **Scoring** (`firebreak.evals.scoring`):
+     - AC@1 / AC@3 on the root-cause service.
+     - Fault-class accuracy on the top hypothesis only.
+     - `no_fault` scenarios are right only for a `no_fault` diagnosis.
+     - A run whose alert never fired counts as a **miss, never skipped**.
+     - pass^k uses τ-bench's estimator C(c,k)/C(n,k), reported at k = n.
+     - Headline numbers are a **macro mean over scenarios**, with a 95% percentile bootstrap **resampling scenarios** (2,000 resamples, seeded). Repetitions of one scenario aren't independent, so resampling runs would overstate confidence. With one scenario the interval is degenerate, and the report says so.
+  3. **Reports** (`evals/reports/<UTC>-<suite>-<agent>.md`, committed at milestone exits): overall table with CIs, per-scenario table, per-run table, `git describe --dirty`, and an **unscored banner** whenever any run had drift above 1%.
+  4. **Heuristic baseline** (`firebreak.baselines.heuristic`, `heuristic-v1`): from the alert time and Prometheus only, it compares each service's p95 latency and 5xx ratio at the alert against two minutes earlier. Score = max(relative latency rise, 20 × error-ratio rise), with a 5 ms latency floor; nothing above 0.5 means `no_fault`; error-dominated rises are called `dependency_unavailable`, latency ones `dependency_latency`. It's deliberately what a first dashboard shows, and it's the bar the agent must clear.
+  5. **Driver** (`poe eval [--suite] [--agent] [-k] [--allow-drift]`; `python -m firebreak.evals score <run_dirs>` re-scores). It runs each scenario through the Gym's own environment, hands the agent only `alert.json`, writes `diagnosis.json` beside the run records, then scores.
+- **Layers:** `firebreak.evals` sits above everything; `firebreak.baselines` is a sibling of `firebreak.graph` (an alternative "agent").
+- **Known limitation:** evidence-validity scoring waits for M2's evidence store (the heuristic cites nothing).
+- **First eval (`evals/reports/20261124T1416Z-gym-v0-heuristic.md`, k=2, one run scored):** the heuristic got `db-latency-01` right both times (AC@1 100%). In a latency cascade the deepest service has the largest *relative* rise (payment p95 0.017 → 2.35 s vs checkout 0.04 → 2.40 s), and the red-herring deploy changed no metric. **This scenario is easy for a dashboard rule, so M1.8 must add scenarios where the largest relative change points at the wrong service.** Otherwise the benchmark can't show an agent's value (the known critique that RCA benchmarks often make the root cause the loudest symptom).
+- **Revisit when:** a scenario's root cause is a store rather than a service (score components too), or the macro mean hides per-scenario regressions that matter.
 
 ---
 

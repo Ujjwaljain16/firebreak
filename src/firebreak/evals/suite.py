@@ -1,0 +1,116 @@
+"""Run a scenario suite against an agent and report the scores.
+
+The gym is driven through its own environment (`uv run --directory gym ...`): Firebreak cannot
+import gym_control, by design (decisions.md D-037). An agent sees only `alert.json` and live
+telemetry; `ground_truth.json` is read by the scorer alone.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from firebreak.baselines import heuristic
+from firebreak.domain.diagnosis import Diagnosis
+from firebreak.evals.report import render
+from firebreak.evals.scoring import RunScore, load_run, summarise
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+GYM_DIR = REPO_ROOT / "gym"
+SCENARIOS = GYM_DIR / "scenarios"
+REPORTS = REPO_ROOT / "evals" / "reports"
+PROMETHEUS_URL = os.environ.get("FIREBREAK_PROMETHEUS_URL", "http://127.0.0.1:9090")
+
+type Agent = Callable[[dict[str, Any]], Diagnosis]
+
+
+def _heuristic(alert: dict[str, Any]) -> Diagnosis:
+    prometheus = heuristic.Prometheus(PROMETHEUS_URL)
+    try:
+        return heuristic.diagnose(alert, prometheus)
+    finally:
+        prometheus.close()
+
+
+AGENTS: dict[str, Agent] = {"heuristic": _heuristic}
+
+
+def scenario_ids(suite: str) -> list[str]:
+    ids = sorted(p.stem for p in (SCENARIOS / suite).glob("*.yaml"))
+    if not ids:
+        raise FileNotFoundError(f"no scenarios in {SCENARIOS / suite}")
+    return ids
+
+
+def _run(argv: list[str], cwd: Path | None = None) -> str:
+    # The gym has its own venv; an inherited VIRTUAL_ENV only makes uv warn
+    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
+    result = subprocess.run(  # noqa: S603 - argv built from constants and validated ids
+        argv, capture_output=True, text=True, check=True, env=env, cwd=cwd
+    )
+    return result.stdout
+
+
+def run_scenario(scenario_id: str, allow_drift: bool) -> Path:
+    uv = shutil.which("uv")
+    if uv is None:
+        raise RuntimeError("uv not found on PATH")
+    argv = [
+        uv,
+        "run",
+        "--directory",
+        str(GYM_DIR),
+        "--frozen",
+        "--all-packages",
+        "python",
+        "-m",
+        "gym_control",
+        "run",
+        scenario_id,
+    ]
+    if allow_drift:
+        argv.append("--allow-drift")
+    return Path(json.loads(_run(argv))["out_dir"])
+
+
+def diagnose_run(run_dir: Path, agent: Agent) -> Diagnosis | None:
+    alert_file = run_dir / "alert.json"
+    if not alert_file.exists():
+        return None
+    diagnosis = agent(json.loads(alert_file.read_text(encoding="utf-8")))
+    (run_dir / "diagnosis.json").write_text(diagnosis.model_dump_json(indent=2), encoding="utf-8")
+    return diagnosis
+
+
+def git_describe() -> str:
+    git = shutil.which("git")
+    if git is None:
+        return "unknown"
+    try:
+        return _run([git, "describe", "--always", "--dirty", "--abbrev=7"], cwd=REPO_ROOT).strip()
+    except subprocess.CalledProcessError:
+        return "unknown"
+
+
+def write_report(suite: str, agent: str, k: int, run_dirs: list[Path]) -> Path:
+    scores: list[RunScore] = [load_run(d) for d in run_dirs]
+    summary = summarise(scores)
+    REPORTS.mkdir(parents=True, exist_ok=True)
+    path = REPORTS / f"{datetime.now(UTC):%Y%m%dT%H%MZ}-{suite}-{agent}.md"
+    path.write_text(render(suite, agent, k, summary, scores, git_describe()), encoding="utf-8")
+    return path
+
+
+def run_suite(suite: str, agent_name: str, k: int, allow_drift: bool) -> Path:
+    agent = AGENTS[agent_name]
+    run_dirs: list[Path] = []
+    for scenario_id in scenario_ids(suite):
+        for _ in range(k):
+            run_dir = run_scenario(scenario_id, allow_drift)
+            diagnose_run(run_dir, agent)
+            run_dirs.append(run_dir)
+    return write_report(suite, agent_name, k, run_dirs)

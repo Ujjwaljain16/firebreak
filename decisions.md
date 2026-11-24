@@ -47,6 +47,9 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | D-031 | Gym services are ruff-linted but not type-checked by the root pyright | Accepted | M1 |
 | D-032 | Gym becomes a uv workspace with a shared `gymkit` package and one Dockerfile | Accepted | M1 |
 | D-033 | One Toxiproxy proxy per edge, hidden behind service-like DNS aliases | Accepted | M1 |
+| D-034 | Gym workspace gets its own pytest + pyright, wired into `poe check`/`poe test` | Accepted | M1 |
+| D-035 | Load generator: seeded, open-loop, untraced, in its own compose profile | Accepted | M1 |
+| D-036 | Docker Desktop VM clock drift: pace on the wall clock; the runner must check drift | Accepted | M1 |
 | P-001 | Log template mining: drain3 vs in-house | Pending | M2 |
 | P-002 | Second model provider for fallback | Pending | M2/M3 |
 | P-003 | Embedding model + whether a reranker earns its place | Pending | M6 |
@@ -305,6 +308,36 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Measured:** whole Gym about 1.5 GiB (otel-lgtm 1.21 GiB; each Python service 55–63 MiB; Postgres 59 MiB; Redis and Toxiproxy about 6 MiB each).
 - **Consequences:** Ports 8080–8083 and 8474 must be free on the host. Store names in telemetry (`payment-db`, `cart-redis`) are the aliases, not container names.
 - **Revisit when:** a fault needs to hit traffic Toxiproxy can't see (in-process faults are service flags instead).
+
+## D-034: The Gym gets its own tests and type checks
+- **Date:** 2026-11-24 · **Status:** Accepted (supersedes D-031)
+- **Context:** D-031's trigger fired (four Gym services). The load generator also has pure logic (a seeded schedule and the request mix) that needs unit tests, and Gym code can't be imported from the root venv.
+- **Decision:** The Gym workspace root defines a `dev` group (pytest, pyright, `httpx2`). `poe check` adds `uv lock --check --directory gym` and `uv run --directory gym --frozen --all-packages pyright` (standard mode over `common/src`, `loadgen/src`, `services`, `tests`). `poe test` adds the Gym pytest run. A second pre-commit hook checks `gym/uv.lock`. CI picks all of this up through `poe`.
+- **Findings:** pyright reported 0 errors on the existing Gym code. Starlette 1.x deprecates `httpx` for `TestClient` in favour of `httpx2` (2.16.2 on PyPI), so the dev group uses `httpx2`. The services still use `httpx` at runtime.
+- **Consequences:** `poe check`/`poe test` build a second venv (`gym/.venv`) on first run. The editor may still flag Gym imports if it isn't pointed at that venv; the CLI gates are authoritative.
+- **Revisit when:** Gym checks slow `poe check` noticeably, or the Gym needs strict typing.
+
+## D-035: Load generator design
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** Scenarios need steady, comparable traffic, and the done-check is ±10% of target rate for 5 minutes. A load generator can also quietly corrupt the benchmark, by hiding latency or by appearing in telemetry.
+- **Decision:**
+  1. **Seeded plan.** Arrival times (Poisson, `expovariate(rps)`) and actions depend only on the seed, never on responses. The same seed replays the same request sequence.
+  2. **Open-loop.** Requests start on schedule regardless of earlier responses. In-flight requests are capped (default 200), and an over-cap request is counted as `dropped`, never delayed. A closed-loop client slows with the system and hides exactly the latency incidents produce (coordinated omission).
+  3. **Realistic journeys.** Mix is 50% add-item, 25% view-cart, 25% checkout; at most 50 open carts; new-cart probability 0.6 (above the checkout share, so the cart pool doesn't run dry and skew the mix).
+  4. **Untraced.** No OpenTelemetry in the load generator. Real users arrive untraced, and a `loadgen` service in the topology would give the agent a clue in traffic-spike scenarios. The service graph shows the caller as `user`.
+  5. **Its own compose profile `load`.** `poe load --rps N [--duration S] [--seed K]`, `poe load-stop`. `poe up` never starts traffic. Progress goes to stdout as JSON lines (sent/ok/4xx/5xx/transport errors/dropped/in-flight/p50/p95), which otel-lgtm doesn't collect, so the agent never sees it.
+- **Verified by unit tests:** determinism by seed; arrival count within 1% over 100k requests; mix within ±2%; cart-journey consistency; open-loop behaviour against a slow mock (5 sent + the rest dropped, on schedule).
+- **Revisit when:** a scenario needs a rate ramp inside one run (today the runner restarts the generator with a new rate).
+
+## D-036: Docker Desktop clock drift on the dev laptop
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** The M1.4 soak showed the gateway at ~17.7 rps against a 20 rps target. Prometheus matched the generator's own counts exactly, so the shortfall was in pacing. Measured against the host over 60 s (`docker exec` probes): inside the Docker Desktop VM, `CLOCK_MONOTONIC`/`CLOCK_BOOTTIME` ran **−9.7%** (54.4 s per 60.2 s of host time). The wall clock ran slow too, but was periodically **stepped** forward to the host's (about +3.3 s every ~30 s; +2.9 s ahead at the end of the probe). The generator paced on `time.monotonic()`, so it sent 20 rps "by its own clock", which was about 18 real rps.
+- **Decision:**
+  1. The generator paces on `time.time()` (the clock all telemetry timestamps use), with sleeps capped at 1 s and re-checked so a backward step can't stall it. On a healthy clock this is identical to monotonic pacing. On the drifting VM it keeps the measured rate on target, at the cost of a small catch-up burst after each forward step.
+  2. **The scenario runner (M1.6) gets an environment pre-flight:** measure container-vs-host clock drift (the same probe) and refuse to record a scored run when drift exceeds 1%. A wall-clock step in the middle of a request inflates the span's duration by the step (about 3 s here). That would plant fake latency outliers in exactly the signals the agent reads.
+- **Not changed:** the host or Docker Desktop configuration. The cause (Hyper-V/WSL2 timekeeping, possibly power-state related) is outside the repo, and fixing it means touching system settings, which is the owner's call.
+- **Consequences:** Until drift is fixed or proven absent, latency-based scenarios on this laptop are suspect. CI (GitHub-hosted Linux) has no Docker Desktop VM; the pre-flight will show whether it drifts there.
+- **Revisit when:** the pre-flight shows drift ≤1% here (for example after a Docker Desktop restart, a power-plan change, or on charger), or scenarios move to a Linux host.
 
 ---
 

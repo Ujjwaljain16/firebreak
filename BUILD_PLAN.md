@@ -113,17 +113,17 @@ Effort figures are rough guesses for focused part-time work, used only to spot o
 ### M0: Foundation (~3–5 days)
 **Goal:** an empty but strict repo whose gates and CI already work.
 
-- [ ] **M0.1 Repo init.** `D:\Projects\Hack\firebreak`, `git init -b main`, `.gitignore` (Python, `.venv`, `.env*` except `.env.example`, `node_modules`, `evals/runs/`), README stub, move in `firebreak-research-report.md` → `docs/report.md`, `decisions.md`, `BUILD_PLAN.md`.
+- [x] **M0.1 Repo init.** (`c8af240`; added `.gitattributes` to keep LF line endings across Windows and Linux CI) `D:\Projects\Hack\firebreak`, `git init -b main`, `.gitignore` (Python, `.venv`, `.env*` except `.env.example`, `node_modules`, `evals/runs/`), README stub, move in `firebreak-research-report.md` → `docs/report.md`, `decisions.md`, `BUILD_PLAN.md`.
   *Done when:* `git status` is clean after the first commit; the report, decisions and plan are in the repo.
-- [ ] **M0.2 Python project.** `uv init --package --python 3.13` → `src/firebreak/` with `py.typed`. Dev deps only: pytest, pytest-asyncio, hypothesis, ruff, pyright, poethepoet, import-linter, pre-commit. **Compatibility probe (D-006):** `uv pip compile` the planned runtime set (langgraph, langchain, langchain-anthropic, langgraph-checkpoint-postgres, langchain-mcp-adapters, mcp, fastapi, pydantic, psycopg[binary], sqlalchemy, alembic, pgvector, langsmith, opentelemetry-sdk, httpx) for 3.13 *without* adding them to the project.
+- [x] **M0.2 Python project.** (`fe2aef4`; the probe resolved on Linux and Windows for 3.13. Finding: MCP adapters hold `mcp` at 1.x, see P-010) `uv init --package --python 3.13` → `src/firebreak/` with `py.typed`. Dev deps only: pytest, pytest-asyncio, hypothesis, ruff, pyright, poethepoet, import-linter, pre-commit. **Compatibility probe (D-006):** `uv pip compile` the planned runtime set (langgraph, langchain, langchain-anthropic, langgraph-checkpoint-postgres, langchain-mcp-adapters, mcp, fastapi, pydantic, psycopg[binary], sqlalchemy, alembic, pgvector, langsmith, opentelemetry-sdk, httpx) for 3.13 *without* adding them to the project.
   *Done when:* `uv run python -c "import firebreak"` works, and the probe resolves (output saved to the PR description). If it fails, add a decision entry.
-- [ ] **M0.3 Gates.** Ruff config; pyright strict for `src`; pytest config (asyncio mode auto, markers `integration`, `live`); poe tasks `check`, `test`, `test-int`, `up`, `down`. import-linter contracts over placeholder subpackages: `domain`, `graph`, `harness`, `tools`, `memory`, `security`, `telemetry`, `api`. Each is an empty `__init__.py`, which is enough for the contracts to bind. `sgconfig.yml` with a first rule: ban `print(` in `src/`.
+- [x] **M0.3 Gates.** (`fe2aef4`; deviations: the `up`/`down` tasks move to M1.1 with the first compose file; the first ast-grep rule is the provider-SDK ban, since ruff's T20 already bans `print`; actionlint added to `check`, D-025) Ruff config; pyright strict for `src`; pytest config (asyncio mode auto, markers `integration`, `live`); poe tasks `check`, `test`, `test-int`, `up`, `down`. import-linter contracts over placeholder subpackages: `domain`, `graph`, `harness`, `tools`, `memory`, `security`, `telemetry`, `api`. Each is an empty `__init__.py`, which is enough for the contracts to bind. `sgconfig.yml` with a first rule: ban `print(` in `src/`.
   *Done when:* `uv run poe check` passes. Deliberately violate one contract and one ast-grep rule, see each fail, then revert.
-- [ ] **M0.4 Pre-commit.** ruff (lint+format), gitleaks (secrets), `uv lock --check`, end-of-file/trailing-whitespace.
+- [x] **M0.4 Pre-commit.** (`aa25de0`; gitleaks pin details in D-026) ruff (lint+format), gitleaks (secrets), `uv lock --check`, end-of-file/trailing-whitespace.
   *Done when:* committing a fake key like `ANTHROPIC_API_KEY=sk-ant-test...` in a scratch file is blocked by gitleaks.
-- [ ] **M0.5 CI.** `.github/workflows/ci.yml`: checkout + `astral-sh/setup-uv`, both pinned by commit SHA (D-023); `uv sync --frozen`; `poe check`; `poe test`. Run `actionlint` locally.
+- [~] **M0.5 CI.** (`d280a31`; actionlint clean locally. The first GitHub run waits on the remote, Q3) `.github/workflows/ci.yml`: checkout + `astral-sh/setup-uv`, both pinned by commit SHA (D-023); `uv sync --frozen`; `poe check`; `poe test`. Run `actionlint` locally.
   *Done when:* actionlint is clean; CI is green on GitHub (after you OK the first push).
-- [ ] **M0.6 Claude Code project setup.** Project `CLAUDE.md`, `.claude/settings.json` allow-list, `.env.example` (empty keys, comments only).
+- [x] **M0.6 Claude Code project setup.** (`f7a9ed9`) Project `CLAUDE.md`, `.claude/settings.json` allow-list, `.env.example` (empty keys, comments only).
   *Done when:* a fresh session in the repo can answer "how do I run the checks?" from CLAUDE.md alone.
 
 **Exit:** tag `m0-done`.
@@ -248,3 +248,5 @@ A dependency enters in the listed task, or earlier only with a decision entry.
 | Date | Milestone/task | Result | Link |
 |---|---|---|---|
 | 2026-11-24 | Plan + decisions created | — | — |
+| 2026-11-24 | M0.1–M0.4, M0.6 | All 8 gates green from a fresh venv; planted layer/provider violations and a fake Anthropic key were each blocked | `c8af240`..`f7a9ed9` |
+| 2026-11-24 | M0.5 | Workflow written and actionlint-clean; not yet run on GitHub (no remote) | `d280a31` |

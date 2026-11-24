@@ -38,6 +38,9 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | D-022 | A2A deferred | Accepted | — |
 | D-023 | Supply-chain hygiene: hash-locked deps, SHA-pinned Actions, digest-pinned images | Accepted | M0 |
 | D-024 | Repo lives outside the home directory | Accepted | M0 |
+| D-025 | Dev CLIs (ast-grep, actionlint, pyright) come from uv.lock, not global installs | Accepted | M0 |
+| D-026 | gitleaks v8.30.1 via pre-commit, built with a pre-commit-managed Go 1.24.11 | Accepted | M0 |
+| D-027 | M0 lands directly on `main`; per-task branches start with the first PR flow | Accepted | M0 |
 | P-001 | Log template mining: drain3 vs in-house | Pending | M2 |
 | P-002 | Second model provider for fallback | Pending | M2/M3 |
 | P-003 | Embedding model + whether a reranker earns its place | Pending | M6 |
@@ -47,6 +50,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | P-007 | Temporal | Pending | Stage 4 only |
 | P-008 | LangSmith vs OTel-native (Langfuse/Phoenix) as primary agent-trace store | Pending | M8 |
 | P-009 | Chart library for evidence plots | Pending | M10 |
+| P-010 | MCP client: `langchain-mcp-adapters` vs the MCP Python SDK 2.x directly | Pending | M5 |
 
 ---
 
@@ -218,6 +222,28 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Decision:** The repo lives at `D:\Projects\Hack\firebreak` as a standalone git repository. `C:\dev\firebreak` was proposed first; you chose the Hack projects folder instead. `D:\Projects\Hack` is not itself a git repo, so there's no nesting.
 - **Revisit when:** you move the project (record it here).
 
+## D-025: Dev CLIs come from the lockfile
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** ast-grep, actionlint and pyright are installed globally on the laptop (via npm and Go), but CI runs on Linux with nothing preinstalled. Global and CI versions would drift.
+- **Decision:** Take them from PyPI as dev dependencies (`ast-grep-cli`, `actionlint-py`, `pyright`), so `uv sync --frozen` gives identical versions locally and in CI. `poe check` runs them all.
+- **Alternatives:** Install in CI with separate setup actions (more pins to maintain, and versions drift from local).
+- **Consequences:** Upgrades go through `uv lock`, like any other dependency.
+- **Revisit when:** a PyPI wrapper lags its upstream release enough to matter.
+
+## D-026: gitleaks pinned to v8.30.1, built with pre-commit's own Go
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** The gitleaks pre-commit hook builds from source. v8.30.1 needs Go ≥ 1.24.11; the laptop has Go 1.23.3 with `GOTOOLCHAIN=local` (deliberately pinned for other tools). `pre-commit autoupdate --freeze` picks v8.30.0, whose go.mod needs Go ≥ 1.25.4.
+- **Decision:** Pin the v8.30.1 commit SHA by hand and set `language_version: 1.24.11`, so pre-commit downloads that Go into its own cache. The system Go is untouched.
+- **Alternatives:** Python `detect-secrets` (weaker provider-specific rules); a Docker-based gitleaks hook (needs Docker running for every commit).
+- **Consequences:** After running `autoupdate`, re-check the gitleaks pin. Verified on 2026-11-24 that a fake Anthropic key is blocked (rule `anthropic-api-key`).
+- **Revisit when:** a newer gitleaks release is reachable from autoupdate and builds with a cached Go.
+
+## D-027: M0 directly on `main`
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** The plan says one branch per task. For the repo bootstrap, the owner chose to keep work on the checked-out branch. There is no remote yet, so there are no PRs to review against.
+- **Decision:** M0 commits go straight to `main` as small atomic commits. The per-task branch + PR flow (`BUILD_PLAN.md` §2) starts once the GitHub remote exists.
+- **Revisit when:** the remote is created (expected at the end of M0 or start of M1).
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)
@@ -248,3 +274,6 @@ LangSmith (default) vs Langfuse/Phoenix via OTel. **Depends on:** free-tier limi
 
 ### P-009: Chart library (M10)
 Pick one when the evidence panel is built. It must render from stored evidence summaries.
+
+### P-010: MCP client library (M5)
+The M0 compatibility probe (2026-11-24) found that `langchain-mcp-adapters` 0.3.2 holds `mcp` at 1.x (resolved 1.30.0), while adapters 0.3.1 resolves alongside `mcp` 2.3.0 (latest). **Decide by:** checking adapter release notes at M5. If the adapters still lag the 2026-07-28 spec support in SDK 2.x, use the MCP SDK directly behind our ToolSpec wrapper (the adapter layer is thin).

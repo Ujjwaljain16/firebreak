@@ -105,10 +105,16 @@ def write_report(suite: str, agent: str, k: int, run_dirs: list[Path]) -> Path:
     return path
 
 
-def run_suite(suite: str, agent_name: str, k: int, allow_drift: bool) -> Path:
+def run_suite(
+    suite: str, agent_name: str, k: int, allow_drift: bool, only: list[str] | None = None
+) -> Path:
     agent = AGENTS[agent_name]
+    ids = scenario_ids(suite)
+    unknown = sorted(set(only or []) - set(ids))
+    if unknown:
+        raise ValueError(f"not in {suite}: {unknown}")
     run_dirs: list[Path] = []
-    for scenario_id in scenario_ids(suite):
+    for scenario_id in [s for s in ids if not only or s in only]:
         for _ in range(k):
             run_dir = run_scenario(scenario_id, allow_drift)
             diagnose_run(run_dir, agent)

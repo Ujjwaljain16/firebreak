@@ -1,0 +1,93 @@
+[project]
+name = "firebreak"
+version = "0.1.0"
+description = "Incident investigation and gated remediation agent with a fault-injection gym"
+readme = "README.md"
+authors = [
+    { name = "Ujjwaljain16", email = "jainujjwal1609@gmail.com" }
+]
+requires-python = ">=3.13,<3.14"
+dependencies = []
+
+[build-system]
+requires = ["uv_build>=0.11.7,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "actionlint-py>=1.7.12.25",
+    "ast-grep-cli>=0.51.3",
+    "hypothesis>=6.170.17",
+    "import-linter>=2.17",
+    "poethepoet>=0.49.0",
+    "pre-commit>=4.7.0",
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+src = ["src", "tests"]
+# docs/ holds illustrative design snippets, not shipped code
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF", "ASYNC", "S", "T20", "PT", "PTH"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+
+[tool.pyright]
+include = ["src", "tests"]
+strict = ["src"]
+pythonVersion = "3.13"
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "--strict-markers --strict-config"
+markers = [
+    "integration: needs Docker services (uv run poe test-int)",
+    "live: calls a real LLM provider and costs money (uv run poe eval)",
+]
+
+# Layer rules from decisions.md D-017. Higher layers may import lower ones, never the reverse;
+# layers joined with "|" are independent siblings and may not import each other.
+[tool.importlinter]
+root_package = "firebreak"
+
+[[tool.importlinter.contracts]]
+name = "Layered architecture"
+type = "layers"
+layers = [
+    "firebreak.api",
+    "firebreak.graph",
+    "firebreak.harness",
+    "firebreak.tools | firebreak.memory",
+    "firebreak.security | firebreak.telemetry",
+    "firebreak.domain",
+]
+
+[tool.poe.tasks]
+fmt = { shell = "ruff format && ruff check --fix", help = "Format and autofix" }
+test = { cmd = "pytest -m \"not integration and not live\" -q", help = "Fast tests: no Docker, network or LLM" }
+test-int = { cmd = "pytest -m integration -q", help = "Integration tests against compose services" }
+
+[tool.poe.tasks.check]
+help = "All static gates (run before every commit)"
+sequence = [
+    { cmd = "ruff check" },
+    { cmd = "ruff format --check" },
+    { cmd = "pyright" },
+    { cmd = "lint-imports" },
+    { cmd = "ast-grep test --skip-snapshot-tests" },
+    { cmd = "ast-grep scan --error" },
+    { cmd = "actionlint" },
+    { cmd = "uv lock --check" },
+]

@@ -1,0 +1,17 @@
+id: provider-sdk-only-in-gateway
+language: python
+severity: error
+message: Model providers may only be used inside firebreak.harness.model_gateway (decisions.md D-005, D-017).
+note: Route the call through the model gateway so budgets, fallback, cost accounting and replay apply.
+files:
+  - src/**/*.py
+ignores:
+  - src/firebreak/harness/model_gateway.py
+  - src/firebreak/harness/model_gateway/**
+rule:
+  any:
+    - pattern: init_chat_model($$$)
+    - kind: import_statement
+      regex: '\b(anthropic|openai|google\.genai|langchain_anthropic|langchain_openai|langchain_google_genai)\b'
+    - kind: import_from_statement
+      regex: '^from\s+(anthropic|openai|google\.genai|langchain_anthropic|langchain_openai|langchain_google_genai)\b'

@@ -1,0 +1,11 @@
+id: provider-sdk-only-in-gateway
+valid:
+  - from langchain_core.messages import HumanMessage
+  - import anthropic_helpers
+  - gateway.invoke(messages)
+invalid:
+  - init_chat_model("anthropic:claude-sonnet-5-5")
+  - import anthropic
+  - from langchain_anthropic import ChatAnthropic
+  - from openai import AsyncOpenAI
+  - import langchain_openai as lco

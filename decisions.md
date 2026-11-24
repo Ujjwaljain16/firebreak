@@ -45,6 +45,8 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | D-029 | Gym telemetry backend: otel-lgtm 0.41.1 digest-pinned, backend APIs published on 127.0.0.1 | Accepted | M1 |
 | D-030 | Gym service conventions: faults don't announce themselves, control traffic is untraced | Accepted | M1 |
 | D-031 | Gym services are ruff-linted but not type-checked by the root pyright | Accepted | M1 |
+| D-032 | Gym becomes a uv workspace with a shared `gymkit` package and one Dockerfile | Accepted | M1 |
+| D-033 | One Toxiproxy proxy per edge, hidden behind service-like DNS aliases | Accepted | M1 |
 | P-001 | Log template mining: drain3 vs in-house | Pending | M2 |
 | P-002 | Second model provider for fallback | Pending | M2/M3 |
 | P-003 | Embedding model + whether a reranker earns its place | Pending | M6 |
@@ -286,6 +288,23 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Decision:** Root `ruff` lints `gym/` (it needs no imports). Root `pyright` covers `src/` (strict) and `tests/` only. Behaviour of Gym code is covered by the integration tests against the real containers.
 - **Alternatives:** Add Gym deps to the root dev group (mixes system-under-test deps into Firebreak's env); per-service pyright runs (extra CI setup for ~150 lines of code today).
 - **Revisit when:** the third Gym service lands, or Gym code grows beyond simple handlers.
+
+## D-032: Gym uv workspace + `gymkit`
+- **Date:** 2026-11-24 · **Status:** Accepted (supersedes D-030 item 7's "own `pyproject.toml` + `uv.lock` per service")
+- **Context:** M1.3 adds the third and fourth Gym services. By the template rule ("abstract on the third copy"), the copied plumbing would now exist four times: the app factory, FastAPI instrumentation with `exclude_spans`, the `X-Trace-Id` middleware, and the token-guarded `/_faults`. A leak fix applied to one copy and missed in another would quietly corrupt the benchmark.
+- **Decision:** `gym/` is a uv workspace (virtual root, members `common` + `services/*`) with **one** `gym/uv.lock`. `gymkit` (`gym/common`) provides `create_app(service, faults, lifespan)`, `BaseFaults` and `FaultSwitch`; services subclass `BaseFaults` for their own flags. One `gym/Dockerfile` with `ARG SERVICE` runs `uv sync --frozen --package gym-<service>`, so each image installs only its own dependencies.
+- **Alternatives:** Keep copying (four places to fix every leak); one shared image for all services (bigger images, every service carries every client library).
+- **Consequences:** Changing gymkit rebuilds all Gym images, which takes about 12 s with the uv cache mount. D-031 still applies: root pyright doesn't type-check `gym/`. The editor shows unresolved-import warnings there, and they're harmless.
+- **Revisit when:** a service needs a different Python or base image.
+
+## D-033: One Toxiproxy proxy per edge, behind service-like aliases
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** Faults must be injectable on any single hop (for example checkout→cart slow while gateway→cart is fine). Telemetry must not reveal the fault tool, so client span URLs and `server.address` can't say `toxiproxy`.
+- **Decision:** Six proxies in `gym/toxiproxy.json`, one per caller→callee edge: `gateway-to-checkout`, `gateway-to-cart`, `checkout-to-cart`, `checkout-to-payment`, `payment-to-postgres`, `cart-to-redis`. The Toxiproxy container carries network aliases (`checkout-svc`, `cart-svc`, `payment-svc`, `payment-db`, `cart-redis`), and services connect to `<alias>:<edge port>`. The control API is on `127.0.0.1:8474`. Services are published on loopback for tests and fault control: gateway 8080 (public entry), checkout 8081, payment 8082, cart 8083. Gym Redis 8 has no host port (6379 is the owner's) and no persistence.
+- **Verified:** tests assert the exact proxy→upstream map with no toxics left behind, and that no span attribute in a full checkout trace contains "toxiproxy". Tempo's service graph (`traces_service_graph_request_total`) shows the real topology with alias names: `user→gateway`, `gateway→{checkout,cart}`, `checkout→{cart,payment}`, `payment→payment-db`, `cart→cart-redis`. M6's topology sync can read it directly.
+- **Measured:** whole Gym about 1.5 GiB (otel-lgtm 1.21 GiB; each Python service 55–63 MiB; Postgres 59 MiB; Redis and Toxiproxy about 6 MiB each).
+- **Consequences:** Ports 8080–8083 and 8474 must be free on the host. Store names in telemetry (`payment-db`, `cart-redis`) are the aliases, not container names.
+- **Revisit when:** a fault needs to hit traffic Toxiproxy can't see (in-process faults are service flags instead).
 
 ---
 

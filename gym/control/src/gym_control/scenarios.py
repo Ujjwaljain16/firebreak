@@ -1,0 +1,124 @@
+"""Scenario specs: the load, the timeline of faults, the alert, and the ground truth.
+
+A scenario's ground truth is written for the scorer only. It must never reach Firebreak.
+"""
+
+from pathlib import Path
+from typing import Annotated, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+# Kept in step with Firebreak's diagnosis vocabulary (scored in M1.7)
+type FaultClass = Literal[
+    "deploy_regression",
+    "dependency_latency",
+    "dependency_unavailable",
+    "resource_exhaustion",
+    "config_error",
+    "traffic_spike",
+    "no_fault",
+]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class ToxicFault(_Strict):
+    kind: Literal["toxic"]
+    proxy: str
+    type: Literal["latency", "timeout", "reset_peer", "bandwidth", "slow_close"]
+    attributes: dict[str, int]
+    stream: Literal["downstream", "upstream"] = "downstream"
+    toxicity: float = Field(default=1.0, ge=0.0, le=1.0)
+
+
+class ProxyDownFault(_Strict):
+    kind: Literal["proxy_down"]
+    proxy: str
+
+
+class FlagFault(_Strict):
+    kind: Literal["flags"]
+    service: str
+    flags: dict[str, float | int | None]
+
+
+class DeployFault(_Strict):
+    kind: Literal["deploy"]
+    service: str
+    version: str
+
+
+type Fault = Annotated[
+    ToxicFault | ProxyDownFault | FlagFault | DeployFault, Field(discriminator="kind")
+]
+
+
+class TimelineEvent(_Strict):
+    at_s: float = Field(ge=0, description="Seconds after load starts")
+    role: Literal["cause", "red_herring"]
+    fault: Fault
+
+
+class LoadSpec(_Strict):
+    rps: float = Field(gt=0, le=200)
+    seed: int
+
+
+class AlertRule(_Strict):
+    name: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9]+$")
+    expr: str
+    for_s: float = Field(ge=0)
+    severity: Literal["critical", "warning", "info"]
+    service: str
+    summary: str
+    timeout_s: float = Field(default=300, gt=0)
+
+
+class GroundTruth(_Strict):
+    root_cause_service: str | None
+    fault_class: FaultClass
+    root_cause_component: str | None = None
+    notes: str = ""
+
+
+class Scenario(_Strict):
+    id: str = Field(pattern=r"^[a-z0-9-]+$")
+    description: str
+    load: LoadSpec
+    timeline: list[TimelineEvent]
+    alert: AlertRule
+    ground_truth: GroundTruth
+    observe_after_alert_s: float = Field(default=60, ge=0)
+    tags: list[str] = []
+
+    @model_validator(mode="after")
+    def _causes_match_ground_truth(self) -> "Scenario":
+        causes = [e for e in self.timeline if e.role == "cause"]
+        if self.ground_truth.fault_class == "no_fault":
+            if causes or self.ground_truth.root_cause_service is not None:
+                raise ValueError("a no_fault scenario has no cause events and no root cause")
+        elif not causes or self.ground_truth.root_cause_service is None:
+            raise ValueError("a fault scenario needs a cause event and a root_cause_service")
+        return self
+
+    @property
+    def first_cause_at_s(self) -> float | None:
+        causes = [e.at_s for e in self.timeline if e.role == "cause"]
+        return min(causes) if causes else None
+
+
+def load_scenario(path: Path) -> Scenario:
+    scenario = Scenario.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    if scenario.id != path.stem:
+        raise ValueError(f"scenario id {scenario.id!r} must match its file name {path.stem!r}")
+    return scenario
+
+
+def find_scenario(root: Path, scenario_id: str) -> Path:
+    matches = sorted(root.rglob(f"{scenario_id}.yaml"))
+    if len(matches) != 1:
+        raise FileNotFoundError(f"expected one {scenario_id}.yaml under {root}, found {matches}")
+    return matches[0]

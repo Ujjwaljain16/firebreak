@@ -79,10 +79,10 @@ layers = [
 
 [tool.poe.tasks]
 fmt = { shell = "ruff format && ruff check --fix", help = "Format and autofix" }
-test-int = { cmd = "pytest -m \"integration and not soak\" -q", help = "Integration tests against compose services" }
 test-soak = { cmd = "pytest -m soak -q", help = "Long-running checks against the gym (minutes)" }
 up = { cmd = "docker compose -f deploy/compose.yaml --profile gym up -d --wait", help = "Start the gym stack and wait until healthy" }
 down = { cmd = "docker compose -f deploy/compose.yaml --profile gym --profile load down", help = "Stop the gym stack and any load (volumes kept)" }
+gym-reset = { cmd = "uv run --directory gym --frozen --all-packages python -m gym_control reset", help = "Clear every fault and redeploy baselines" }
 load-stop = { cmd = "docker compose -f deploy/compose.yaml --profile gym --profile load rm -sf loadgen", help = "Stop the load generator" }
 
 [tool.poe.tasks.load]
@@ -94,6 +94,13 @@ args = [
     { name = "seed", default = "1", help = "Traffic seed; same seed replays the same requests" },
 ]
 env = { LOAD_RPS = "${rps}", LOAD_DURATION_S = "${duration}", LOAD_SEED = "${seed}" }
+
+[tool.poe.tasks.test-int]
+help = "Integration tests against the running gym (Firebreak and gym-control)"
+sequence = [
+    { cmd = "pytest -m \"integration and not soak\" -q" },
+    { cmd = "uv run --directory gym --frozen --all-packages pytest -m integration -q" },
+]
 
 [tool.poe.tasks.check]
 help = "All static gates (run before every commit)"
@@ -115,5 +122,5 @@ sequence = [
 help = "Fast tests: no Docker, network or LLM (Firebreak and gym unit tests)"
 sequence = [
     { cmd = "pytest -m \"not integration and not live\" -q" },
-    { cmd = "uv run --directory gym --frozen --all-packages pytest -q" },
+    { cmd = "uv run --directory gym --frozen --all-packages pytest -m \"not integration\" -q" },
 ]

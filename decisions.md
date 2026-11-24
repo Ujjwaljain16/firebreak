@@ -43,6 +43,8 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | D-027 | M0 lands directly on `main`; per-task branches start with the first PR flow | Accepted | M0 |
 | D-028 | From M1: one branch and PR per task; `main` changes only through PRs with green CI | Accepted | M1 |
 | D-029 | Gym telemetry backend: otel-lgtm 0.41.1 digest-pinned, backend APIs published on 127.0.0.1 | Accepted | M1 |
+| D-030 | Gym service conventions: faults don't announce themselves, control traffic is untraced | Accepted | M1 |
+| D-031 | Gym services are ruff-linted but not type-checked by the root pyright | Accepted | M1 |
 | P-001 | Log template mining: drain3 vs in-house | Pending | M2 |
 | P-002 | Second model provider for fallback | Pending | M2/M3 |
 | P-003 | Embedding model + whether a reranker earns its place | Pending | M6 |
@@ -261,6 +263,29 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Alternatives:** Separate Prometheus/Loki/Tempo/Grafana containers (more config, more memory); querying only through Grafana's datasource proxy (couples Firebreak's tools to Grafana auth before M5's Grafana MCP needs it).
 - **Consequences:** Ports 3000/3100/3200/4317/4318/9090 must stay free on the host. Binding to loopback keeps them off the LAN.
 - **Revisit when:** the Gym's total memory under load (re-measured at M1.8) pushes the laptop budget, or the M5 MCP path replaces direct API access.
+
+## D-030: Gym service conventions
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** The Gym is the ground truth for every eval. If its telemetry leaks the answer, scores measure nothing. Leaks include a log saying "injected error", or traces of the runner calling `/_faults`. `payment` is the first service, and later ones copy it.
+- **Decision:**
+  1. **Faults look real.** Injected failures log what a real failure would say ("processor returned an unexpected error"). A test asserts no payment log matches `inject|fault|gym` during a fault.
+  2. **Control and health traffic are untraced.** `OTEL_PYTHON_FASTAPI_EXCLUDED_URLS="healthz,_faults"`. A test asserts Tempo finds `/charges` but never `/_faults`.
+  3. **`/_faults` needs a token** (`X-Gym-Fault-Token`, from `GYM_FAULT_TOKEN`, dev default in compose). It is defence in depth: Firebreak has no tool that could call it anyway (D-014).
+  4. **FastAPI is instrumented in code** with `exclude_spans=["receive","send"]`, and auto-instrumentation for FastAPI is disabled. `exclude_spans` has no environment variable; I tried `OTEL_PYTHON_FASTAPI_EXCLUDE_SPANS` and it did nothing (confirmed in the installed 0.66b2 source). Without it, each request carried 4 extra spans of pure noise. The SDK, exporters, psycopg and logging still come from `opentelemetry-instrument`.
+  5. **Stable semconv** (`OTEL_SEMCONV_STABILITY_OPT_IN=http,database`) and a 5 s metric export interval, so scenario timelines are tight.
+  6. **`X-Trace-Id` response header** on every request, so the load generator and tests can find exact traces.
+  7. Each service has its own `pyproject.toml` + `uv.lock`, a digest-pinned `python:3.13-slim` base, uv copied from a digest-pinned image, a non-root user, and a 256 MiB memory limit. Its API is published on `127.0.0.1` (payment: 8082).
+- **Observed names (the M2 tools rely on these):** `http_server_request_duration_seconds_*` with labels `service_name`, `http_route`, `http_response_status_code`; `db_client_operation_duration_seconds_*` (from psycopg); `db_client_connection_wait_time_seconds_*` (ours, named per semconv instead of the plan's `db_pool_wait_seconds`). DB spans carry `db.system.name=postgresql` and `db.query.text`.
+- **Measured:** payment 56 MiB, gym-postgres 37 MiB. otel-lgtm rose from ~570 MiB idle to 1.2 GiB after two test rounds (limit 2 GiB). Watch it at M1.8.
+- **Consequences:** New services copy `payment` (template rule: abstract on the third copy). Leak tests are copied with them.
+- **Revisit when:** the third service is added (extract shared bits), or a fault type needs a signal these conventions hide.
+
+## D-031: Gym code is linted, not type-checked, by the root tooling
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** Gym service dependencies (FastAPI, psycopg, OpenTelemetry) live in each service's lockfile and container, not in the root venv. Root pyright would report every import as missing.
+- **Decision:** Root `ruff` lints `gym/` (it needs no imports). Root `pyright` covers `src/` (strict) and `tests/` only. Behaviour of Gym code is covered by the integration tests against the real containers.
+- **Alternatives:** Add Gym deps to the root dev group (mixes system-under-test deps into Firebreak's env); per-service pyright runs (extra CI setup for ~150 lines of code today).
+- **Revisit when:** the third Gym service lands, or Gym code grows beyond simple handlers.
 
 ---
 

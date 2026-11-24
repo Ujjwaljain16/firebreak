@@ -13,6 +13,7 @@ from gym_control.scenarios import (
     DeployFault,
     Fault,
     FlagFault,
+    LoadChange,
     ProxyDownFault,
     Scenario,
     ToxicFault,
@@ -72,6 +73,8 @@ def test_scenario_file_references_only_real_gym_parts(path: Path) -> None:
                 assert event.fault.service in RELEASES.services(), event.fault
             case DeployFault():
                 RELEASES.env_for(event.fault.service, event.fault.version)
+            case LoadChange():
+                assert event.role == "red_herring", "a load change is never the cause"
     assert scenario.alert.service in RELEASES.services()
     if scenario.ground_truth.root_cause_service is not None:
         assert scenario.ground_truth.root_cause_service in RELEASES.services()

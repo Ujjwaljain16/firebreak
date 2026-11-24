@@ -50,6 +50,8 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | D-034 | Gym workspace gets its own pytest + pyright, wired into `poe check`/`poe test` | Accepted | M1 |
 | D-035 | Load generator: seeded, open-loop, untraced, in its own compose profile | Accepted | M1 |
 | D-036 | Docker Desktop VM clock drift: pace on the wall clock; the runner must check drift | Accepted | M1 |
+| D-037 | `gym_control`: faults, releases and reset live with the Gym; deploys emit OTLP events | Accepted | M1 |
+| D-038 | Payment pool: warm floor of 4; `pool_max` swaps the pool because `resize()` can't shrink | Accepted | M1 |
 | P-001 | Log template mining: drain3 vs in-house | Pending | M2 |
 | P-002 | Second model provider for fallback | Pending | M2/M3 |
 | P-003 | Embedding model + whether a reranker earns its place | Pending | M6 |
@@ -338,6 +340,32 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Not changed:** the host or Docker Desktop configuration. The cause (Hyper-V/WSL2 timekeeping, possibly power-state related) is outside the repo, and fixing it means touching system settings, which is the owner's call.
 - **Consequences:** Until drift is fixed or proven absent, latency-based scenarios on this laptop are suspect. CI (GitHub-hosted Linux) has no Docker Desktop VM; the pre-flight will show whether it drifts there.
 - **Revisit when:** the pre-flight shows drift ≤1% here (for example after a Docker Desktop restart, a power-plan change, or on charger), or scenarios move to a Linux host.
+
+## D-037: Fault control lives with the Gym, and deploys look like a CD system
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** M1.5 needs one place that can break the Gym and put it back, for the scenario runner (M1.6) and tests. The agent must never be able to reach it: an agent that can clear faults "fixes" incidents by cheating.
+- **Decision:**
+  1. **`gym_control`** is a Gym workspace member (`gym/control`). It holds a `ToxiproxyClient` (toxics, enable/disable, reset), a `FlagClient` (token-guarded `/_faults`), a `Deployer`, and a `Gym` facade with `reset()`/`status()`. There's a CLI (`python -m gym_control status|reset`, `poe gym-reset`). Firebreak's package lives in the root environment and cannot import it: that's a structural boundary, not a convention. The scenario runner and the scorer talk to Firebreak through files/CLI/HTTP, as a real environment would.
+  2. **Releases, not flags, for code changes.** `gym/releases.toml` maps each service release to the config it ships with. Baseline is `1.4.0`; `checkout 1.4.1` re-reads the cart once per line item (an N+1 regression); `checkout 1.4.2` is a benign release for red herrings. A deploy recreates only that service (`compose up -d --no-deps --wait`) with `<SERVICE>_VERSION` plus the release config. Every service reports `service.version` in its telemetry resource.
+  3. **Deploy events are OTLP logs from `deploy-pipeline`** ("deployed checkout 1.4.1 (previous 1.4.0)", plus `deployment.*` attributes). That replaces the plan's `deploy_events` table, which Firebreak could never have read because the Gym's Postgres isn't published. The M2 "changes" tools read Loki, as they would read a real CD system's events.
+  4. **The running version is read from the container** (`docker inspect` → `service.version`), not held in memory, so a fresh process (CLI, next scenario) sees the truth.
+- **Verified:** 8 unit tests (exact Toxiproxy requests, flag token and unknown-service guard, manifest → compose variables, deploy recreates only the target and emits the event, version read from the container). 5 integration tests that apply → observe → reset each fault:
+  - a latency toxic slows only its own edge;
+  - a disabled Redis proxy takes the cart down until reset;
+  - `pool_max=1` serialises payment;
+  - `checkout 1.4.1` does 4 cart reads for a 3-item cart, with `service.version=1.4.1` and a deploy event in Loki, and 1 read again after reset;
+  - `reset()` restores everything.
+- **Risk noted for M5:** the Gym's source, including `releases.toml`, lives in this repo. If Firebreak ever gets GitHub read access to *this* repo, it could read the fault catalogue. The GitHub MCP integration must point at a separate repo, or be scoped away from `gym/`.
+- **Revisit when:** a scenario needs faults on a hop Toxiproxy can't see, or a release needs an image change rather than config.
+
+## D-038: Payment's connection pool, and why the pool fault swaps it
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** The first `pool_max` test showed the fault was a **no-op**: under a 200 ms database toxic, 8 concurrent charges took the same time with `pool_max=1` as with the full pool. Two causes, both found by measuring:
+  1. With `min_size=1` the pool grew one slow handshake at a time, so it ran on about one connection anyway.
+  2. `psycopg_pool.AsyncConnectionPool.resize()` only limits future growth. It never closes open connections (read in the installed source), so shrinking does nothing.
+- **Decision:** Payment keeps a warm floor (`DB_POOL_MIN=4`, max 10, 5 s acquire timeout), as production pools do. The `pool_max` fault builds a pool of the new size, swaps it in, and closes the old one (in-flight work finishes on it), like a config change plus reconnect. It's a no-op when the size is unchanged, so `reset()` stays cheap.
+- **Measured (single runs):** with a 200 ms toxic, one charge takes ~0.8 s (four round trips) and 8 concurrent take ~1.3 s (real concurrency). The integration test now asserts that `pool_max=1` makes 8 charges more than twice as slow as the full pool, and at least 1.6 s (with a 100 ms toxic, chosen to stay under the 5 s acquire timeout).
+- **Revisit when:** a scenario needs gradual pool degradation rather than a step.
 
 ---
 

@@ -52,6 +52,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | D-036 | Docker Desktop VM clock drift: pace on the wall clock; the runner must check drift | Accepted | M1 |
 | D-037 | `gym_control`: faults, releases and reset live with the Gym; deploys emit OTLP events | Accepted | M1 |
 | D-038 | Payment pool: warm floor of 4; `pool_max` swaps the pool because `resize()` can't shrink | Accepted | M1 |
+| D-039 | Scenario runner: drift pre-flight, fresh telemetry, timeline, `for:` alerts, three records | Accepted | M1 |
 | P-001 | Log template mining: drain3 vs in-house | Pending | M2 |
 | P-002 | Second model provider for fallback | Pending | M2/M3 |
 | P-003 | Embedding model + whether a reranker earns its place | Pending | M6 |
@@ -366,6 +367,20 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Decision:** Payment keeps a warm floor (`DB_POOL_MIN=4`, max 10, 5 s acquire timeout), as production pools do. The `pool_max` fault builds a pool of the new size, swaps it in, and closes the old one (in-flight work finishes on it), like a config change plus reconnect. It's a no-op when the size is unchanged, so `reset()` stays cheap.
 - **Measured (single runs):** with a 200 ms toxic, one charge takes ~0.8 s (four round trips) and 8 concurrent take ~1.3 s (real concurrency). The integration test now asserts that `pool_max=1` makes 8 charges more than twice as slow as the full pool, and at least 1.6 s (with a 100 ms toxic, chosen to stay under the 5 s acquire timeout).
 - **Revisit when:** a scenario needs gradual pool degradation rather than a step.
+
+## D-039: How a scenario runs
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** M1.6 turns a scenario file into a reproducible incident plus the records the scorer and Firebreak need. Two M1.4 findings shape it: test residue persists in the telemetry backend, and the laptop's Docker VM clock drifts (D-036).
+- **Decision:**
+  1. **Scenario files** (`gym/scenarios/<suite>/<id>.yaml`, Pydantic with `extra=forbid`). Each has load (rps, seed), a **timeline** of faults at offsets from load start with role `cause` or `red_herring`, an alert rule (PromQL `expr`, `for_s`, timeout), ground truth (root-cause service, fault class, component), and an observation window. A validator requires a cause iff `fault_class != no_fault`. A unit "scenario lint" checks every file references only real proxies, services and releases.
+  2. **Pre-flight:** `gym_control drift` (moved here from `scripts/clock_drift.py`, so CI and the runner share one implementation). Drift above 1% refuses the run unless `--allow-drift`, which records `"scored": false`.
+  3. **Clean slate:** `reset()` plus **recreating otel-lgtm** (its data lives in the container), so the agent never sees residue from tests or earlier scenarios. It costs about 60 s per scenario. The alternative, time-window scoping, would rely on every agent query being perfectly scoped.
+  4. **Alerts like Prometheus:** evaluated every 5 s from the first cause event (or after 60 s of load for no-fault scenarios), firing after `for_s` continuous seconds. Payload shape is Alertmanager webhook v4 (D-010).
+  5. **Three records** in `evals/runs/<UTC stamp>-<id>/`: `alert.json` (what Firebreak receives; only when the alert fired), `ground_truth.json` (scorer only, never given to Firebreak), and `run.json` (outcome, scored flag, drift, window, git SHA). The Gym is reset in a `finally`, whether the run fires, times out or crashes.
+  6. **Faults are cleared when the run ends.** M2 diagnoses from the recorded window, since telemetry persists until the next scenario. Holding a fault open for live remediation is M7's need, not built now.
+- **Consequences:** a scenario takes ~60 s (backend) + timeline + alert + observation; `db-latency-01` is about 5 minutes. Scored runs happen where drift ≤1% (CI today). Timeline events can land up to one 5 s tick late, and deploys are stamped when they complete, so ground truth records actual times (red herring scheduled 45 s, recorded 52.9 s). **The end-of-run reset emits its own rollback deploy event after the window closes**, so M2's change tools must scope queries to the incident window, not "the last N minutes".
+- **First end-to-end run (laptop, unscored):** `db-latency-01` fired `GatewayCheckoutSlow` 46 s after the fault (gateway checkout p95 = 2.1 s); drift −4.72%, so it was correctly recorded `scored: false`; the backend started clean; the Gym was clean afterwards.
+- **Revisit when:** M7 needs faults held open during remediation, or backend recreation becomes the bottleneck for suite runtime.
 
 ---
 

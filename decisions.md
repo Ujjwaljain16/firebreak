@@ -1,0 +1,250 @@
+# Firebreak: decision log
+
+Every non-obvious technical decision goes here, at the moment it's made, by the change that makes it. One entry per decision. Entries are never edited after the fact: to change course, add a new entry and mark the old one `Superseded by D-xxx`.
+
+**Entry format.** Context (what forced the decision) · Decision · Alternatives considered · Consequences (including what gets harder) · Revisit when (a concrete trigger, not "later").
+
+**Statuses.** `Accepted` · `Pending` (named, but not decided until its milestone needs it) · `Superseded by D-xxx`.
+
+**Rule of thumb.** If a reviewer could reasonably ask "why did you do it this way?", it belongs here. Library versions and formatting choices don't, unless they constrain something.
+
+---
+
+## Index
+
+| ID | Decision | Status | Milestone |
+|---|---|---|---|
+| D-001 | Build Firebreak (incident investigation + remediation) with its own Incident Gym | Accepted | — |
+| D-002 | Gym and scorer are built before any agent | Accepted | M1 |
+| D-003 | LangGraph is the graph runtime; the harness is built in-house around it | Accepted | M3–M4 |
+| D-004 | PostgreSQL (+pgvector) is the only datastore until measurements say otherwise | Accepted | M2 |
+| D-005 | No LiteLLM; thin in-house model gateway over `init_chat_model` | Accepted | M2 |
+| D-006 | Python 3.13 managed by uv; single installable package | Accepted | M0 |
+| D-007 | Task runner is poethepoet, not Make | Accepted | M0 |
+| D-008 | Roadmap re-sequenced: FastAPI arrives in M3, Gym-control MCP server in M5 | Accepted | — |
+| D-009 | Gym services written in Python/FastAPI, in their own compose profile and database | Accepted | M1 |
+| D-010 | Gym runner raises alerts itself from PromQL; no Alertmanager in the Gym | Accepted | M1 |
+| D-011 | One Postgres driver everywhere: psycopg 3 | Accepted | M2 |
+| D-012 | Native telemetry tools first; MCP adapters later behind the same interface | Accepted | M2/M5 |
+| D-013 | Findings must cite stored evidence IDs; only the tool gateway writes evidence | Accepted | M2 |
+| D-014 | The executor is deterministic code holding the only write credentials | Accepted | M7 |
+| D-015 | Checkpoint durability `sync` by default | Accepted | M3 |
+| D-016 | In-house Postgres scheduler (SKIP LOCKED + leases + timers); no Celery/Temporal | Accepted | M3 |
+| D-017 | Layer boundaries enforced in CI (import-linter + ast-grep rules) | Accepted | M0/M2 |
+| D-018 | No live LLM calls in default tests; record/replay cassettes in the gateway | Accepted | M2 |
+| D-019 | Host ports: Postgres on 5433, nothing published on 6379 | Accepted | M1 |
+| D-020 | Single decision log (this file) instead of a docs/adr folder | Accepted | M0 |
+| D-021 | Frontend is React + Vite SPA, not Next.js | Accepted | M10 |
+| D-022 | A2A deferred | Accepted | — |
+| D-023 | Supply-chain hygiene: hash-locked deps, SHA-pinned Actions, digest-pinned images | Accepted | M0 |
+| D-024 | Repo lives outside the home directory | Accepted | M0 |
+| P-001 | Log template mining: drain3 vs in-house | Pending | M2 |
+| P-002 | Second model provider for fallback | Pending | M2/M3 |
+| P-003 | Embedding model + whether a reranker earns its place | Pending | M6 |
+| P-004 | Auth provider for the UI/API | Pending | M9 |
+| P-005 | Staging host | Pending | M11 |
+| P-006 | Redis introduction | Pending | M11 / stage 3 |
+| P-007 | Temporal | Pending | Stage 4 only |
+| P-008 | LangSmith vs OTel-native (Langfuse/Phoenix) as primary agent-trace store | Pending | M8 |
+| P-009 | Chart library for evidence plots | Pending | M10 |
+
+---
+
+## D-001: Build Firebreak with its own Incident Gym
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** Needed a portfolio project that requires real agent architecture: open-ended investigation, parallel work, gated side effects, durable execution, memory, and ground-truth evaluation. See `docs/report.md` §4–5, where ten candidates were scored.
+- **Decision:** Build an incident investigation and gated remediation system, plus a fault-injection testbed (the Gym) that gives ground truth for every scenario.
+- **Alternatives:** VulnTriage (57/70: dual-use friction, expensive ground truth), CI Medic (55/70: crowded with first-party products).
+- **Consequences:** We must maintain a realistic Gym, and it becomes half the project. The agent has to beat classical RCA baselines or we report that it doesn't.
+- **Revisit when:** after M4, if multi-agent investigation shows no measurable gain over the single agent and no other angle is credible.
+
+## D-002: Gym and scorer before any agent
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** Agent work without a fixed benchmark produces anecdotes, not evidence. Every later decision (multi-agent, verifier, memory) needs to be measured.
+- **Decision:** M1 delivers the Gym, ground-truth scenarios, a deterministic scorer and a non-LLM heuristic baseline. No LLM code is written before that.
+- **Alternatives:** Build the agent first and add evals later (the common path; leads to unmeasured claims).
+- **Consequences:** The first visible "AI" result arrives in M2, not M0. Accepted.
+- **Revisit when:** never for the ordering. Scenario content evolves under versioned suites.
+
+## D-003: LangGraph is the graph runtime; the harness is ours
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** We need explicit state, parallel fan-out (`Send`), subgraphs, checkpoints and interrupts in Python. LangGraph 1.x provides these; 1.2.24 was current on PyPI on 2026-11-24.
+- **Decision:** Use LangGraph for graph execution and persistence. Build the scheduler, budgets, tool gateway, policy, evidence store, action ledger and context assembler ourselves.
+- **Alternatives:** OpenAI Agents SDK, Google ADK, MS Agent Framework 1.0 (tied to an ecosystem, less explicit graph control); CrewAI (too high-level); hand-rolled state machine (would rebuild checkpoints and interrupts for no gain).
+- **Consequences:** Nodes re-execute from the start on resume, so every side effect must be idempotent and reducers must upsert by deterministic ID. LangGraph has no durable timers, so we implement them in the scheduler.
+- **Revisit when:** a LangGraph release breaks graph semantics we depend on, or stage-4 scale needs Temporal (P-007).
+
+## D-004: Postgres is the only datastore
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** State, queue, checkpoints, vectors, full-text search, row-level security and audit all fit in one transactional store at this scale.
+- **Decision:** PostgreSQL 17 + pgvector (image `pgvector/pgvector:pg17`). Introduced in M2 when the evidence store needs it, not earlier.
+- **Alternatives:** Qdrant/Weaviate (a second store; no transactions with run state); Redis for the queue (loses transactional claims).
+- **Consequences:** One database to back up, protect and scale. Vector scale has a ceiling, but it is far above this workload.
+- **Revisit when:** a load test shows Postgres is the bottleneck, or filtered vector p95 fails a stated SLO.
+
+## D-005: No LiteLLM; thin model gateway
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** LiteLLM was backdoored on PyPI in March 2026 (1.82.7/1.82.8, via a poisoned CI Action), and a second malicious release (1.107.0) was reported in October 2026. The worker will hold production-ish credentials. Provider abstraction already exists in `langchain` `init_chat_model`.
+- **Decision:** `harness/model_gateway.py` provides tiered routing, fallback, cost accounting, budget hooks and record/replay. It sits on `init_chat_model` and the provider packages (`langchain-anthropic` first).
+- **Alternatives:** LiteLLM SDK or proxy (broad provider coverage; large dependency and supply-chain surface).
+- **Consequences:** We write about 200–300 lines and keep a price table in config.
+- **Revisit when:** we need more than three providers, or a hosted gateway is mandated by a deployment target.
+
+## D-006: Python 3.13 via uv; one package
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** The laptop has real CPython 3.11 and 3.13. Its 3.12 is the Microsoft Store stub, so we avoid it. uv 0.11.7 is installed and manages interpreters and hash-locked lockfiles.
+- **Decision:** `requires-python = ">=3.13,<3.14"`, a uv-managed venv, and one installable package `firebreak` under `src/`. The Gym's services live under `gym/` with their own small `pyproject` per image.
+- **Alternatives:** A uv workspace with many packages (premature); Python 3.11 (older typing features); 3.12 (only a store stub on this machine).
+- **Consequences:** Every dependency must ship 3.13 wheels. This is checked in M0 by installing the planned set.
+- **Revisit when:** a must-have dependency lacks 3.13 support.
+
+## D-007: poethepoet as the task runner
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** The report said `make`. Make isn't native on Windows PowerShell, and the same commands must run locally (Windows) and in CI (Linux).
+- **Decision:** Tasks in `[tool.poe.tasks]`: `check`, `test`, `test-int`, `gym`, `eval`, `up`, `down`. Run as `uv run poe <task>`.
+- **Alternatives:** Make (not on Windows by default), `just` (extra install), PowerShell scripts (not portable to CI).
+- **Consequences:** One more dev dependency.
+- **Revisit when:** tasks need features poe lacks.
+
+## D-008: Roadmap re-sequenced to build only what each step needs
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** The report's M0 included FastAPI and M1 a Gym-control MCP server. Neither is used until later. FastAPI is first needed for webhooks, runs and SSE (M3); an MCP server is first needed when tools move to MCP (M5).
+- **Decision:** M0 = repo, tooling, CI, package skeleton only. M1 = Gym + scorer (controlled from a CLI). M2 = single agent run from a CLI. FastAPI arrives in M3. The Gym-control MCP server arrives in M5.
+- **Alternatives:** Keep the report's ordering (earlier scaffolding that would sit unused).
+- **Consequences:** Early milestones are smaller and every component lands with its first real consumer.
+- **Revisit when:** n/a.
+
+## D-009: Gym services in Python/FastAPI, isolated
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** The Gym needs about five services with OTel instrumentation and fault flags. Firebreak must not end up investigating its own infrastructure.
+- **Decision:** All Gym services use FastAPI with OTel auto-instrumentation plus a few custom metrics. They live in compose profile `gym`, have their **own** Postgres (`gym-postgres`) and Redis (internal network only), and export to one `grafana/otel-lgtm` container.
+- **Alternatives:** Go services (faster and smaller, but a second toolchain); the OpenTelemetry Demo as the main Gym (too heavy for a 16 GB laptop; kept as a held-out suite in M11).
+- **Consequences:** Python services use more memory than Go would. We measure with `docker stats` and set memory limits.
+- **Revisit when:** the Gym's footprint blocks local work.
+
+## D-010: The Gym runner raises alerts itself
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** Real alerting needs Prometheus rule evaluation plus Alertmanager, which adds containers and timing nondeterminism.
+- **Decision:** Each scenario declares its alert condition as PromQL. The runner polls it and, when the condition holds, emits an Alertmanager-v4-format payload (to stdout/file in M1–M2, to the webhook in M3+).
+- **Alternatives:** Real Alertmanager in the Gym.
+- **Consequences:** The ingestion path still accepts the real Alertmanager format, so swapping in real Alertmanager later doesn't touch Firebreak.
+- **Revisit when:** demoing against a real alerting setup (M11).
+
+## D-011: psycopg 3 everywhere
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** `langgraph-checkpoint-postgres` (3.2.1) uses psycopg 3. A second driver (asyncpg) would mean two pools, two sets of settings, and a PgBouncer compatibility matrix twice over.
+- **Decision:** psycopg 3 (async) for app code via SQLAlchemy 2.x Core (not ORM-heavy) + Alembic migrations.
+- **Alternatives:** asyncpg (fast, but a second driver); raw SQL without SQLAlchemy (we'd lose Alembic autogenerate).
+- **Consequences:** At scale, PgBouncer transaction mode needs prepared statements handled. That was flagged in the report §19.5 and is tested when PgBouncer arrives.
+- **Revisit when:** a profiling result points at the driver.
+
+## D-012: Native telemetry tools first, MCP later behind the same interface
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** The Grafana MCP server is the right long-term source, but adding an MCP hop in M2 couples the first agent results to another moving part.
+- **Decision:** M2 tools call the Prometheus/Loki/Tempo HTTP APIs directly. In M5 the Grafana MCP server becomes an alternative backend for the same `ToolSpec`s, and we publish an eval parity check.
+- **Alternatives:** MCP from day one.
+- **Consequences:** Some throwaway HTTP client code (small).
+- **Revisit when:** n/a.
+
+## D-013: Evidence citations are mandatory
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** Agents fabricate tool results. A diagnosis must be auditable.
+- **Decision:** Only the tool gateway writes evidence. Every `Finding` cites ≥1 `evidence_id` that must exist for the run. The UI renders evidence from the store, never from model text. The scorer independently re-checks citations.
+- **Consequences:** Prompts and schemas must be designed around citations from the first agent (M2).
+- **Revisit when:** n/a.
+
+## D-014: Deterministic executor
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** Agents that read attacker-influenced logs must not be able to change state (Rule of Two).
+- **Decision:** State changes happen only in `harness/action_ledger.py`. It runs typed catalogue actions with allow-listed params, after the policy check and approval. It is the only module that loads write credentials.
+- **Consequences:** Novel fixes outside the catalogue need a human. That is intended.
+- **Revisit when:** n/a.
+
+## D-015: `sync` checkpoint durability by default
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Decision:** `durability="sync"` for all runs. Large payloads live in the evidence store, so checkpoints stay small.
+- **Revisit when:** M8 measurements show checkpointing is a meaningful share of latency. Then benchmark `async` for read-only phases (a planned write-up).
+
+## D-016: In-house Postgres scheduler
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** Runs last minutes to hours, wait on humans and timers, and must resume after crashes.
+- **Decision:** A `runs` table with `FOR UPDATE SKIP LOCKED` claims, heartbeated leases, `wake_at` timers and cancel flags, inside the worker process.
+- **Alternatives:** Celery (ack/visibility semantics are a poor fit for resumable long runs); Temporal (another cluster; P-007); LangSmith Deployment (commercial; hides the harness we want to show).
+- **Revisit when:** stage-4 scale (thousands of concurrent runs) or long-lived runs need code versioning.
+
+## D-017: Layer boundaries enforced in CI
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** "No LLM call outside the gateway" and "no tool call outside the tool gateway" are the safety architecture. Conventions erode over time.
+- **Decision:** `import-linter` contracts: `domain` imports nothing internal; `graph` may not import provider SDKs or HTTP clients; only `harness.model_gateway` imports `langchain_anthropic` etc. Plus `ast-grep` rules for call-level bans (for example `init_chat_model(` outside the gateway). Both run in `poe check`.
+- **Consequences:** Contracts are set up in M0 with placeholder modules, and rules are added as layers appear.
+- **Revisit when:** a contract blocks a legitimate design. Then record the exception here.
+
+## D-018: No live LLM calls in default tests
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Decision:** Unit, behaviour and graph tests use scripted fake models or the gateway's replay cassettes; a cassette miss fails the test. Live-model evals run only via `poe eval` or a label-gated CI job.
+- **Consequences:** Cassettes must be re-recorded when prompts change, which is also how prompt changes become visible in review.
+
+## D-019: Host port hygiene
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** This laptop runs a local PostgreSQL 17 service (5432, manual) and a WSL Redis on 6379 that must not be touched.
+- **Decision:** Firebreak Postgres is published on host **5433**. No container publishes **6379**; the Gym's Redis is internal-only. Grafana goes on 3000, and OTLP on 4317/4318, published only in the `gym` profile.
+- **Revisit when:** another port conflict appears.
+
+## D-020: One decision log
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** The report suggested `docs/adr/NNNN-*.md`. For a solo project, one searchable log is easier to keep current, and keeping it current is what matters.
+- **Decision:** This file is the decision record. Big decisions may get a longer write-up under `docs/experiments/` when they come from an experiment.
+- **Revisit when:** a second regular contributor joins.
+
+## D-021: React + Vite SPA
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Decision:** React + Vite + TypeScript, built with pnpm (installed: 10.25.0). There is no SSR or SEO need, and the backend is FastAPI.
+- **Alternatives:** Next.js (adds a second server for no product reason).
+- **Revisit when:** a server-rendered public page is needed.
+
+## D-022: A2A deferred
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** A2A v1.0 is stable, but it is only useful when another agent delegates to Firebreak.
+- **Revisit when:** a concrete integration (for example an incident-management agent) wants to call Firebreak.
+
+## D-023: Supply-chain hygiene from day one
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Decision:** `uv.lock` committed (hash-locked). GitHub Actions pinned by full commit SHA. Third-party container images pinned by digest once a milestone ships. New dependencies are added only with a decision entry or a one-line justification in the PR. Renovate arrives in M9.
+- **Consequences:** Updates are deliberate and slightly slower.
+
+## D-024: Repo lives outside the home directory
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** `C:\Users\ujjwa` is itself a git repository, so a project created anywhere under it would be nested inside that repo.
+- **Decision:** The repo lives at `D:\Projects\Hack\firebreak` as a standalone git repository. `C:\dev\firebreak` was proposed first; you chose the Hack projects folder instead. `D:\Projects\Hack` is not itself a git repo, so there's no nesting.
+- **Revisit when:** you move the project (record it here).
+
+---
+
+## Pending decisions (decide at the named milestone, with data)
+
+### P-001: Log template mining (M2)
+Options: `drain3` (0.9.11 on PyPI, 2026-11-24; check maintenance activity and 3.13 compatibility) vs a small in-house Drain implementation. **Decide by:** a spike on Gym logs comparing template count and stability. Prefer the library if it's maintained and installs cleanly.
+
+### P-002: Second model provider (M2/M3)
+Fallback needs ≥2 providers. **Depends on:** which API keys are available. MVP can ship with one provider and an explicit "fallback not configured" warning.
+
+### P-003: Embeddings and reranker (M6)
+Local `sentence-transformers` on the RTX 3050 (CUDA build of torch in the project venv; ask before the ~2.5 GB download) vs provider embeddings. A reranker stays only if it improves recall@3 on the repeat-incident eval.
+
+### P-004: Auth provider (M9)
+GitHub OAuth via a standard OIDC library vs a hosted IdP. Until M9 the API is local-only with a dev token.
+
+### P-005: Staging host (M11)
+Small VM + managed Postgres vs a container platform with long-lived workers. Avoid scale-to-zero platforms for the worker.
+
+### P-006: Redis (M11 / scale stage 3)
+Only if a load test shows a need for shared rate limiting, breaker state or SSE fan-out across replicas.
+
+### P-007: Temporal (scale stage 4 only)
+Re-evaluate maturity of the Temporal LangGraph plugin (public preview as of Jul 2026) if and when needed.
+
+### P-008: Primary agent-trace store (M8)
+LangSmith (default) vs Langfuse/Phoenix via OTel. **Depends on:** free-tier limits vs eval trace volume, measured in M2.
+
+### P-009: Chart library (M10)
+Pick one when the evidence panel is built. It must render from stored evidence summaries.

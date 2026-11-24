@@ -1,0 +1,29 @@
+id: pool-exhaustion-01
+description: >
+  Payment leaks every database connection. New charges wait for a connection until the 5 s pool
+  timeout and fail, so checkouts slow to the timeout and then fail upstream. The database itself
+  is healthy: pool wait time and PoolTimeout errors in payment's logs point at the leak.
+load:
+  rps: 20
+  seed: 303
+timeline:
+  - at_s: 90
+    role: cause
+    fault: { kind: flags, service: payment, flags: { leaked_connections: 10 } }
+alert:
+  name: GatewayCheckoutErrors
+  expr: >-
+    sum(rate(http_server_request_duration_seconds_count{service_name="gateway",http_route="/api/checkout",http_response_status_code=~"5.."}[1m]))
+    / sum(rate(http_server_request_duration_seconds_count{service_name="gateway",http_route="/api/checkout"}[1m])) > 0.2
+  for_s: 30
+  severity: critical
+  service: gateway
+  summary: More than 20% of POST /api/checkout requests at the gateway are failing with 5xx
+  timeout_s: 240
+ground_truth:
+  root_cause_service: payment
+  fault_class: resource_exhaustion
+  root_cause_component: payment connection pool
+  notes: All 10 pooled connections are held; every charge times out waiting for one.
+observe_after_alert_s: 60
+tags: [resource, errors, latency]

@@ -1,0 +1,28 @@
+id: cache-down-01
+description: >
+  The cart's Redis becomes unreachable. Every cart read and write fails, so adding items,
+  viewing carts and checking out all fail at the gateway.
+load:
+  rps: 20
+  seed: 404
+timeline:
+  - at_s: 90
+    role: cause
+    fault: { kind: proxy_down, proxy: cart-to-redis }
+alert:
+  name: GatewayErrorRateHigh
+  expr: >-
+    sum(rate(http_server_request_duration_seconds_count{service_name="gateway",http_response_status_code=~"5.."}[1m]))
+    / sum(rate(http_server_request_duration_seconds_count{service_name="gateway"}[1m])) > 0.2
+  for_s: 30
+  severity: critical
+  service: gateway
+  summary: More than 20% of gateway requests are failing with 5xx
+  timeout_s: 240
+ground_truth:
+  root_cause_service: cart
+  fault_class: dependency_unavailable
+  root_cause_component: cart-redis
+  notes: Checkout's 502s come from its cart reads; cart is where the failure starts.
+observe_after_alert_s: 60
+tags: [availability, errors]

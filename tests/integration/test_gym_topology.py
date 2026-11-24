@@ -134,7 +134,10 @@ def test_fault_endpoint_requires_the_token(gateway: httpx.Client, service: str) 
     assert httpx.put(url, json={"error_rate": 1.0}, timeout=5.0).status_code == 403
     ok = httpx.get(url, headers={"X-Gym-Fault-Token": FAULT_TOKEN}, timeout=5.0)
     assert ok.status_code == 200
-    assert ok.json() == {"error_rate": 0.0}
+    flags = ok.json()
+    # Every service has error_rate; others are service-specific. None may be active by default.
+    assert flags["error_rate"] == 0.0
+    assert all(v in (0, 0.0, None) for v in flags.values()), flags
 
 
 def test_fault_control_is_untraced_on_every_service(gateway: httpx.Client) -> None:

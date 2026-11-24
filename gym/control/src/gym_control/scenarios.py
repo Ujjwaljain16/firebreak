@@ -51,8 +51,17 @@ class DeployFault(_Strict):
     version: str
 
 
+class LoadChange(_Strict):
+    """Not a fault: real traffic changing, e.g. a campaign. Used for false alarms."""
+
+    kind: Literal["load"]
+    rps: float = Field(gt=0, le=200)
+    seed: int
+
+
 type Fault = Annotated[
-    ToxicFault | ProxyDownFault | FlagFault | DeployFault, Field(discriminator="kind")
+    ToxicFault | ProxyDownFault | FlagFault | DeployFault | LoadChange,
+    Field(discriminator="kind"),
 ]
 
 

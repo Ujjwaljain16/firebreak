@@ -10,7 +10,14 @@ import httpx
 from gym_control.deploys import Deployer, Releases, Runner, run_docker
 from gym_control.drift import DriftResult, measure_drift
 from gym_control.flags import FlagClient
-from gym_control.scenarios import DeployFault, Fault, FlagFault, ProxyDownFault, ToxicFault
+from gym_control.scenarios import (
+    DeployFault,
+    Fault,
+    FlagFault,
+    LoadChange,
+    ProxyDownFault,
+    ToxicFault,
+)
 from gym_control.toxics import ToxiproxyClient
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -73,6 +80,8 @@ class Gym:
                 self.flags.set(fault.service, **fault.flags)
             case DeployFault():
                 self.deploy(fault.service, fault.version)
+            case LoadChange():
+                self.start_load(fault.rps, fault.seed)
 
     def versions(self) -> dict[str, str]:
         return {svc: self.deployer.running_version(svc) for svc in self.releases.services()}

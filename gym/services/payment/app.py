@@ -14,6 +14,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException
 from gymkit import BaseFaults, FaultSwitch, create_app
 from opentelemetry import metrics
+from psycopg import AsyncConnection
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, Field
@@ -39,6 +40,8 @@ POOL_TIMEOUT_S = float(os.environ.get("DB_POOL_TIMEOUT_S", "5"))
 class PaymentFaults(BaseFaults):
     # Shrinks the live connection pool; the symptom is pool wait time and timeouts, never a flag
     pool_max: int | None = Field(default=None, ge=1, le=POOL_MAX)
+    # Connections checked out and never returned, like a leak in a code path
+    leaked_connections: int = Field(default=0, ge=0, le=POOL_MAX)
 
 
 def _new_pool(max_size: int) -> AsyncConnectionPool:
@@ -54,20 +57,30 @@ def _new_pool(max_size: int) -> AsyncConnectionPool:
 pool = _new_pool(POOL_MAX)
 
 
-async def _apply_pool_size(current: PaymentFaults) -> None:
+_leaked: list[tuple[AsyncConnectionPool, AsyncConnection[Any]]] = []
+
+
+async def _apply_pool_faults(current: PaymentFaults) -> None:
+    global pool
+    # Return leaked connections first, to the pool they came from, so a resize can't strand them
+    while _leaked:
+        owner, conn = _leaked.pop()
+        await owner.putconn(conn)
+
     # Swap in a pool of the new size, as a config change plus reconnect would. psycopg_pool's
     # resize() only limits future growth and never closes open connections, so it can't shrink.
-    global pool
     max_size = current.pool_max or POOL_MAX
-    if max_size == pool.max_size:
-        return
-    replacement = _new_pool(max_size)
-    await replacement.open(wait=True, timeout=30)
-    old, pool = pool, replacement
-    await old.close(timeout=10)
+    if max_size != pool.max_size:
+        replacement = _new_pool(max_size)
+        await replacement.open(wait=True, timeout=30)
+        old, pool = pool, replacement
+        await old.close(timeout=10)
+
+    for _ in range(min(current.leaked_connections, max_size)):
+        _leaked.append((pool, await pool.getconn(timeout=30)))
 
 
-faults = FaultSwitch(PaymentFaults, on_change=_apply_pool_size)
+faults = FaultSwitch(PaymentFaults, on_change=_apply_pool_faults)
 
 
 @asynccontextmanager

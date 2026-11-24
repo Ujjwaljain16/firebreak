@@ -42,6 +42,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | D-026 | gitleaks v8.30.1 via pre-commit, built with a pre-commit-managed Go 1.24.11 | Accepted | M0 |
 | D-027 | M0 lands directly on `main`; per-task branches start with the first PR flow | Accepted | M0 |
 | D-028 | From M1: one branch and PR per task; `main` changes only through PRs with green CI | Accepted | M1 |
+| D-029 | Gym telemetry backend: otel-lgtm 0.41.1 digest-pinned, backend APIs published on 127.0.0.1 | Accepted | M1 |
 | P-001 | Log template mining: drain3 vs in-house | Pending | M2 |
 | P-002 | Second model provider for fallback | Pending | M2/M3 |
 | P-003 | Embedding model + whether a reranker earns its place | Pending | M6 |
@@ -251,6 +252,15 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Decision:** Every task from M1 onward gets a branch (`m1/<nn>-<slug>`) and a PR. A PR merges only with green CI. Pushing and opening PRs still need the owner's go-ahead unless a standing OK is recorded in `CLAUDE.md`.
 - **Consequences:** Each task leaves a reviewable PR with its done-check evidence in the description.
 - **Revisit when:** another contributor joins (add branch protection and required reviews).
+
+## D-029: Gym telemetry backend and how Firebreak reaches it
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** M1.1 needs one OTLP backend for the Gym. M2's tools query Prometheus, Loki and Tempo over HTTP directly (D-012), so their APIs must be reachable from the host, not only through Grafana. D-019 listed only Grafana and OTLP ports.
+- **Decision:** `grafana/otel-lgtm:0.41.1` pinned by digest from the start (D-023 allowed a tag until milestone exit; there was no reason to wait). Published on `127.0.0.1` only: 3000 Grafana, 4317/4318 OTLP, 9090 Prometheus, 3100 Loki, 3200 Tempo. `mem_limit: 2g`. A healthcheck on Grafana `/api/health` lets `poe up` use `--wait`.
+- **Measured:** cold start to healthy about 60 s. Idle memory 568–582 MiB (3 samples, `docker stats`). Image size 2.8 GB on disk. Pyroscope (4040) always starts in this image and isn't needed; we left it on, because removing it needs a custom entrypoint and the total is acceptable.
+- **Alternatives:** Separate Prometheus/Loki/Tempo/Grafana containers (more config, more memory); querying only through Grafana's datasource proxy (couples Firebreak's tools to Grafana auth before M5's Grafana MCP needs it).
+- **Consequences:** Ports 3000/3100/3200/4317/4318/9090 must stay free on the host. Binding to loopback keeps them off the LAN.
+- **Revisit when:** the Gym's total memory under load (re-measured at M1.8) pushes the laptop budget, or the M5 MCP path replaces direct API access.
 
 ---
 

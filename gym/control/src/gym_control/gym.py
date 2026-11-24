@@ -5,8 +5,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from gym_control.deploys import Deployer, Releases
+import httpx
+
+from gym_control.deploys import Deployer, Releases, Runner, run_docker
+from gym_control.drift import DriftResult, measure_drift
 from gym_control.flags import FlagClient
+from gym_control.scenarios import DeployFault, Fault, FlagFault, ProxyDownFault, ToxicFault
 from gym_control.toxics import ToxiproxyClient
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -24,22 +28,51 @@ class GymEndpoints:
     )
     toxiproxy: str = "http://127.0.0.1:8474"
     otlp_http: str = "http://127.0.0.1:4318"
+    prometheus: str = "http://127.0.0.1:9090"
     compose_file: Path = REPO_ROOT / "deploy" / "compose.yaml"
     releases: Path = REPO_ROOT / "gym" / "releases.toml"
 
 
 class Gym:
-    def __init__(self, endpoints: GymEndpoints | None = None, token: str | None = None) -> None:
+    def __init__(
+        self,
+        endpoints: GymEndpoints | None = None,
+        token: str | None = None,
+        runner: Runner = run_docker,
+    ) -> None:
         ep = endpoints or GymEndpoints()
+        self.endpoints = ep
         self.toxics = ToxiproxyClient(ep.toxiproxy)
         self.flags = FlagClient(
             ep.services, token or os.environ.get("GYM_FAULT_TOKEN", "gym-dev-fault-token")
         )
         self.releases = Releases(ep.releases)
-        self.deployer = Deployer(ep.compose_file, self.releases, ep.otlp_http)
+        self.deployer = Deployer(ep.compose_file, self.releases, ep.otlp_http, runner=runner)
+        self._run = runner
+        self._docker = self.deployer.docker
+        self._compose = [self._docker, "compose", "-f", str(ep.compose_file), "--profile", "gym"]
+
+    # Faults -----------------------------------------------------------------------------------
 
     def deploy(self, service: str, version: str) -> None:
         self.deployer.deploy(service, version)
+
+    def apply(self, fault: Fault) -> None:
+        match fault:
+            case ToxicFault():
+                self.toxics.add_toxic(
+                    fault.proxy,
+                    fault.type,
+                    dict(fault.attributes),
+                    stream=fault.stream,
+                    toxicity=fault.toxicity,
+                )
+            case ProxyDownFault():
+                self.toxics.set_enabled(fault.proxy, False)
+            case FlagFault():
+                self.flags.set(fault.service, **fault.flags)
+            case DeployFault():
+                self.deploy(fault.service, fault.version)
 
     def versions(self) -> dict[str, str]:
         return {svc: self.deployer.running_version(svc) for svc in self.releases.services()}
@@ -51,6 +84,51 @@ class Gym:
         for service, version in self.versions().items():
             if version != self.releases.baseline:
                 self.deploy(service, self.releases.baseline)
+
+    # Environment ------------------------------------------------------------------------------
+
+    def fresh_telemetry(self) -> None:
+        """Recreate the telemetry backend so no residue from tests or earlier scenarios remains.
+
+        otel-lgtm keeps its data inside the container, so recreating it starts from empty.
+        """
+        self._run(
+            [*self._compose, "up", "-d", "--force-recreate", "--wait", "otel-lgtm"],
+            dict(os.environ),
+        )
+
+    def start_load(self, rps: float, seed: int) -> None:
+        env = dict(os.environ) | {
+            "LOAD_RPS": str(rps),
+            "LOAD_SEED": str(seed),
+            "LOAD_DURATION_S": "0",
+        }
+        self._run(
+            [
+                *self._compose,
+                "--profile",
+                "load",
+                "up",
+                "-d",
+                "--force-recreate",
+                "--no-deps",
+                "loadgen",
+            ],
+            env,
+        )
+
+    def stop_load(self) -> None:
+        self._run([*self._compose, "--profile", "load", "rm", "-sf", "loadgen"], dict(os.environ))
+
+    def drift(self, seconds: float = 30.0) -> DriftResult:
+        return measure_drift(self._docker, "firebreak-gateway-1", seconds, runner=self._run)
+
+    def prometheus_query(self, expr: str) -> list[dict[str, Any]]:
+        resp = httpx.get(
+            f"{self.endpoints.prometheus}/api/v1/query", params={"query": expr}, timeout=10.0
+        )
+        resp.raise_for_status()
+        return resp.json()["data"]["result"]
 
     def status(self) -> dict[str, Any]:
         return {

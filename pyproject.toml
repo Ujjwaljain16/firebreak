@@ -43,8 +43,8 @@ select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF", "ASYNC", "S", "T20", "PT"
 "gym/tests/**" = ["S101", "S105"]
 
 [tool.pyright]
-include = ["src", "tests", "scripts"]
-strict = ["src", "scripts"]
+include = ["src", "tests"]
+strict = ["src"]
 pythonVersion = "3.13"
 venvPath = "."
 venv = ".venv"
@@ -82,6 +82,8 @@ fmt = { shell = "ruff format && ruff check --fix", help = "Format and autofix" }
 test-soak = { cmd = "pytest -m soak -q", help = "Long-running checks against the gym (minutes)" }
 up = { cmd = "docker compose -f deploy/compose.yaml --profile gym up -d --wait", help = "Start the gym stack and wait until healthy" }
 down = { cmd = "docker compose -f deploy/compose.yaml --profile gym --profile load down", help = "Stop the gym stack and any load (volumes kept)" }
+scenario = { cmd = "uv run --directory gym --frozen --all-packages python -m gym_control run", help = "Run a gym scenario: poe scenario <id> [--allow-drift]" }
+gym-drift = { cmd = "uv run --directory gym --frozen --all-packages python -m gym_control drift", help = "Measure gym container clock drift vs the host" }
 gym-reset = { cmd = "uv run --directory gym --frozen --all-packages python -m gym_control reset", help = "Clear every fault and redeploy baselines" }
 load-stop = { cmd = "docker compose -f deploy/compose.yaml --profile gym --profile load rm -sf loadgen", help = "Stop the load generator" }
 

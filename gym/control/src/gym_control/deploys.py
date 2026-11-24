@@ -59,7 +59,7 @@ class Deployer:
         docker_bin = docker or shutil.which("docker")
         if docker_bin is None:
             raise RuntimeError("docker CLI not found on PATH")
-        self._docker = docker_bin
+        self.docker = docker_bin
         self._compose = [docker_bin, "compose", "-f", str(compose_file), "--profile", "gym"]
         self._releases = releases
         self._otlp = httpx.Client(base_url=otlp_http, timeout=5.0, transport=transport)
@@ -71,7 +71,7 @@ class Deployer:
         container = self._run([*self._compose, "ps", "-q", service], env).strip()
         if not container:
             raise RuntimeError(f"{service} is not running")
-        lines = self._run([self._docker, "inspect", "--format", ENV_TEMPLATE, container], env)
+        lines = self._run([self.docker, "inspect", "--format", ENV_TEMPLATE, container], env)
         for line in lines.splitlines():
             if line.startswith("OTEL_RESOURCE_ATTRIBUTES="):
                 for pair in line.split("=", 1)[1].split(","):

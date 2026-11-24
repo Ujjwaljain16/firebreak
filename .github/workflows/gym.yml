@@ -11,7 +11,6 @@ on:
       - "gym/**"
       - "deploy/**"
       - "tests/integration/**"
-      - "scripts/**"
       - "pyproject.toml"
       - "uv.lock"
       - ".github/workflows/gym.yml"
@@ -48,7 +47,7 @@ jobs:
         run: uv run poe up
 
       - name: Clock drift, container vs runner (decisions.md D-036)
-        run: uv run python scripts/clock_drift.py firebreak-gateway-1 30
+        run: uv run --directory gym --frozen --all-packages python -m gym_control drift 30
 
       - name: Integration tests
         run: uv run poe test-int

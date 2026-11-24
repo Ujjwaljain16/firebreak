@@ -56,6 +56,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | D-040 | Diagnosis contract, scoring (AC@k, pass^k, scenario-level bootstrap), heuristic baseline | Accepted | M1 |
 | D-041 | gym-v0 completes with four faults that show; heuristic-defeating scenarios go to gym-v1 | Accepted | M1 |
 | D-042 | Scored evals run in a manual/labelled CI workflow, one job per scenario | Accepted | M1 |
+| D-043 | Drift probe: one long-lived probe process, fastest-of-3 round trips at each end | Accepted | M1 |
 | P-001 | Log template mining: drain3 vs in-house | Pending | M2 |
 | P-002 | Second model provider for fallback | Pending | M2/M3 |
 | P-003 | Embedding model + whether a reranker earns its place | Pending | M6 |
@@ -435,6 +436,15 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   Triggered by manual dispatch (suite, agent, k inputs) or a PR labelled `eval`. Never on every push.
 - **Cost:** the repo is private, so Actions minutes are metered. A gym-v0 run is about 5 jobs × 35 min, roughly 175 runner-minutes.
 - **Revisit when:** evals need an LLM provider key (secrets, and never on fork PRs), or minutes become a constraint.
+
+## D-043: A drift probe that measures the clock, not docker exec
+- **Date:** 2026-11-24 · **Status:** Accepted (refines how D-036/D-039 measure drift)
+- **Context:** On PR #8 the `gym` workflow failed its drift step at **−1.5%** on a Linux runner that earlier measured −0.07%. Monotonic and wall drift were identical (−1.5% each) and the clocks only 0.09 s apart, which is the signature of measurement error, not drift. Each sample started a fresh `docker exec python`; one cold start (~0.5 s slower) over a 30 s window reads as 1.5%. The runner's pre-flight used the same probe, so scored evals could refuse to run at random.
+- **Decision:** One long-lived `docker exec -i` probe process answers clock readings over stdin/stdout. The first answer (start-up) is discarded. At each end of the window it takes 3 readings, keeps the fastest round trip, and stamps host time at that round trip's midpoint (as NTP does). `max_round_trip_ms` is reported, so a noisy measurement is visible.
+- **Verified:**
+  - unit tests with a fake host clock: a 0.903-rate container clock reads −9.7% (±0.05); a healthy clock with 0.4–0.6 s sluggish answers at each end reads <0.05%; the session closes even when the probe fails;
+  - against real Docker on the laptop, two runs read **−8.33% and −8.33%** with 1.2–2.3 ms round trips (wall clock +4.5%/+5.3%, being stepped). The laptop drift is real, and the probe is now precise.
+- **Revisit when:** a runner shows probe round trips above ~50 ms (the measurement becomes unreliable again).
 
 ---
 

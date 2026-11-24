@@ -1,4 +1,22 @@
 # Incident Gym workspace: shared plumbing (common/) plus one member per service.
 # One lockfile for every gym image; each image installs only its own member (`uv sync --package`).
 [tool.uv.workspace]
-members = ["common", "services/*"]
+members = ["common", "loadgen", "services/*"]
+
+# Dev tools run against all members at once: uv run --directory gym --all-packages <tool>
+[dependency-groups]
+dev = [
+    "httpx2>=2.16.2",
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers --strict-config"
+
+[tool.pyright]
+include = ["common/src", "loadgen/src", "services", "tests"]
+pythonVersion = "3.13"
+venvPath = "."
+venv = ".venv"

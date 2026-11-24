@@ -37,3 +37,9 @@ repos:
         language: system
         files: ^(pyproject\.toml|uv\.lock)$
         pass_filenames: false
+      - id: uv-lock-gym
+        name: uv lock --check (gym)
+        entry: uv lock --check --directory gym
+        language: system
+        files: ^gym/(.*/)?(pyproject\.toml|uv\.lock)$
+        pass_filenames: false

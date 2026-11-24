@@ -40,6 +40,7 @@ select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF", "ASYNC", "S", "T20", "PT"
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"]
+"gym/tests/**" = ["S101", "S105"]
 
 [tool.pyright]
 include = ["src", "tests"]
@@ -56,6 +57,7 @@ addopts = "--strict-markers --strict-config"
 markers = [
     "integration: needs Docker services (uv run poe test-int)",
     "live: calls a real LLM provider and costs money (uv run poe eval)",
+    "soak: runs for minutes; excluded from test-int (uv run poe test-soak)",
 ]
 
 # Layer rules from decisions.md D-017. Higher layers may import lower ones, never the reverse;
@@ -77,10 +79,21 @@ layers = [
 
 [tool.poe.tasks]
 fmt = { shell = "ruff format && ruff check --fix", help = "Format and autofix" }
-test = { cmd = "pytest -m \"not integration and not live\" -q", help = "Fast tests: no Docker, network or LLM" }
-test-int = { cmd = "pytest -m integration -q", help = "Integration tests against compose services" }
+test-int = { cmd = "pytest -m \"integration and not soak\" -q", help = "Integration tests against compose services" }
+test-soak = { cmd = "pytest -m soak -q", help = "Long-running checks against the gym (minutes)" }
 up = { cmd = "docker compose -f deploy/compose.yaml --profile gym up -d --wait", help = "Start the gym stack and wait until healthy" }
-down = { cmd = "docker compose -f deploy/compose.yaml --profile gym down", help = "Stop the gym stack (volumes kept)" }
+down = { cmd = "docker compose -f deploy/compose.yaml --profile gym --profile load down", help = "Stop the gym stack and any load (volumes kept)" }
+load-stop = { cmd = "docker compose -f deploy/compose.yaml --profile gym --profile load rm -sf loadgen", help = "Stop the load generator" }
+
+[tool.poe.tasks.load]
+help = "Start shopper traffic against the gym (runs until `poe load-stop` unless --duration is set)"
+cmd = "docker compose -f deploy/compose.yaml --profile gym --profile load up -d --wait loadgen"
+args = [
+    { name = "rps", default = "10", help = "Target requests per second at the gateway" },
+    { name = "duration", default = "0", help = "Seconds to run; 0 = until stopped" },
+    { name = "seed", default = "1", help = "Traffic seed; same seed replays the same requests" },
+]
+env = { LOAD_RPS = "${rps}", LOAD_DURATION_S = "${duration}", LOAD_SEED = "${seed}" }
 
 [tool.poe.tasks.check]
 help = "All static gates (run before every commit)"
@@ -93,4 +106,14 @@ sequence = [
     { cmd = "ast-grep scan --error" },
     { cmd = "actionlint" },
     { cmd = "uv lock --check" },
+    # The gym has its own workspace and lockfile (decisions.md D-032, D-034)
+    { cmd = "uv lock --check --directory gym" },
+    { cmd = "uv run --directory gym --frozen --all-packages pyright" },
+]
+
+[tool.poe.tasks.test]
+help = "Fast tests: no Docker, network or LLM (Firebreak and gym unit tests)"
+sequence = [
+    { cmd = "pytest -m \"not integration and not live\" -q" },
+    { cmd = "uv run --directory gym --frozen --all-packages pytest -q" },
 ]

@@ -1,0 +1,109 @@
+name: eval
+
+# Scored eval of an agent on a gym suite: one job per scenario (k runs each) on Linux, where the
+# container clock is healthy (decisions.md D-036), then one report over every run.
+# Runs on manual dispatch, or on a PR carrying the `eval` label.
+on:
+  workflow_dispatch:
+    inputs:
+      suite: { description: "Scenario suite", default: "gym-v0" }
+      agent: { description: "Agent", default: "heuristic" }
+      k: { description: "Runs per scenario", default: "5" }
+  pull_request:
+    types: [labeled, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SUITE: ${{ inputs.suite || 'gym-v0' }}
+  AGENT: ${{ inputs.agent || 'heuristic' }}
+  K: ${{ inputs.k || '5' }}
+
+jobs:
+  scenarios:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'eval')
+    runs-on: ubuntu-latest
+    outputs:
+      ids: ${{ steps.list.outputs.ids }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.7"
+          enable-cache: true
+      - id: list
+        run: echo "ids=$(uv run --frozen python -m firebreak.evals run --suite "$SUITE" --list)" >> "$GITHUB_OUTPUT"
+
+  run:
+    needs: scenarios
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: ${{ fromJSON(needs.scenarios.outputs.ids) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.7"
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Build and start the gym
+        run: |
+          docker compose -f deploy/compose.yaml --profile gym --profile load build
+          uv run poe up
+      # No --allow-drift: a drifting runner fails here rather than producing unscored numbers
+      - name: Run ${{ matrix.scenario }} x ${{ env.K }}
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: uv run --frozen python -m firebreak.evals run --suite "$SUITE" --agent "$AGENT" -k "$K" --scenario "$SCENARIO"
+      - name: Upload runs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runs-${{ matrix.scenario }}
+          path: evals/runs/
+          if-no-files-found: warn
+      - name: Gym state on failure
+        if: failure()
+        run: docker compose -f deploy/compose.yaml --profile gym --profile load logs --tail 100
+      - name: Stop gym
+        if: always()
+        run: uv run poe down
+
+  report:
+    needs: run
+    if: always() && needs.run.result != 'skipped'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.7"
+          enable-cache: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: runs-*
+          path: evals/runs/
+          merge-multiple: true
+      - name: Score every run
+        run: |
+          report=$(uv run --frozen python -m firebreak.evals score --suite "$SUITE" --agent "$AGENT" -k "$K" evals/runs/*/)
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p out && cp "$report" out/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eval-report
+          path: out/

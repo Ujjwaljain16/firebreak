@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(uv run poe:*)",
+      "Bash(uv run pytest:*)",
+      "Bash(uv run lint-imports:*)",
+      "Bash(uv run ast-grep:*)",
+      "Bash(uv run actionlint:*)",
+      "Bash(uv sync:*)",
+      "Bash(uv lock --check:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(docker compose ps:*)",
+      "Bash(docker compose logs:*)",
+      "Bash(docker stats --no-stream:*)"
+    ]
+  }
+}

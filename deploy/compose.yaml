@@ -21,3 +21,56 @@ services:
       timeout: 3s
       retries: 30
       start_period: 20s
+
+  # Gym database. Internal network only: no host port (5432 belongs to the local Postgres service).
+  gym-postgres:
+    profiles: [gym]
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    environment:
+      POSTGRES_USER: gym
+      POSTGRES_PASSWORD: gym # throwaway credential for an unpublished gym-only database
+      POSTGRES_DB: gym
+    volumes:
+      - ../gym/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "gym", "-d", "gym"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  payment:
+    profiles: [gym]
+    build: ../gym/services/payment
+    image: firebreak-gym/payment:dev
+    environment:
+      OTEL_SERVICE_NAME: payment
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED: "true"
+      # 5 s export keeps scenario timelines tight; the SDK default is 60 s
+      OTEL_METRIC_EXPORT_INTERVAL: "5000"
+      OTEL_SEMCONV_STABILITY_OPT_IN: http,database
+      # Gym control traffic must never show up in the telemetry Firebreak investigates
+      OTEL_PYTHON_FASTAPI_EXCLUDED_URLS: "healthz,_faults"
+      # The app instruments FastAPI itself (to drop ASGI send/receive spans); avoid doing it twice
+      OTEL_PYTHON_DISABLED_INSTRUMENTATIONS: fastapi
+      GYM_DB_URL: postgresql://gym:gym@gym-postgres:5432/gym
+      DB_POOL_MAX: "10"
+      GYM_FAULT_TOKEN: ${GYM_FAULT_TOKEN:-gym-dev-fault-token}
+    ports:
+      - "127.0.0.1:8082:8000"
+    mem_limit: 256m
+    depends_on:
+      gym-postgres:
+        condition: service_healthy
+      otel-lgtm:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20

@@ -41,6 +41,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | D-025 | Dev CLIs (ast-grep, actionlint, pyright) come from uv.lock, not global installs | Accepted | M0 |
 | D-026 | gitleaks v8.30.1 via pre-commit, built with a pre-commit-managed Go 1.24.11 | Accepted | M0 |
 | D-027 | M0 lands directly on `main`; per-task branches start with the first PR flow | Accepted | M0 |
+| D-028 | From M1: one branch and PR per task; `main` changes only through PRs with green CI | Accepted | M1 |
 | P-001 | Log template mining: drain3 vs in-house | Pending | M2 |
 | P-002 | Second model provider for fallback | Pending | M2/M3 |
 | P-003 | Embedding model + whether a reranker earns its place | Pending | M6 |
@@ -243,6 +244,13 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Context:** The plan says one branch per task. For the repo bootstrap, the owner chose to keep work on the checked-out branch. There is no remote yet, so there are no PRs to review against.
 - **Decision:** M0 commits go straight to `main` as small atomic commits. The per-task branch + PR flow (`BUILD_PLAN.md` §2) starts once the GitHub remote exists.
 - **Revisit when:** the remote is created (expected at the end of M0 or start of M1).
+
+## D-028: Branch and PR per task from M1
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** D-027's trigger is met: the private GitHub repo `Ujjwaljain16/firebreak` exists, and the first CI run on `main` was green.
+- **Decision:** Every task from M1 onward gets a branch (`m1/<nn>-<slug>`) and a PR. A PR merges only with green CI. Pushing and opening PRs still need the owner's go-ahead unless a standing OK is recorded in `CLAUDE.md`.
+- **Consequences:** Each task leaves a reviewable PR with its done-check evidence in the description.
+- **Revisit when:** another contributor joins (add branch protection and required reviews).
 
 ---
 

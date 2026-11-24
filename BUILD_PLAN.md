@@ -121,7 +121,7 @@ Effort figures are rough guesses for focused part-time work, used only to spot o
   *Done when:* `uv run poe check` passes. Deliberately violate one contract and one ast-grep rule, see each fail, then revert.
 - [x] **M0.4 Pre-commit.** (`aa25de0`; gitleaks pin details in D-026) ruff (lint+format), gitleaks (secrets), `uv lock --check`, end-of-file/trailing-whitespace.
   *Done when:* committing a fake key like `ANTHROPIC_API_KEY=sk-ant-test...` in a scratch file is blocked by gitleaks.
-- [~] **M0.5 CI.** (`d280a31`; actionlint clean locally. The first GitHub run waits on the remote, Q3) `.github/workflows/ci.yml`: checkout + `astral-sh/setup-uv`, both pinned by commit SHA (D-023); `uv sync --frozen`; `poe check`; `poe test`. Run `actionlint` locally.
+- [x] **M0.5 CI.** (`d280a31`; first GitHub run green on Linux, run 45388754178) `.github/workflows/ci.yml`: checkout + `astral-sh/setup-uv`, both pinned by commit SHA (D-023); `uv sync --frozen`; `poe check`; `poe test`. Run `actionlint` locally.
   *Done when:* actionlint is clean; CI is green on GitHub (after you OK the first push).
 - [x] **M0.6 Claude Code project setup.** (`f7a9ed9`) Project `CLAUDE.md`, `.claude/settings.json` allow-list, `.env.example` (empty keys, comments only).
   *Done when:* a fresh session in the repo can answer "how do I run the checks?" from CLAUDE.md alone.
@@ -250,3 +250,4 @@ A dependency enters in the listed task, or earlier only with a decision entry.
 | 2026-11-24 | Plan + decisions created | — | — |
 | 2026-11-24 | M0.1–M0.4, M0.6 | All 8 gates green from a fresh venv; planted layer/provider violations and a fake Anthropic key were each blocked | `c8af240`..`f7a9ed9` |
 | 2026-11-24 | M0.5 | Workflow written and actionlint-clean; not yet run on GitHub (no remote) | `d280a31` |
+| 2026-11-24 | M0 exit | Private repo created; first CI run green (all steps). Per-task branches + PRs start at M1 (D-028) | run 45388754178, tag `m0-done` |

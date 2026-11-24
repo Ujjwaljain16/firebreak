@@ -24,6 +24,7 @@ UPSTREAM_TIMEOUT_S = float(os.environ.get("UPSTREAM_TIMEOUT_S", "5"))
 # Set per release (gym/releases.yaml). "per_item" re-reads the cart once per line item before
 # charging: an N+1 regression that only shows up as extra cart calls and latency.
 PRICE_CHECK_MODE = os.environ.get("PRICE_CHECK_MODE", "per_cart")
+CHARGE_CURRENCY = os.environ.get("CHARGE_CURRENCY", "EUR")
 
 
 class CheckoutFaults(BaseFaults):
@@ -77,7 +78,11 @@ async def place_order(req: OrderRequest) -> dict[str, Any]:
                 log.error("order failed: price check returned %s", recheck.status_code)
                 raise HTTPException(status_code=502, detail="cart unavailable")
 
-    charge = {"order_id": order_id, "amount_cents": cart["total_cents"], "currency": "EUR"}
+    charge = {
+        "order_id": order_id,
+        "amount_cents": cart["total_cents"],
+        "currency": CHARGE_CURRENCY,
+    }
     try:
         pay_resp = await http.post(f"{PAYMENT_URL}/charges", json=charge)
     except httpx.HTTPError as exc:

@@ -11,11 +11,19 @@ baseline = "1.4.0"
 
 [checkout."1.4.0"]
 PRICE_CHECK_MODE = "per_cart"
+CHARGE_CURRENCY = "EUR"
 
 # Regression: re-reads the cart once per line item before charging (N+1 cart calls)
 [checkout."1.4.1"]
 PRICE_CHECK_MODE = "per_item"
+CHARGE_CURRENCY = "EUR"
 
 # Benign release used as a red herring: same behaviour as 1.4.0
 [checkout."1.4.2"]
 PRICE_CHECK_MODE = "per_cart"
+CHARGE_CURRENCY = "EUR"
+
+# Regression: ships the charge currency as "eur"; payment rejects it (422) and checkouts fail
+[checkout."1.5.0"]
+PRICE_CHECK_MODE = "per_cart"
+CHARGE_CURRENCY = "eur"

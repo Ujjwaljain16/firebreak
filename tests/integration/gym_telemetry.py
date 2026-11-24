@@ -37,5 +37,21 @@ def iter_spans(tempo_trace: Any) -> Iterator[dict[str, Any]]:
             yield from iter_spans(value)
 
 
+def iter_service_spans(tempo_trace: Any) -> Iterator[tuple[str, dict[str, Any]]]:
+    """Yield (service.name, span) pairs from a Tempo trace response."""
+    if isinstance(tempo_trace, dict):
+        if "resource" in tempo_trace and "scopeSpans" in tempo_trace:
+            service = span_attrs(tempo_trace["resource"]).get("service.name", "")
+            for scope in tempo_trace["scopeSpans"]:
+                for span in scope.get("spans", []):
+                    yield service, span
+            return
+        for value in tempo_trace.values():
+            yield from iter_service_spans(value)
+    elif isinstance(tempo_trace, list):
+        for value in tempo_trace:
+            yield from iter_service_spans(value)
+
+
 def span_attrs(span: dict[str, Any]) -> dict[str, Any]:
     return {a["key"]: next(iter(a["value"].values())) for a in span.get("attributes", [])}

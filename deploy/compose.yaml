@@ -104,6 +104,7 @@ services:
     environment:
       <<: *gym-otel-env
       OTEL_SERVICE_NAME: gateway
+      OTEL_RESOURCE_ATTRIBUTES: service.version=${GATEWAY_VERSION:-1.4.0}
       CHECKOUT_URL: http://checkout-svc:18001
       CART_URL: http://cart-svc:18002
     ports:
@@ -119,8 +120,10 @@ services:
     environment:
       <<: *gym-otel-env
       OTEL_SERVICE_NAME: checkout
+      OTEL_RESOURCE_ATTRIBUTES: service.version=${CHECKOUT_VERSION:-1.4.0}
       CART_URL: http://cart-svc:18003
       PAYMENT_URL: http://payment-svc:18004
+      PRICE_CHECK_MODE: ${CHECKOUT_PRICE_CHECK_MODE:-per_cart}
     ports:
       - "127.0.0.1:8081:8000"
     depends_on:
@@ -134,6 +137,7 @@ services:
     environment:
       <<: *gym-otel-env
       OTEL_SERVICE_NAME: payment
+      OTEL_RESOURCE_ATTRIBUTES: service.version=${PAYMENT_VERSION:-1.4.0}
       GYM_DB_URL: postgresql://gym:gym@payment-db:15432/gym
       DB_POOL_MAX: "10"
     ports:
@@ -150,6 +154,7 @@ services:
     environment:
       <<: *gym-otel-env
       OTEL_SERVICE_NAME: cart
+      OTEL_RESOURCE_ATTRIBUTES: service.version=${CART_VERSION:-1.4.0}
       REDIS_URL: redis://cart-redis:16379/0
     ports:
       - "127.0.0.1:8083:8000"

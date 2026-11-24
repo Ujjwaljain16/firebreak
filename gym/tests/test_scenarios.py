@@ -1,0 +1,237 @@
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pytest
+from gym_control.alerting import AlertEvaluator, alertmanager_payload
+from gym_control.deploys import Releases
+from gym_control.drift import DriftResult
+from gym_control.runner import Clock, PreflightError, ScenarioRunner
+from gym_control.scenarios import (
+    AlertRule,
+    DeployFault,
+    Fault,
+    FlagFault,
+    ProxyDownFault,
+    Scenario,
+    ToxicFault,
+    load_scenario,
+)
+from pydantic import ValidationError
+
+GYM = Path(__file__).resolve().parents[1]
+SCENARIO_FILES = sorted((GYM / "scenarios").rglob("*.yaml"))
+PROXIES = {p["name"] for p in json.loads((GYM / "toxiproxy.json").read_text())}
+RELEASES = Releases(GYM / "releases.toml")
+
+RULE = AlertRule(
+    name="TestAlert", expr="up > 0", for_s=30, severity="warning", service="gateway", summary="s"
+)
+
+
+def _scenario(**overrides: Any) -> Scenario:
+    base: dict[str, Any] = {
+        "id": "unit-01",
+        "description": "unit",
+        "load": {"rps": 10, "seed": 1},
+        "timeline": [
+            {
+                "at_s": 10,
+                "role": "red_herring",
+                "fault": {"kind": "deploy", "service": "checkout", "version": "1.4.2"},
+            },
+            {
+                "at_s": 20,
+                "role": "cause",
+                "fault": {"kind": "proxy_down", "proxy": "cart-to-redis"},
+            },
+        ],
+        "alert": RULE.model_dump(),
+        "ground_truth": {"root_cause_service": "cart", "fault_class": "dependency_unavailable"},
+        "observe_after_alert_s": 10,
+    }
+    return Scenario.model_validate(base | overrides)
+
+
+# Scenario files ------------------------------------------------------------------------------
+
+
+def test_there_is_at_least_one_scenario() -> None:
+    assert SCENARIO_FILES
+
+
+@pytest.mark.parametrize("path", SCENARIO_FILES, ids=lambda p: p.stem)
+def test_scenario_file_references_only_real_gym_parts(path: Path) -> None:
+    scenario = load_scenario(path)
+    for event in scenario.timeline:
+        match event.fault:
+            case ToxicFault() | ProxyDownFault():
+                assert event.fault.proxy in PROXIES, event.fault
+            case FlagFault():
+                assert event.fault.service in RELEASES.services(), event.fault
+            case DeployFault():
+                RELEASES.env_for(event.fault.service, event.fault.version)
+    assert scenario.alert.service in RELEASES.services()
+    if scenario.ground_truth.root_cause_service is not None:
+        assert scenario.ground_truth.root_cause_service in RELEASES.services()
+
+
+def test_fault_scenario_needs_a_cause_and_no_fault_scenario_must_not_have_one() -> None:
+    with pytest.raises(ValidationError, match="needs a cause"):
+        _scenario(timeline=[])
+    with pytest.raises(ValidationError, match="no_fault"):
+        _scenario(ground_truth={"root_cause_service": None, "fault_class": "no_fault"})
+    no_fault = _scenario(
+        timeline=[], ground_truth={"root_cause_service": None, "fault_class": "no_fault"}
+    )
+    assert no_fault.first_cause_at_s is None
+
+
+def test_unknown_keys_are_rejected() -> None:
+    with pytest.raises(ValidationError, match="extra"):
+        _scenario(surprise=True)
+
+
+# Alerting ------------------------------------------------------------------------------------
+
+
+def test_alert_fires_only_after_holding_for_the_whole_for_window() -> None:
+    answers = iter(
+        [
+            [],
+            [{"value": [0, "1.2"]}],
+            [{"value": [0, "1.3"]}],
+            [],
+            [{"value": [0, "1"]}],
+            [{"value": [0, "1.4"]}],
+            [{"value": [0, "1.5"]}],
+        ]
+    )
+    ev = AlertEvaluator(RULE, lambda _expr: next(answers))
+    assert [ev.evaluate(t) for t in (0, 10, 20, 30, 40, 55, 70)] == [
+        False,  # condition false
+        False,  # pending from 10
+        False,  # pending 10 s
+        False,  # false again: pending resets
+        False,  # pending from 40
+        False,  # pending 15 s
+        True,  # held 30 s
+    ]
+    assert ev.last_value == 1.5
+
+
+def test_alertmanager_payload_has_the_webhook_v4_shape() -> None:
+    payload = alertmanager_payload(RULE, 1_700_000_000.0, 1.234, "http://prom")
+    assert payload["version"] == "4"
+    assert payload["status"] == "firing"
+    (alert,) = payload["alerts"]
+    assert alert["labels"] == {
+        "alertname": "TestAlert",
+        "service": "gateway",
+        "severity": "warning",
+    }
+    assert alert["startsAt"] == "2023-11-14T22:13:20Z"
+    assert alert["annotations"]["value"] == "1.234"
+    assert len(alert["fingerprint"]) == 16
+
+
+# Runner --------------------------------------------------------------------------------------
+
+
+@dataclass
+class FakeClock:
+    t: float = 1_000.0
+
+    def now(self) -> float:
+        return self.t
+
+    def sleep(self, seconds: float) -> None:
+        self.t += seconds
+
+
+@dataclass
+class FakeGym:
+    clock: FakeClock
+    drift_pct: float = 0.0
+    alert_from: float | None = 1_030.0
+    crash_on_apply: bool = False
+    calls: list[str] = field(default_factory=list[str])
+    applied: list[tuple[float, Fault]] = field(default_factory=list[tuple[float, Fault]])
+
+    def drift(self, seconds: float = 30.0) -> DriftResult:
+        return DriftResult("gw", seconds, self.drift_pct, 0.0, 0.0)
+
+    def reset(self) -> None:
+        self.calls.append("reset")
+
+    def fresh_telemetry(self) -> None:
+        self.calls.append("fresh_telemetry")
+
+    def start_load(self, rps: float, seed: int) -> None:
+        self.calls.append(f"start_load {rps} {seed}")
+
+    def stop_load(self) -> None:
+        self.calls.append("stop_load")
+
+    def apply(self, fault: Fault) -> None:
+        if self.crash_on_apply:
+            raise RuntimeError("toxiproxy unreachable")
+        self.applied.append((self.clock.t, fault))
+
+    def prometheus_query(self, expr: str) -> list[dict[str, Any]]:
+        if self.alert_from is not None and self.clock.t >= self.alert_from:
+            return [{"value": [self.clock.t, "1.1"]}]
+        return []
+
+
+def _runner(tmp_path: Path, gym: FakeGym) -> ScenarioRunner:
+    return ScenarioRunner(gym, tmp_path, clock=Clock(gym.clock.now, gym.clock.sleep))
+
+
+def test_runner_plays_the_timeline_fires_the_alert_and_writes_records(tmp_path: Path) -> None:
+    clock = FakeClock()
+    gym = FakeGym(clock)
+    out = _runner(tmp_path, gym).run(_scenario())
+
+    assert [(t - 1_000, f.kind) for t, f in gym.applied] == [(10, "deploy"), (20, "proxy_down")]
+    assert gym.calls == ["reset", "fresh_telemetry", "start_load 10.0 1", "stop_load", "reset"]
+
+    run = json.loads((out / "run.json").read_text())
+    assert run["outcome"] == "alert_fired"
+    assert run["scored"] is True
+    # Condition true from t=30 (offset), held for_s=30 at 5 s evaluations -> fires at offset 60
+    assert run["alert_fired_at"].startswith("1970-01-01T00:17:40")
+    truth = json.loads((out / "ground_truth.json").read_text())
+    assert truth["ground_truth"]["root_cause_service"] == "cart"
+    assert [e["role"] for e in truth["timeline"]] == ["red_herring", "cause"]
+    alert = json.loads((out / "alert.json").read_text())
+    assert alert["alerts"][0]["labels"]["alertname"] == "TestAlert"
+    assert "ground_truth" not in json.dumps(alert)
+
+
+def test_runner_refuses_a_drifting_gym_unless_allowed(tmp_path: Path) -> None:
+    gym = FakeGym(FakeClock(), drift_pct=-9.7)
+    with pytest.raises(PreflightError, match="drift"):
+        _runner(tmp_path, gym).run(_scenario())
+    assert gym.calls == []  # nothing touched
+
+    out = _runner(tmp_path, gym).run(_scenario(), allow_drift=True)
+    assert json.loads((out / "run.json").read_text())["scored"] is False
+
+
+def test_alert_that_never_fires_is_recorded_without_an_alert_file(tmp_path: Path) -> None:
+    gym = FakeGym(FakeClock(), alert_from=None)
+    out = _runner(tmp_path, gym).run(_scenario())
+    assert json.loads((out / "run.json").read_text())["outcome"] == "alert_not_fired"
+    assert not (out / "alert.json").exists()
+    assert gym.calls[-2:] == ["stop_load", "reset"]
+
+
+def test_gym_is_reset_and_records_written_even_when_a_fault_fails(tmp_path: Path) -> None:
+    gym = FakeGym(FakeClock(), crash_on_apply=True)
+    with pytest.raises(RuntimeError, match="toxiproxy"):
+        _runner(tmp_path, gym).run(_scenario())
+    assert gym.calls[-2:] == ["stop_load", "reset"]
+    (out,) = tmp_path.iterdir()
+    assert json.loads((out / "run.json").read_text())["outcome"] == "error"

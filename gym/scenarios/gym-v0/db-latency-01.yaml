@@ -1,0 +1,35 @@
+id: db-latency-01
+description: >
+  Latency on payment's database link. Checkout slows down end to end and the alert fires at the
+  gateway, two hops from the cause. A benign checkout release goes out shortly before as a red
+  herring.
+load:
+  rps: 20
+  seed: 101
+timeline:
+  - at_s: 45
+    role: red_herring
+    fault: { kind: deploy, service: checkout, version: "1.4.2" }
+  - at_s: 90
+    role: cause
+    fault:
+      kind: toxic
+      proxy: payment-to-postgres
+      type: latency
+      attributes: { latency: 300, jitter: 50 }
+alert:
+  name: GatewayCheckoutSlow
+  expr: >-
+    histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_name="gateway",http_route="/api/checkout"}[1m]))) > 0.75
+  for_s: 30
+  severity: warning
+  service: gateway
+  summary: p95 latency of POST /api/checkout at the gateway is above 750 ms
+  timeout_s: 240
+ground_truth:
+  root_cause_service: payment
+  fault_class: dependency_latency
+  root_cause_component: payment-db
+  notes: Each charge makes several database round trips, so a 300 ms link turns into >1 s checkouts.
+observe_after_alert_s: 60
+tags: [latency, red_herring, propagation]

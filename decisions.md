@@ -54,6 +54,8 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | D-038 | Payment pool: warm floor of 4; `pool_max` swaps the pool because `resize()` can't shrink | Accepted | M1 |
 | D-039 | Scenario runner: drift pre-flight, fresh telemetry, timeline, `for:` alerts, three records | Accepted | M1 |
 | D-040 | Diagnosis contract, scoring (AC@k, pass^k, scenario-level bootstrap), heuristic baseline | Accepted | M1 |
+| D-041 | gym-v0 completes with four faults that show; heuristic-defeating scenarios go to gym-v1 | Accepted | M1 |
+| D-042 | Scored evals run in a manual/labelled CI workflow, one job per scenario | Accepted | M1 |
 | P-001 | Log template mining: drain3 vs in-house | Pending | M2 |
 | P-002 | Second model provider for fallback | Pending | M2/M3 |
 | P-003 | Embedding model + whether a reranker earns its place | Pending | M6 |
@@ -402,6 +404,37 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Known limitation:** evidence-validity scoring waits for M2's evidence store (the heuristic cites nothing).
 - **First eval (`evals/reports/20261124T1416Z-gym-v0-heuristic.md`, k=2, one run scored):** the heuristic got `db-latency-01` right both times (AC@1 100%). In a latency cascade the deepest service has the largest *relative* rise (payment p95 0.017 → 2.35 s vs checkout 0.04 → 2.40 s), and the red-herring deploy changed no metric. **This scenario is easy for a dashboard rule, so M1.8 must add scenarios where the largest relative change points at the wrong service.** Otherwise the benchmark can't show an agent's value (the known critique that RCA benchmarks often make the root cause the loudest symptom).
 - **Revisit when:** a scenario's root cause is a store rather than a service (score components too), or the macro mean hides per-scenario regressions that matter.
+
+## D-041: What gym-v0 contains, and where harder scenarios go
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** The plan's gym-v0 is five scenarios. Two of my first fault designs would not have produced a signal worth alerting on:
+  - checkout `1.4.1`'s N+1 cart reads add ~25 ms at this load, since carts hold at most five distinct SKUs;
+  - `pool_max=1` doesn't starve payment at ~5 charges/s, because each charge holds a connection for milliseconds.
+  Separately, the first eval (D-040) showed the heuristic acing `db-latency-01`.
+- **Decision:** gym-v0 = `db-latency-01` plus:
+  - **`bad-deploy-01`:** `checkout 1.5.0` ships `CHARGE_CURRENCY="eur"`. Payment answers 422 (healthy, just saying no) and checkouts 502. Truth: checkout / `deploy_regression`.
+  - **`pool-exhaustion-01`:** payment `leaked_connections=10`, a new flag that checks connections out and never returns them; leaks are released before any pool swap. Charges hit the 5 s `PoolTimeout`. Truth: payment / `resource_exhaustion`.
+  - **`cache-down-01`:** the `cart-to-redis` proxy is disabled. Truth: cart / `dependency_unavailable`, component `cart-redis`.
+  - **`false-alarm-01`:** a new `load` timeline event (not a fault) triples traffic from 10 to 30 rps; a request-rate alert fires on a healthy system. Truth: `no_fault`.
+  The subtle N+1 release stays for later suites. **gym-v1 (M4) acceptance rule:** at least two scenarios where the heuristic baseline is *measurably wrong* (checked by running it), for example propagation-inverted or noisy-neighbour faults, so the benchmark can show what an agent adds.
+- **First full local run (k=1, all unscored at −8% drift; `evals/reports/20261124T1441Z-gym-v0-heuristic.md`):** every scenario fired its alert. The heuristic scored AC@1 **3/5**:
+  - `db-latency-01`, `bad-deploy-01` and `pool-exhaustion-01` right on the service (the last two with the wrong fault class: it can't see deploys or leaks);
+  - **wrong on `cache-down-01`:** the gateway's 5xx ratio (74%) beat cart's (68%);
+  - **wrong on `false-alarm-01`:** p95 rose ~3× under tripled load on a busy laptop.
+  This corrects the D-040 worry: gym-v0 already has two baseline-defeating cases. False-alarm on a scored runner may differ, since laptop contention inflates latency.
+- **Consequences:** gym-v0 shows the Gym produces the right signals and sets a non-trivial floor. The headline agent-vs-baseline comparison still needs gym-v1's larger set of cases where the baseline is wrong.
+
+## D-042: Scored evals run in CI, on demand
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** M1.8's done-check needs every scenario × k=5 to be *scored*. The laptop's Docker clock drifts (D-036), and a sequential suite takes ~2 hours.
+- **Decision:** `.github/workflows/eval.yml`:
+  1. one job lists the suite's scenarios (`python -m firebreak.evals run --list`);
+  2. a matrix job per scenario builds and starts the Gym and runs `--scenario <id> -k K` **without** `--allow-drift`, so a drifting runner fails instead of producing unscored numbers;
+  3. it uploads run directories;
+  4. a report job scores every run together (`firebreak.evals score`), writes the report to the job summary, and uploads it.
+  Triggered by manual dispatch (suite, agent, k inputs) or a PR labelled `eval`. Never on every push.
+- **Cost:** the repo is private, so Actions minutes are metered. A gym-v0 run is about 5 jobs × 35 min, roughly 175 runner-minutes.
+- **Revisit when:** evals need an LLM provider key (secrets, and never on fork PRs), or minutes become a constraint.
 
 ---
 

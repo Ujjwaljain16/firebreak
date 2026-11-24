@@ -1,0 +1,29 @@
+id: bad-deploy-01
+description: >
+  A checkout release ships a bad charge currency ("eur"). Payment rejects every charge with 422,
+  so checkouts fail with 502 at checkout and the gateway. Payment is healthy; it is only the
+  service saying no. The deploy event and the version change are the decisive evidence.
+load:
+  rps: 20
+  seed: 202
+timeline:
+  - at_s: 90
+    role: cause
+    fault: { kind: deploy, service: checkout, version: "1.5.0" }
+alert:
+  name: GatewayCheckoutErrors
+  expr: >-
+    sum(rate(http_server_request_duration_seconds_count{service_name="gateway",http_route="/api/checkout",http_response_status_code=~"5.."}[1m]))
+    / sum(rate(http_server_request_duration_seconds_count{service_name="gateway",http_route="/api/checkout"}[1m])) > 0.2
+  for_s: 30
+  severity: critical
+  service: gateway
+  summary: More than 20% of POST /api/checkout requests at the gateway are failing with 5xx
+  timeout_s: 240
+ground_truth:
+  root_cause_service: checkout
+  fault_class: deploy_regression
+  root_cause_component: null
+  notes: checkout 1.5.0 sends currency "eur"; payment's 422s are a symptom, not the cause.
+observe_after_alert_s: 60
+tags: [deploy, errors]

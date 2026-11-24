@@ -1,0 +1,25 @@
+id: false-alarm-01
+description: >
+  Real traffic triples (a campaign) and a request-rate alert fires. The system absorbs it: no
+  errors, latency stays normal. The right answer is that nothing is broken.
+load:
+  rps: 10
+  seed: 505
+timeline:
+  - at_s: 90
+    role: red_herring
+    fault: { kind: load, rps: 30, seed: 506 }
+alert:
+  name: GatewayTrafficHigh
+  expr: sum(rate(http_server_request_duration_seconds_count{service_name="gateway"}[1m])) > 25
+  for_s: 30
+  severity: warning
+  service: gateway
+  summary: Gateway request rate is above 25 requests/s
+  timeout_s: 240
+ground_truth:
+  root_cause_service: null
+  fault_class: no_fault
+  notes: Traffic tripled and the gym handled it; the alert threshold, not the system, is the problem.
+observe_after_alert_s: 60
+tags: [false_alarm, traffic]

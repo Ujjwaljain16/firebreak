@@ -29,15 +29,45 @@ pool_wait = metrics.get_meter(SERVICE).create_histogram(
 )
 
 DB_URL = os.environ["GYM_DB_URL"]
+# A warm floor of connections, as production pools keep. With min_size=1 the pool grows one slow
+# handshake at a time and effectively runs on one connection, which made shrinking it a no-op.
+POOL_MIN = int(os.environ.get("DB_POOL_MIN", "4"))
 POOL_MAX = int(os.environ.get("DB_POOL_MAX", "10"))
+POOL_TIMEOUT_S = float(os.environ.get("DB_POOL_TIMEOUT_S", "5"))
 
 
 class PaymentFaults(BaseFaults):
-    pass
+    # Shrinks the live connection pool; the symptom is pool wait time and timeouts, never a flag
+    pool_max: int | None = Field(default=None, ge=1, le=POOL_MAX)
 
 
-faults = FaultSwitch(PaymentFaults)
-pool = AsyncConnectionPool(DB_URL, min_size=1, max_size=POOL_MAX, open=False)
+def _new_pool(max_size: int) -> AsyncConnectionPool:
+    return AsyncConnectionPool(
+        DB_URL,
+        min_size=min(POOL_MIN, max_size),
+        max_size=max_size,
+        timeout=POOL_TIMEOUT_S,
+        open=False,
+    )
+
+
+pool = _new_pool(POOL_MAX)
+
+
+async def _apply_pool_size(current: PaymentFaults) -> None:
+    # Swap in a pool of the new size, as a config change plus reconnect would. psycopg_pool's
+    # resize() only limits future growth and never closes open connections, so it can't shrink.
+    global pool
+    max_size = current.pool_max or POOL_MAX
+    if max_size == pool.max_size:
+        return
+    replacement = _new_pool(max_size)
+    await replacement.open(wait=True, timeout=30)
+    old, pool = pool, replacement
+    await old.close(timeout=10)
+
+
+faults = FaultSwitch(PaymentFaults, on_change=_apply_pool_size)
 
 
 @asynccontextmanager

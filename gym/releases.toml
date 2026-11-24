@@ -1,0 +1,21 @@
+# What each gym service release ships with. Deploying a release (gym_control.deploy) recreates the
+# container with SERVICE_VERSION plus this configuration, and emits a deploy event the way a CD
+# system would. Every service starts on its baseline release.
+baseline = "1.4.0"
+
+[gateway."1.4.0"]
+
+[cart."1.4.0"]
+
+[payment."1.4.0"]
+
+[checkout."1.4.0"]
+PRICE_CHECK_MODE = "per_cart"
+
+# Regression: re-reads the cart once per line item before charging (N+1 cart calls)
+[checkout."1.4.1"]
+PRICE_CHECK_MODE = "per_item"
+
+# Benign release used as a red herring: same behaviour as 1.4.0
+[checkout."1.4.2"]
+PRICE_CHECK_MODE = "per_cart"

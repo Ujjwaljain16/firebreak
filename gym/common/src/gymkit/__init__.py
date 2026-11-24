@@ -28,8 +28,15 @@ class BaseFaults(BaseModel):
 
 
 class FaultSwitch[F: BaseFaults]:
-    def __init__(self, model: type[F]) -> None:
+    def __init__(
+        self,
+        model: type[F],
+        on_change: Callable[[F], Awaitable[None]] | None = None,
+    ) -> None:
+        """`on_change` runs after flags are replaced, for faults that must reconfigure
+        something live (for example resizing a connection pool)."""
         self._model = model
+        self._on_change = on_change
         self.current: F = model()
         self._token = os.environ["GYM_FAULT_TOKEN"]
 
@@ -60,6 +67,8 @@ class FaultSwitch[F: BaseFaults]:
                 self.current = self._model.model_validate(body)
             except ValidationError as exc:
                 raise HTTPException(status_code=422, detail=exc.errors()) from exc
+            if self._on_change is not None:
+                await self._on_change(self.current)
             return self.current.model_dump()
 
         return router

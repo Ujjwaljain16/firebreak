@@ -5,22 +5,16 @@ Needs the gym stack: `uv run poe up`.
 
 import secrets
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 
 import httpx
 import pytest
 
+from tests.integration.gym_telemetry import GRAFANA, LOKI, OTLP_HTTP, PROMETHEUS, TEMPO, wait_for
+
 pytestmark = pytest.mark.integration
 
-OTLP_HTTP = "http://127.0.0.1:4318"
-GRAFANA = "http://127.0.0.1:3000"
-PROMETHEUS = "http://127.0.0.1:9090"
-LOKI = "http://127.0.0.1:3100"
-TEMPO = "http://127.0.0.1:3200"
-
 SERVICE = "firebreak-smoke"
-# Prometheus scrape/ingest and Loki/Tempo flush are asynchronous; 60 s covers a cold container.
-ARRIVAL_TIMEOUT_S = 60.0
 
 
 @pytest.fixture(scope="module")
@@ -39,15 +33,6 @@ def _attr(key: str, value: str) -> dict[str, object]:
 
 def _resource() -> dict[str, object]:
     return {"attributes": [_attr("service.name", SERVICE)]}
-
-
-def _wait_for(check: Callable[[], bool], what: str) -> None:
-    deadline = time.monotonic() + ARRIVAL_TIMEOUT_S
-    while time.monotonic() < deadline:
-        if check():
-            return
-        time.sleep(2)
-    pytest.fail(f"{what} did not arrive within {ARRIVAL_TIMEOUT_S:.0f} s")
 
 
 def test_trace_reaches_tempo(client: httpx.Client) -> None:
@@ -77,7 +62,7 @@ def test_trace_reaches_tempo(client: httpx.Client) -> None:
     }
     client.post(f"{OTLP_HTTP}/v1/traces", json=payload).raise_for_status()
 
-    _wait_for(
+    wait_for(
         lambda: client.get(f"{TEMPO}/api/traces/{trace_id}").status_code == 200,
         f"trace {trace_id} in Tempo",
     )
@@ -117,7 +102,7 @@ def test_metric_reaches_prometheus(client: httpx.Client) -> None:
         resp = client.get(f"{PROMETHEUS}/api/v1/query", params={"query": f'{{run_id="{run_id}"}}'})
         return resp.status_code == 200 and bool(resp.json()["data"]["result"])
 
-    _wait_for(arrived, f"metric with run_id={run_id} in Prometheus")
+    wait_for(arrived, f"metric with run_id={run_id} in Prometheus")
 
 
 def test_log_reaches_loki(client: httpx.Client) -> None:
@@ -155,4 +140,4 @@ def test_log_reaches_loki(client: httpx.Client) -> None:
         )
         return resp.status_code == 200 and bool(resp.json()["data"]["result"])
 
-    _wait_for(arrived, f"log containing {run_id} in Loki")
+    wait_for(arrived, f"log containing {run_id} in Loki")

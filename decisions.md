@@ -57,6 +57,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | D-041 | gym-v0 completes with four faults that show; heuristic-defeating scenarios go to gym-v1 | Accepted | M1 |
 | D-042 | Scored evals run in a manual/labelled CI workflow, one job per scenario | Accepted | M1 |
 | D-043 | Drift probe: one long-lived probe process, fastest-of-3 round trips at each end | Accepted | M1 |
+| D-044 | gym-v0 frozen; scored heuristic baseline is AC@1 24% (k=5, CI) | Accepted | M1 |
 | P-001 | Log template mining: drain3 vs in-house | Pending | M2 |
 | P-002 | Second model provider for fallback | Pending | M2/M3 |
 | P-003 | Embedding model + whether a reranker earns its place | Pending | M6 |
@@ -445,6 +446,14 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - unit tests with a fake host clock: a 0.903-rate container clock reads −9.7% (±0.05); a healthy clock with 0.4–0.6 s sluggish answers at each end reads <0.05%; the session closes even when the probe fails;
   - against real Docker on the laptop, two runs read **−8.33% and −8.33%** with 1.2–2.3 ms round trips (wall clock +4.5%/+5.3%, being stepped). The laptop drift is real, and the probe is now precise.
 - **Revisit when:** a runner shows probe round trips above ~50 ms (the measurement becomes unreliable again).
+
+## D-044: gym-v0 is frozen, and the baseline to beat is scored
+- **Date:** 2026-11-24 · **Status:** Accepted
+- **Context:** M1's exit criterion is a frozen suite with a scored, repeatable baseline.
+- **Result** (`eval` workflow run 45419833025 on PR #8, Linux, drift 0.0% with 0.3 ms round trips; `evals/reports/20261124T1523Z-gym-v0-heuristic-ci-k5.md`): **25/25 runs scored, every scenario's alert fired 5/5.** heuristic-v1 scored AC@1 **24%** (95% CI 0–64%), AC@3 80%, fault class 40%, pass^5 20%. By scenario: bad-deploy 5/5, pool-exhaustion 1/5, db-latency 0/5, cache-down 0/5, false-alarm 0/5.
+- **Finding:** the laptop runs (db-latency 3/3, AC@1 3/5) overstated the heuristic. On a fast runner, baseline p95s sit near the 5 ms floor, so relative rises flatten and "deepest service rises most" stops working. The baseline is strongly environment-dependent. **Agent-vs-baseline comparisons must use scored runs from the same environment**, which today means CI.
+- **Decision:** `gym/scenarios/gym-v0/` is frozen: changes go into a new suite version, so these numbers stay comparable. The agent's M2 target is the CI-scored heuristic above, measured the same way.
+- **Revisit when:** the eval environment changes (runner type, gym images), in which case re-baseline before comparing.
 
 ---
 

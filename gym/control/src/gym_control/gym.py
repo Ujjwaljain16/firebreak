@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 
 from gym_control.deploys import Deployer, Releases, Runner, run_docker
-from gym_control.drift import DriftResult, measure_drift
+from gym_control.drift import DockerClockSession, DriftResult, measure_drift
 from gym_control.flags import FlagClient
 from gym_control.scenarios import (
     DeployFault,
@@ -130,7 +130,8 @@ class Gym:
         self._run([*self._compose, "--profile", "load", "rm", "-sf", "loadgen"], dict(os.environ))
 
     def drift(self, seconds: float = 30.0) -> DriftResult:
-        return measure_drift(self._docker, "firebreak-gateway-1", seconds, runner=self._run)
+        container = "firebreak-gateway-1"
+        return measure_drift(container, seconds, DockerClockSession(self._docker, container))
 
     def prometheus_query(self, expr: str) -> list[dict[str, Any]]:
         resp = httpx.get(

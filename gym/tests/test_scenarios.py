@@ -163,7 +163,7 @@ class FakeGym:
     applied: list[tuple[float, Fault]] = field(default_factory=list[tuple[float, Fault]])
 
     def drift(self, seconds: float = 30.0) -> DriftResult:
-        return DriftResult("gw", seconds, self.drift_pct, 0.0, 0.0)
+        return DriftResult("gw", seconds, self.drift_pct, 0.0, 0.0, 1.0)
 
     def reset(self) -> None:
         self.calls.append("reset")

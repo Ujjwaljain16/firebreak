@@ -6,6 +6,7 @@ requires-python = "==3.13.*"
 members = [
     "gym-cart",
     "gym-checkout",
+    "gym-control",
     "gym-gateway",
     "gym-loadgen",
     "gym-payment",
@@ -195,6 +196,17 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "opentelemetry-instrumentation-httpx", specifier = ">=0.59b0" },
 ]
+
+[[package]]
+name = "gym-control"
+version = "0.1.0"
+source = { editable = "control" }
+dependencies = [
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "httpx", specifier = ">=0.28.1" }]
 
 [[package]]
 name = "gym-gateway"

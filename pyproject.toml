@@ -43,8 +43,8 @@ select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF", "ASYNC", "S", "T20", "PT"
 "gym/tests/**" = ["S101", "S105"]
 
 [tool.pyright]
-include = ["src", "tests"]
-strict = ["src"]
+include = ["src", "tests", "scripts"]
+strict = ["src", "scripts"]
 pythonVersion = "3.13"
 venvPath = "."
 venv = ".venv"

@@ -1,0 +1,4 @@
+# Incident Gym workspace: shared plumbing (common/) plus one member per service.
+# One lockfile for every gym image; each image installs only its own member (`uv sync --package`).
+[tool.uv.workspace]
+members = ["common", "services/*"]

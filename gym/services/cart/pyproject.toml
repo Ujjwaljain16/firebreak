@@ -1,0 +1,16 @@
+[project]
+name = "gym-cart"
+version = "0.1.0"
+description = "Incident Gym: cart service (system under test)"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "gymkit",
+    "redis>=6.0.0",
+    "opentelemetry-instrumentation-redis>=0.59b0",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+gymkit = { workspace = true }

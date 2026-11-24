@@ -1,0 +1,23 @@
+# Profiles: `gym` = the system under test and its telemetry backend (decisions.md D-009).
+# Host ports bind to 127.0.0.1 only. Never publish 6379 or 5432 here (D-019).
+name: firebreak
+
+services:
+  otel-lgtm:
+    profiles: [gym]
+    # Tag for readability, digest for immutability (D-023)
+    image: grafana/otel-lgtm:0.41.1@sha256:1b852b77d7bcadb7699bfe7c78a51d059dff85168de674728cf7abf4474645e5
+    ports:
+      - "127.0.0.1:3000:3000" # Grafana
+      - "127.0.0.1:4317:4317" # OTLP gRPC
+      - "127.0.0.1:4318:4318" # OTLP HTTP
+      - "127.0.0.1:9090:9090" # Prometheus API (queried by Firebreak's metrics tools)
+      - "127.0.0.1:3100:3100" # Loki API (logs tools)
+      - "127.0.0.1:3200:3200" # Tempo API (traces tools)
+    mem_limit: 2g
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s

@@ -17,6 +17,7 @@ build-backend = "uv_build"
 dev = [
     "actionlint-py>=1.7.12.25",
     "ast-grep-cli>=0.51.3",
+    "httpx>=0.28.1",
     "hypothesis>=6.170.17",
     "import-linter>=2.17",
     "poethepoet>=0.49.0",
@@ -78,6 +79,8 @@ layers = [
 fmt = { shell = "ruff format && ruff check --fix", help = "Format and autofix" }
 test = { cmd = "pytest -m \"not integration and not live\" -q", help = "Fast tests: no Docker, network or LLM" }
 test-int = { cmd = "pytest -m integration -q", help = "Integration tests against compose services" }
+up = { cmd = "docker compose -f deploy/compose.yaml --profile gym up -d --wait", help = "Start the gym stack and wait until healthy" }
+down = { cmd = "docker compose -f deploy/compose.yaml --profile gym down", help = "Stop the gym stack (volumes kept)" }
 
 [tool.poe.tasks.check]
 help = "All static gates (run before every commit)"

@@ -157,3 +157,20 @@ services:
       gym-redis: { condition: service_healthy }
       toxiproxy: { condition: service_healthy }
       otel-lgtm: { condition: service_healthy }
+
+  # Shopper traffic. Own profile so `poe up` never starts load by accident; see `poe load`.
+  # No OpenTelemetry on purpose: real users arrive untraced (gym/loadgen/pyproject.toml).
+  loadgen:
+    profiles: [load]
+    build: { context: ../gym, args: { SERVICE: loadgen } }
+    image: firebreak-gym/loadgen:dev
+    working_dir: /gym
+    command: ["/gym/.venv/bin/python", "-m", "gym_loadgen"]
+    environment:
+      GATEWAY_URL: http://gateway:8000
+      LOAD_RPS: ${LOAD_RPS:-10}
+      LOAD_DURATION_S: ${LOAD_DURATION_S:-0}
+      LOAD_SEED: ${LOAD_SEED:-1}
+    mem_limit: 128m
+    depends_on:
+      gateway: { condition: service_healthy }

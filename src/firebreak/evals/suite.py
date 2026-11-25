@@ -19,7 +19,7 @@ from typing import Any
 from firebreak.api import cli
 from firebreak.baselines import heuristic
 from firebreak.domain.diagnosis import Diagnosis
-from firebreak.evals.report import render
+from firebreak.evals.report import render, render_comparison
 from firebreak.evals.scoring import RunScore, load_run, summarise
 from firebreak.graph.investigator import InvestigationError
 
@@ -132,6 +132,17 @@ def write_report(suite: str, agent: str, k: int, run_dirs: list[Path]) -> Path:
     return path
 
 
+def write_comparison(
+    suite: str, agents: list[str], k: int, run_dirs: list[Path], name: str | None = None
+) -> Path:
+    """Agents side by side on the same runs; the first agent is the baseline."""
+    scores = {a: [load_run(d, a) for d in run_dirs] for a in agents}
+    REPORTS.mkdir(parents=True, exist_ok=True)
+    path = REPORTS / f"{datetime.now(UTC):%Y%m%dT%H%MZ}-{name or f'{suite}-comparison'}.md"
+    path.write_text(render_comparison(suite, k, scores, git_describe()), encoding="utf-8")
+    return path
+
+
 def run_suite(
     suite: str, agents: list[str], k: int, allow_drift: bool, only: list[str] | None = None
 ) -> list[Path]:
@@ -148,4 +159,7 @@ def run_suite(
             for name in agents:
                 diagnose_run(run_dir, AGENTS[name], agent_dir(run_dir, name))
             run_dirs.append(run_dir)
-    return [write_report(suite, name, k, run_dirs) for name in agents]
+    reports = [write_report(suite, name, k, run_dirs) for name in agents]
+    if len(agents) > 1:
+        reports.append(write_comparison(suite, agents, k, run_dirs))
+    return reports

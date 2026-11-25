@@ -3,7 +3,14 @@
 from datetime import UTC, datetime
 from pathlib import Path
 
-from firebreak.evals.scoring import Estimate, RunScore, Spread, SuiteSummary
+from firebreak.evals.scoring import (
+    Estimate,
+    RunScore,
+    Spread,
+    SuiteSummary,
+    paired_difference,
+    summarise,
+)
 
 
 def _pct(value: float) -> str:
@@ -104,4 +111,94 @@ def render(
             f"| `{Path(r.run_dir).name}` | {'yes' if r.scored else 'no'} | "
             f"{expected} | {predicted} | {'yes' if r.ac1 else 'no'} |"
         )
+    return "\n".join(lines) + "\n"
+
+
+def _pts(e: Estimate) -> str:
+    def signed(v: float) -> str:
+        return f"{v * 100:+.0f}"
+
+    return f"{signed(e.mean)} pts [{signed(e.low)}, {signed(e.high)}]"
+
+
+def _ci(e: Estimate) -> str:
+    return f"{_pct(e.mean)} [{_pct(e.low)}, {_pct(e.high)}]"
+
+
+def _p(s: Spread | None, fmt: str) -> str:
+    return "n/a" if s is None else f"{s.p50:{fmt}} / {s.p95:{fmt}}"
+
+
+def render_comparison(suite: str, k: int, agents: dict[str, list[RunScore]], git: str) -> str:
+    """Agents side by side on the same runs; the first is the baseline the others are measured
+    against, with paired differences over scenarios."""
+    names = list(agents)
+    base = names[0]
+    summaries = {n: summarise(agents[n]) for n in names}
+    first = summaries[base]
+    when = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
+    others = names[1:]
+    head = ["Metric", *names, *(f"{o} - {base} (paired)" for o in others)]
+    lines = [
+        f"# Eval comparison: {suite} / {' vs '.join(names)}",
+        "",
+        f"- **When:** {when}",
+        f"- **Code:** `{git}`",
+        f"- **Runs:** {first.total_runs} ({len(first.scenarios)} scenarios x k={k}), "
+        "every agent on the same runs",
+        "",
+    ]
+    if first.unscored_runs:
+        lines += [
+            f"> **Unscored:** {first.unscored_runs} of {first.total_runs} runs had gym clock "
+            "drift above 1% (D-036). Compare these agents with each other, not with scored runs.",
+            "",
+        ]
+    lines += [
+        "## Overall (macro over scenarios, 95% bootstrap CI over scenarios)",
+        "",
+        "| " + " | ".join(head) + " |",
+        "|" + "---|" * len(head),
+    ]
+    for label, field, attr in (
+        ("AC@1", "ac1", "ac1"),
+        ("AC@3", "ac3", "ac3"),
+        ("Fault class", "fault_class_ok", "fault_class"),
+    ):
+        cells = [_ci(getattr(summaries[n], attr)) for n in names]
+        diffs = [_pts(paired_difference(agents[base], agents[o], field)) for o in others]
+        lines.append(f"| {label} | " + " | ".join(cells + diffs) + " |")
+    lines.append("| pass^k | " + " | ".join(_ci(summaries[n].pass_hat_k) for n in names) + " |")
+
+    def validity(n: str) -> str:
+        v = summaries[n].evidence_valid
+        return "n/a" if v is None else f"{v[0]}/{v[1]}"
+
+    lines += [
+        "",
+        "## Evidence, cost and latency (per run, p50 / p95)",
+        "",
+        "| Measure | " + " | ".join(names) + " |",
+        "|---|" + "---|" * len(names),
+        "| Citations all real | " + " | ".join(validity(n) for n in names) + " |",
+        "| Model calls | " + " | ".join(_p(summaries[n].model_calls, ".0f") for n in names) + " |",
+        "| Tokens (in + out) | "
+        + " | ".join(_p(summaries[n].tokens, ",.0f") for n in names)
+        + " |",
+        "| Cost (USD) | " + " | ".join(_p(summaries[n].cost_usd, ".4f") for n in names) + " |",
+        "| Wall time (s) | "
+        + " | ".join(_p(summaries[n].agent_seconds, ".0f") for n in names)
+        + " |",
+        "",
+        "## AC@1 per scenario (right / runs)",
+        "",
+        "| Scenario | " + " | ".join(names) + " |",
+        "|---|" + "---|" * len(names),
+    ]
+    for scenario in sorted({s.scenario_id for s in agents[base]}):
+        cells: list[str] = []
+        for n in names:
+            runs = [s for s in agents[n] if s.scenario_id == scenario]
+            cells.append(f"{sum(s.ac1 for s in runs)}/{len(runs)}")
+        lines.append(f"| {scenario} | " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"

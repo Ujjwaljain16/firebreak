@@ -7,11 +7,13 @@ import pytest
 from pydantic import ValidationError
 
 from firebreak.domain.diagnosis import FAULT_CLASSES, Diagnosis, Hypothesis
-from firebreak.evals.report import render
+from firebreak.evals.report import render, render_comparison
 from firebreak.evals.scoring import (
+    RunScore,
     bootstrap_ci,
     check_citations,
     load_run,
+    paired_difference,
     pass_hat_k,
     score_run,
     summarise,
@@ -245,3 +247,45 @@ def test_ac_at_k_ranks_distinct_services() -> None:
     )
     assert diagnosis.top_services(3) == ["payment", "checkout", "cart"]
     assert score_run(_truth("cart", "dependency_latency"), RUN_OK, diagnosis).ac3
+
+
+# Paired comparison ---------------------------------------------------------------------------
+
+
+def _scores(agent_hits: dict[str, list[bool]]) -> list[RunScore]:
+    """One RunScore per run; True means the agent named payment (the right answer)."""
+    out: list[RunScore] = []
+    for scenario, hits in agent_hits.items():
+        for i, hit in enumerate(hits):
+            d = Diagnosis(
+                agent="a",
+                status="diagnosed",
+                hypotheses=(_hyp("payment" if hit else "cart", 0.9),),
+            )
+            run = RUN_OK | {"out_dir": f"runs/{scenario}-{i}"}
+            out.append(score_run(_truth("payment", "dependency_latency", scenario), run, d))
+    return out
+
+
+def test_paired_difference_is_per_scenario_and_signed() -> None:
+    baseline = _scores({"s1": [True, False], "s2": [False, False], "s3": [True, True]})
+    agent = _scores({"s1": [True, True], "s2": [True, False], "s3": [True, True]})
+    diff = paired_difference(baseline, agent, "ac1")
+    # Per scenario: s1 +0.5, s2 +0.5, s3 0 -> mean +1/3
+    assert diff.mean == pytest.approx(1 / 3)
+    assert diff.low <= diff.mean <= diff.high
+    assert paired_difference(agent, baseline, "ac1").mean == pytest.approx(-1 / 3)
+
+
+def test_paired_difference_needs_the_same_runs() -> None:
+    with pytest.raises(ValueError, match="same scenarios"):
+        paired_difference(_scores({"s1": [True]}), _scores({"s2": [True]}), "ac1")
+
+
+def test_comparison_report_puts_agents_side_by_side() -> None:
+    baseline = _scores({"s1": [True, False], "s2": [False, False]})
+    agent = _scores({"s1": [True, True], "s2": [True, False]})
+    report = render_comparison("gym-v0", 2, {"heuristic": baseline, "single-agent": agent}, "abc")
+    assert "| Metric | heuristic | single-agent | single-agent - heuristic (paired) |" in report
+    assert "| AC@1 | 25% [0%, 50%] | 75% [50%, 100%] | +50 pts [+50, +50] |" in report
+    assert "| s1 | 1/2 | 2/2 |" in report

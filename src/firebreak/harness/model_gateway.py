@@ -191,7 +191,9 @@ class Cassettes:
             "request": _jsonable(request),
             "response": message.model_dump(mode="json"),
         }
-        (self.root / f"{key}.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        (self.root / f"{key}.json").write_text(
+            json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n"
+        )
 
 
 # Gateway --------------------------------------------------------------------------------------

@@ -11,7 +11,7 @@ class JsonlSink[T: BaseModel]:
 
     def append(self, record: T) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("a", encoding="utf-8") as f:
+        with self.path.open("a", encoding="utf-8", newline="\n") as f:
             f.write(record.model_dump_json() + "\n")
 
     def read(self, model: type[T]) -> list[T]:

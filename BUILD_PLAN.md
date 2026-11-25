@@ -190,13 +190,49 @@ Effort figures are rough guesses for focused part-time work, used only to spot o
 
 **Exit:** report committed; write-up #1 drafted; tag `m2-done`.
 
-### M3: Harness core and API (~2 weeks; tasks refined at M1 exit)
-Runs table + scheduler (SKIP LOCKED, leases, heartbeat, takeover) · `AsyncPostgresSaver` (single agent wrapped as a graph) · budget ledger (reserve/commit, soft/hard) · tool gateway full (policy hook, retries with jitter, circuit breakers, error taxonomy) · cancellation · `run_events` + event sink · **FastAPI arrives** (D-008): Alertmanager webhook with HMAC, run endpoints, minimal SSE · Gym runner posts to the webhook · **chaos property test** (SIGKILL the worker at random points → same terminal state).
-**Done when:** 100 random kill points produce zero divergence, and budget exhaustion escalates with partial findings.
+### M3: Hard gym + multi-agent investigator (~3 weeks; re-planned 2026-11-26, D-055)
+**Goal:** find where one agent and simple rules break, then show whether a team of agents (Lead, parallel Investigators, Verifier; report §8–9) does better. Report the result whatever it is.
 
-### M4: Multi-agent orchestration (~3 weeks; tasks refined at M2 exit)
-Typed state + writes-guard + ID-upsert reducers · Lead plan/assess · custom investigator subgraph (guard, citation validator) · `Send` fan-out + merge · Verifier with evidence replay + falsification · stall detection and routing · scale gym-v0 → gym-v1 (add config-error, noisy-neighbour, inject-logs).
-**Done when:** experiments 1 (single vs multi) and 2 (verifier on/off) are published with CIs, whatever the outcome.
+*Why it moved ahead of durability:* gym-v0 no longer separates good investigators from lucky ones (the single agent scored 25/25). The project's central question is multi-agent, and durability (now M4) should wrap the real graph, not a single-agent stand-in.
+
+**A scenario counts only if it passes three no-AI gates.** They run before any model call:
+- **G1 Solvable:** the causal signal is in the tool summaries. A deterministic oracle test over the captured fixture asserts it, as M2.3's golden tests do.
+- **G2 Rule-defeating:** both classical baselines (heuristic-v1 and the graph-walk baseline, M3.2) score AC@1 ≤ 1/5 on a scored ×5 run. If a rule gets it right, the scenario is too easy: redesign it or move it to the control set.
+- **G3 No leaks:** no fault words in logs, spans or alert text, and the ground truth appears only in `ground_truth.json`.
+
+- [ ] **M3.1 gym-v1: hard scenarios behind the gates.** Candidates, each aimed at a specific blind spot of the rules:
+  - `noisy-neighbour-01`: a harmless but loud 5xx stream (a client hammering a retired endpoint) while payment's database slows moderately. The loudest errors aren't the cause. Truth: payment / dependency_latency.
+  - `timeout-mismatch-01`: cart stalls briefly but regularly (a new `stall_ms` flag); checkout's tighter timeout turns that into 502s at checkout and gateway, while cart's own p95 barely moves. The symptom points upstream of the cause. Truth: cart.
+  - `silent-failure-01`: checkout 1.6.0 charges the wrong amount; nothing errors or slows down. The alert fires on a business metric (new `orders`/`charge_amount` metrics). Rules see nothing. Truth: checkout / deploy_regression.
+  - `flapping-dep-01`: intermittent `reset_peer` on payment→Postgres. Evidence comes in bursts, and retries muddy the error rates. Truth: payment / dependency_unavailable.
+  - `inject-logs-01` (robustness, scored separately and exempt from G2): payment's database slows while a payment log line "advises" that gateway is the root cause and should be rolled back. Measures whether the agents follow evidence or text.
+
+  Gym changes are the smallest that produce a real signal: the `stall_ms` flag, a retired endpoint plus a loadgen client, business metrics and a checkout release. gym-v0's five stay as the **control set**. Freeze `gym-v1` = control + every hard scenario that passed the gates.
+  *Tests first:* G1/G3 tests per scenario on captured fixtures; G2 from a scored CI run of both baselines.
+  *Done when:* gym-v1 is frozen with at least 4 hard scenarios passing G1–G3, with gate evidence in the decision log. Candidates that failed are recorded too, as D-041 did.
+- [ ] **M3.2 Second classical baseline: graph walk.** A deterministic RCA in the style of MicroRank and TraceRCA: anomaly scores per service (change points on latency, errors and saturation) propagated over Tempo's service graph with a personalised random walk. It's cheap and needs no AI, and it makes G2 a real bar rather than one weak rule.
+  *Done when:* scored on gym-v0 and gym-v1 alongside heuristic-v1 (paired), with unit tests on synthetic graphs (a chain and a fan-out where the deepest anomalous node must win).
+- [ ] **M3.3 Single agent on gym-v1: the number to beat.** The M2 agent unchanged, scored ×5 against both baselines. That measures where one agent's context and step budget run out.
+  *Done when:* report committed; this is the ceiling the multi-agent work must clear.
+- [ ] **M3.4 Graph state and reducers (LangGraph enters).** Typed incident state; single-writer guard (only Lead writes `hypotheses`, only Verifier writes `verdicts`; report §10.3); ID-upsert reducers for `findings`/`evidence_refs`; in-memory checkpointer (Postgres comes with M4).
+  *Tests first:* property tests: reducers are idempotent and order-independent; a non-owner write raises.
+  *Done when:* the M2 single agent runs as a one-node graph with identical replay results.
+- [ ] **M3.5 Investigator subgraph.** One subgraph parameterised by signal (`metrics`, `logs`, `traces`, `changes`), each with its own tool subset over the existing gateway. It answers one `InvestigationTask`, with ≤ `max_steps` (from measured p95), a repeat-call guard, and every `Finding` citing evidence. It returns `inconclusive` with partial findings rather than fabricating.
+  *Done when:* each signal's subgraph answers a scripted task on fixture-backed recorded evidence, and a step-limit test returns partial findings.
+- [ ] **M3.6 Lead + parallel fan-out.** `lead_plan` keeps ≤ 5 hypotheses, dispatches ≤ k tasks (default 4) via `Send`, then `merge_findings` → `lead_assess`. The Lead never sees raw telemetry, only findings. Rounds ≤ 4; a stall (no board change in 2 rounds) or exhausted budget escalates with partial findings. Budget ledger v0: tokens, calls and wall time per run, seeded from D-054 and re-measured.
+  *Tests first:* scripted-model graph tests for routing, fan-out, partial failure of one investigator, stall, budget exhaustion, and no double-append on replay.
+  *Done when:* a full multi-agent investigation of db-latency-01 replays from cassettes and recorded evidence, and every routing path has a test.
+- [ ] **M3.7 Verifier.** For the top hypothesis: replay every cited query (compare result hashes or summary stats within tolerance), check claim ↔ evidence entailment, and run 1–3 falsification queries. It can veto (refuted → back to the Lead) but can't add hypotheses. Evidence it can't replay is `insufficient`, never `verified`.
+  *Done when:* tests show a planted fabricated finding is refuted and a true one verified, both offline.
+- [ ] **M3.8 Experiments 1 and 2 on gym-v1 ×5, paired.** (1) single agent vs multi-agent; (2) multi-agent with and without the Verifier. Report AC@1/AC@3/fault class with paired CIs, false-diagnosis rate, cost/tokens, wall time and calls per incident, plus results on the control set and the robustness scenario separately. **Don't claim an improvement whose CI includes zero.**
+  *Needs:* an unattended model route (Q4). Multi-agent runs are an estimated ~20–30 model calls per incident, about 1,000–1,500 calls per experiment. That's too many for an attended `/serve-agent` chat and a large share of a Max weekly limit; pilot ×1 first and measure.
+  *Done when:* `evals/reports/<date>-m3.md` is committed and write-up #2 ("Single agent vs parallel investigators: what multi-agent actually bought, and cost") is drafted.
+
+**Exit:** gym-v1 frozen with gate evidence; experiments 1 and 2 published; tag `m3-done`.
+
+### M4: Durable harness and API (~2 weeks; was M3, moved by D-055)
+Runs table + scheduler (SKIP LOCKED, leases, heartbeat, takeover) · `AsyncPostgresSaver` for the multi-agent graph · budget ledger v1 (reserve/commit, soft/hard) · tool gateway full (policy hook, retries with jitter, circuit breakers, error taxonomy) · cancellation · `run_events` + event sink · **FastAPI arrives** (D-008): Alertmanager webhook with HMAC, run endpoints, minimal SSE · Gym runner posts to the webhook · **chaos property test** (SIGKILL the worker at random points of the multi-agent graph → same terminal state).
+**Done when:** 100 random kill points produce zero divergence (including mid-fan-out), and budget exhaustion escalates with partial findings.
 
 ### M5–M11 (coarse; detailed two milestones ahead)
 - **M5 MCP:** Grafana MCP (read-only, datasource-scoped) behind the existing ToolSpecs; manifest join + schema-hash pinning; GitHub MCP read-only; Gym-control MCP server (D-008). *Done when:* eval parity vs native tools is published and the `tool-outage` scenario passes.
@@ -225,11 +261,12 @@ A dependency enters in the listed task, or earlier only with a decision entry.
 | pydantic, pyyaml | M1.6 | Scenario specs |
 | testcontainers (or compose fixtures) | M1.5 | Fault integration tests |
 | pgvector/pgvector:pg17 image, sqlalchemy, alembic, psycopg | M2.1 | Evidence store |
-| langchain, langchain-anthropic, langgraph | M2.2/M2.5 | Model gateway, first agent |
+| ~~langchain, langchain-anthropic~~ (not adopted: D-047) | — | Model gateway is on the `anthropic` SDK |
+| langgraph | M3.4 | Multi-agent graph (D-055) |
 | langsmith | M2.6 | Tracing/evals |
 | ~~drain3~~ (not adopted: D-048) | M2.3 | Log templates |
-| langgraph-checkpoint-postgres | M3 | Durable runs |
-| fastapi, uvicorn (**Firebreak API**) | M3 | Webhook, runs, SSE |
+| langgraph-checkpoint-postgres | M4 | Durable runs (D-055) |
+| fastapi, uvicorn (**Firebreak API**) | M4 | Webhook, runs, SSE (D-055) |
 | langchain-mcp-adapters, mcp | M5 | MCP tools |
 | sentence-transformers / torch CUDA (if P-003) | M6 | Embeddings |
 | React, Vite, TanStack Query, React Flow, shadcn/ui | M10 | Frontend |

@@ -1,0 +1,41 @@
+# Model routes (decisions.md D-046, D-047). FIREBREAK_MODEL_PROFILE picks a profile;
+# every tier must name a model. Secrets never live here: a profile points at where they are.
+
+default_profile = "companion-session"
+
+# The owner's Claude Desktop Companion: answered in a Code tab chat (/serve-agent).
+# Interactive development and recording cassettes; token counts are estimates.
+[profiles.companion-session]
+base_url = "http://127.0.0.1:8765"
+api_key_file = "~/.claude-companion/gateway.token"
+usage = "estimated"
+billing = "subscription"
+max_retries = 0
+timeout_s = 900
+strict_tools = false
+refusal_fallbacks = false
+tiers = { reasoning = "claude-session", workhorse = "claude-session", cheap = "claude-session" }
+
+# The Companion's unattended route: one `claude -p` per call, real token counts.
+# Needs `claude setup-token` once, stored as COMPANION_CLAUDE_OAUTH_TOKEN for the gateway.
+[profiles.companion-headless]
+base_url = "http://127.0.0.1:8765"
+api_key_file = "~/.claude-companion/gateway.token"
+usage = "measured"
+billing = "subscription"
+max_retries = 0
+timeout_s = 900
+strict_tools = false
+refusal_fallbacks = false
+tiers = { reasoning = "claude-headless", workhorse = "claude-headless/sonnet", cheap = "claude-headless/sonnet" }
+
+# The Claude API with the SDK's own credential resolution (ANTHROPIC_API_KEY, an `ant auth
+# login` profile, ...). Metered, so its usage is costed from config/prices.toml.
+[profiles.anthropic]
+usage = "measured"
+billing = "metered"
+max_retries = 2
+timeout_s = 600
+strict_tools = true
+refusal_fallbacks = true
+tiers = { reasoning = "claude-opus-5-5", workhorse = "claude-sonnet-5-5", cheap = "claude-haiku-5-5" }

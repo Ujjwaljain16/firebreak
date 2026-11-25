@@ -43,7 +43,9 @@ def incident_window(alert: dict[str, Any], now: float) -> tuple[Window, float]:
     return window, started - PIVOT_BEFORE_ALERT_S
 
 
-async def run(alert: dict[str, Any], out: Path, cassettes: Path) -> Diagnosis:
+async def run(
+    alert: dict[str, Any], out: Path, cassettes: Path, metadata: dict[str, Any] | None = None
+) -> Diagnosis:
     window, pivot = incident_window(alert, time.time())
     model = ModelGateway(
         load_profile(CONFIG / "model_routes.toml"),
@@ -60,7 +62,7 @@ async def run(alert: dict[str, Any], out: Path, cassettes: Path) -> Diagnosis:
             pivot,
         )
         tools = ToolGateway(READ_TOOLS, ctx, JsonlSink[Evidence](out / "evidence.jsonl"))
-        return await investigate(alert, model, tools)
+        return await investigate(alert, model, tools, metadata=metadata or {"run": out.name})
 
 
 def main(argv: list[str] | None = None) -> int:

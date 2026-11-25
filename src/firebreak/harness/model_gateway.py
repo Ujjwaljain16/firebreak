@@ -22,6 +22,7 @@ from anthropic.types.beta import BetaMessage
 from pydantic import BaseModel, ValidationError
 
 from firebreak.domain.records import LlmCall, Tier
+from firebreak.telemetry.tracing import span
 
 type AnyMessage = Message | BetaMessage
 type CassetteMode = Literal["replay", "record", "live"]
@@ -249,6 +250,36 @@ class ModelGateway:
         messages: Sequence[MessageParam],
         tools: Sequence[ToolParam] = (),
         max_tokens: int = DEFAULT_MAX_TOKENS,
+    ) -> AnyMessage:
+        model = self._profile.model_for(tier)
+        async with span(
+            f"model:{role}",
+            "llm",
+            {"system": system, "messages": _jsonable(list(messages))},
+            metadata={"ls_provider": "anthropic", "ls_model_name": model, "tier": tier},
+        ) as traced:
+            message = await self._create(tier, role, system, messages, tools, max_tokens)
+            traced.finish(
+                {
+                    "content": [block.model_dump(mode="json") for block in message.content],
+                    "stop_reason": message.stop_reason,
+                    "usage_metadata": {
+                        "input_tokens": message.usage.input_tokens,
+                        "output_tokens": message.usage.output_tokens,
+                        "total_tokens": message.usage.input_tokens + message.usage.output_tokens,
+                    },
+                }
+            )
+            return message
+
+    async def _create(
+        self,
+        tier: Tier,
+        role: str,
+        system: str,
+        messages: Sequence[MessageParam],
+        tools: Sequence[ToolParam],
+        max_tokens: int,
     ) -> AnyMessage:
         model = self._profile.model_for(tier)
         sent_tools = [

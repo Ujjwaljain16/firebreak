@@ -18,6 +18,7 @@ from typing import Any, Protocol
 from pydantic import ValidationError
 
 from firebreak.domain.records import Evidence
+from firebreak.telemetry.tracing import span
 from firebreak.tools.normalize import approx_tokens
 from firebreak.tools.specs import ToolContext, ToolSpec
 from firebreak.tools.telemetry import TelemetryError
@@ -79,6 +80,21 @@ class ToolGateway:
         return evidence_id in self._ids
 
     async def call(self, name: str, args: Mapping[str, Any]) -> ToolResult:
+        async with span(name, "tool", args) as traced:
+            result = await self._call(name, args)
+            if result.evidence is None:
+                traced.finish({"error": result.error})
+            else:
+                traced.finish(
+                    {
+                        "evidence_id": result.evidence.id,
+                        "duplicate": result.duplicate,
+                        "summary": result.evidence.summary,
+                    }
+                )
+            return result
+
+    async def _call(self, name: str, args: Mapping[str, Any]) -> ToolResult:
         spec = self._specs.get(name)
         if spec is None:
             return ToolResult(error=f"unknown tool {name!r}; available: {', '.join(self._specs)}")

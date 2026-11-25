@@ -42,7 +42,9 @@ def _heuristic(alert: dict[str, Any], records: Path) -> Diagnosis:
 
 
 def _single_agent(alert: dict[str, Any], records: Path) -> Diagnosis:
-    return asyncio.run(cli.run(alert, records, records / "cassettes"))
+    run_dir = records.parent.parent
+    metadata = {"run": run_dir.name, "git": git_describe()}
+    return asyncio.run(cli.run(alert, records, records / "cassettes", metadata))
 
 
 AGENTS: dict[str, Agent] = {"heuristic": _heuristic, "single-agent": _single_agent}

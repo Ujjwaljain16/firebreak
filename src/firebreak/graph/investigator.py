@@ -8,6 +8,7 @@ every citation names evidence this run gathered (D-013). One rejection is sent b
 a second ends the investigation.
 """
 
+import hashlib
 import json
 from collections.abc import Mapping
 from typing import Any, cast
@@ -17,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from firebreak.domain.diagnosis import Diagnosis, DiagnosisStatus, Hypothesis
 from firebreak.harness.model_gateway import MessageParam, ModelGateway, ToolParam
 from firebreak.harness.tool_gateway import ToolGateway
+from firebreak.telemetry.tracing import span
 
 AGENT = "single-agent-v1"
 SUBMIT = "submit_diagnosis"
@@ -97,12 +99,31 @@ def _accept(payload: Mapping[str, Any], tools: ToolGateway) -> Diagnosis | str:
     return diagnosis
 
 
+def prompt_version(tools: ToolGateway) -> str:
+    """Changes whenever what the model is told changes: the prompt or any tool's schema."""
+    told = json.dumps([SYSTEM, *tools.tool_params(), SUBMIT_TOOL], sort_keys=True)
+    return hashlib.sha256(told.encode()).hexdigest()[:12]
+
+
 async def investigate(
     alert: Mapping[str, Any],
     model: ModelGateway,
     tools: ToolGateway,
     *,
     max_steps: int = MAX_STEPS,
+    metadata: Mapping[str, Any] | None = None,
+) -> Diagnosis:
+    trace_metadata = {"agent": AGENT, "prompt_version": prompt_version(tools), **(metadata or {})}
+    async with span(
+        "investigate", "chain", {"alert": _brief_alert(alert)}, metadata=trace_metadata
+    ) as traced:
+        diagnosis = await _investigate(alert, model, tools, max_steps)
+        traced.finish({"diagnosis": diagnosis.model_dump(mode="json")})
+        return diagnosis
+
+
+async def _investigate(
+    alert: Mapping[str, Any], model: ModelGateway, tools: ToolGateway, max_steps: int
 ) -> Diagnosis:
     tool_params = cast(list[ToolParam], [*tools.tool_params(), SUBMIT_TOOL])
     messages: list[MessageParam] = [

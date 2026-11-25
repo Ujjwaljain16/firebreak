@@ -92,7 +92,8 @@ fmt = { shell = "ruff format && ruff check --fix", help = "Format and autofix" }
 test-soak = { cmd = "pytest -m soak -q", help = "Long-running checks against the gym (minutes)" }
 up = { cmd = "docker compose -f deploy/compose.yaml --profile gym up -d --wait", help = "Start the gym stack and wait until healthy" }
 down = { cmd = "docker compose -f deploy/compose.yaml --profile gym --profile load down", help = "Stop the gym stack and any load (volumes kept)" }
-eval = { cmd = "python -m firebreak.evals run", help = "Run a suite and write a report: poe eval [--suite gym-v0] [--agent heuristic] [-k 5] [--allow-drift]" }
+eval = { cmd = "python -m firebreak.evals run", envfile = ".env", help = "Run a suite and write a report: poe eval [--suite gym-v0] [--agent heuristic] [--agent single-agent] [-k 5] [--allow-drift]. Traces to LangSmith when .env enables it" }
+investigate = { cmd = "firebreak investigate", envfile = ".env", help = "Diagnose one alert: poe investigate --alert <alert.json> [--out DIR]. Traces to LangSmith when .env enables it" }
 scenario = { cmd = "uv run --directory gym --frozen --all-packages python -m gym_control run", help = "Run a gym scenario: poe scenario <id> [--allow-drift]" }
 gym-drift = { cmd = "uv run --directory gym --frozen --all-packages python -m gym_control drift", help = "Measure gym container clock drift vs the host" }
 gym-reset = { cmd = "uv run --directory gym --frozen --all-packages python -m gym_control reset", help = "Clear every fault and redeploy baselines" }

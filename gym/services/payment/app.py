@@ -22,11 +22,16 @@ from pydantic import BaseModel, Field
 SERVICE = "payment"
 log = logging.getLogger(SERVICE)
 
+WAIT_BUCKETS_S = (0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0)
+
 # Semantic-convention name, so it reads like what a real instrumented pool would emit
 pool_wait = metrics.get_meter(SERVICE).create_histogram(
     "db.client.connection.wait_time",
     unit="s",
     description="Time spent waiting to get a connection from the pool",
+    # The SDK's default buckets are sized for milliseconds (0, 5, 10, ... 10000); in seconds every
+    # wait lands in the first bucket and p95 interpolates to a flat, meaningless value.
+    explicit_bucket_boundaries_advisory=WAIT_BUCKETS_S,
 )
 
 DB_URL = os.environ["GYM_DB_URL"]

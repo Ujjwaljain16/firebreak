@@ -22,7 +22,7 @@ from firebreak.telemetry.tracing import span
 
 AGENT = "single-agent-v1"
 SUBMIT = "submit_diagnosis"
-MAX_STEPS = 12
+MAX_STEPS = 8  # measured p95 of 5 model calls x 1.5 (D-054)
 
 SYSTEM = """\
 You are an SRE investigating a production alert in a small e-commerce system. Find the root \

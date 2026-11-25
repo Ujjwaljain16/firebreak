@@ -5,19 +5,23 @@ import gym_control, by design (decisions.md D-037). An agent sees only `alert.js
 telemetry; `ground_truth.json` is read by the scorer alone.
 """
 
+import asyncio
 import json
 import os
 import shutil
 import subprocess
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from firebreak.api import cli
 from firebreak.baselines import heuristic
 from firebreak.domain.diagnosis import Diagnosis
 from firebreak.evals.report import render
 from firebreak.evals.scoring import RunScore, load_run, summarise
+from firebreak.graph.investigator import InvestigationError
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 GYM_DIR = REPO_ROOT / "gym"
@@ -25,10 +29,11 @@ SCENARIOS = GYM_DIR / "scenarios"
 REPORTS = REPO_ROOT / "evals" / "reports"
 PROMETHEUS_URL = os.environ.get("FIREBREAK_PROMETHEUS_URL", "http://127.0.0.1:9090")
 
-type Agent = Callable[[dict[str, Any]], Diagnosis]
+# An agent gets the alert and the run directory, where it may keep its own records
+type Agent = Callable[[dict[str, Any], Path], Diagnosis]
 
 
-def _heuristic(alert: dict[str, Any]) -> Diagnosis:
+def _heuristic(alert: dict[str, Any], run_dir: Path) -> Diagnosis:
     prometheus = heuristic.Prometheus(PROMETHEUS_URL)
     try:
         return heuristic.diagnose(alert, prometheus)
@@ -36,7 +41,11 @@ def _heuristic(alert: dict[str, Any]) -> Diagnosis:
         prometheus.close()
 
 
-AGENTS: dict[str, Agent] = {"heuristic": _heuristic}
+def _single_agent(alert: dict[str, Any], run_dir: Path) -> Diagnosis:
+    return asyncio.run(cli.run(alert, run_dir, run_dir / "cassettes"))
+
+
+AGENTS: dict[str, Agent] = {"heuristic": _heuristic, "single-agent": _single_agent}
 
 
 def scenario_ids(suite: str) -> list[str]:
@@ -81,8 +90,20 @@ def diagnose_run(run_dir: Path, agent: Agent) -> Diagnosis | None:
     alert_file = run_dir / "alert.json"
     if not alert_file.exists():
         return None
-    diagnosis = agent(json.loads(alert_file.read_text(encoding="utf-8")))
-    (run_dir / "diagnosis.json").write_text(diagnosis.model_dump_json(indent=2), encoding="utf-8")
+    alert = json.loads(alert_file.read_text(encoding="utf-8"))
+    started = time.perf_counter()
+    diagnosis: Diagnosis | None = None
+    error: str | None = None
+    try:
+        diagnosis = agent(alert, run_dir)
+    except InvestigationError as exc:
+        error = str(exc)  # no diagnosis: the scorer counts the run as a miss
+    record = {"seconds": round(time.perf_counter() - started, 1), "error": error}
+    (run_dir / "agent.json").write_text(json.dumps(record) + "\n", encoding="utf-8")
+    if diagnosis is not None:
+        (run_dir / "diagnosis.json").write_text(
+            diagnosis.model_dump_json(indent=2), encoding="utf-8"
+        )
     return diagnosis
 
 

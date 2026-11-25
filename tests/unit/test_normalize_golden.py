@@ -1,0 +1,150 @@
+"""Normalisers on telemetry captured from real gym runs (tests/fixtures/capture.py).
+
+Each scenario's summaries must fit the per-tool token caps and still show the cause. The full
+output is locked in summary.json next to the fixture; after an intended change, regenerate with
+FIREBREAK_UPDATE_GOLDEN=1 and review the diff.
+"""
+
+import json
+import os
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from firebreak.tools.normalize import (
+    approx_tokens,
+    summarize_deploys,
+    summarize_logs,
+    summarize_series,
+    summarize_trace,
+)
+from firebreak.tools.telemetry import DeployEvent, Series, Span
+
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "telemetry"
+SCENARIOS = sorted(p.name for p in FIXTURES.iterdir() if (p / "telemetry.json").exists())
+CAPS = {"metric": 800, "logs": 4000, "trace": 1500, "deploys": 500}
+# Relative change is measured against at least these, so 0 -> 0.1 errors/s is not "+10^5 x"
+LATENCY_FLOOR_S = 0.005
+RATE_FLOOR = 0.01
+
+
+def summaries(data: dict[str, Any]) -> dict[str, Any]:
+    alert = datetime.fromisoformat(data["alert_starts_at"]).timestamp()
+    metrics = {
+        name: summarize_series(
+            [Series(s["labels"], [tuple(p) for p in s["points"]]) for s in raw],
+            "service_name",
+            floor=LATENCY_FLOOR_S if "p95" in name else RATE_FLOOR,
+        )
+        for name, raw in sorted(data["metrics"].items())
+    }
+    return {
+        "metrics": metrics,
+        "logs": summarize_logs(data["logs"], pivot=data.get("log_pivot", alert - 120)),
+        "traces": {
+            tid: summarize_trace([Span(**s) for s in spans])
+            for tid, spans in sorted(data["traces"].items())
+        },
+        "deploys": summarize_deploys([DeployEvent(**d) for d in data["deploys"]]),
+    }
+
+
+@pytest.fixture(scope="module", params=SCENARIOS)
+def scenario(request: pytest.FixtureRequest) -> tuple[str, dict[str, Any]]:
+    name: str = request.param
+    data = json.loads((FIXTURES / name / "telemetry.json").read_text(encoding="utf-8"))
+    return name, summaries(data)
+
+
+def test_summaries_match_golden(scenario: tuple[str, dict[str, Any]]) -> None:
+    name, out = scenario
+    golden = FIXTURES / name / "summary.json"
+    rendered = json.dumps(out, indent=1, sort_keys=True) + "\n"
+    if os.environ.get("FIREBREAK_UPDATE_GOLDEN") == "1":
+        golden.write_text(rendered, encoding="utf-8", newline="\n")
+    assert golden.read_text(encoding="utf-8") == rendered
+
+
+def test_summaries_fit_token_caps(scenario: tuple[str, dict[str, Any]]) -> None:
+    _, out = scenario
+    for metric in out["metrics"].values():
+        assert approx_tokens(metric) <= CAPS["metric"]
+    assert approx_tokens(out["logs"]) <= CAPS["logs"]
+    for trace in out["traces"].values():
+        assert approx_tokens(trace) <= CAPS["trace"]
+    assert approx_tokens(out["deploys"]) <= CAPS["deploys"]
+
+
+def _top(out: dict[str, Any], metric: str) -> str:
+    return out["metrics"][metric]["series"][0]["service_name"]
+
+
+def _new_errors(out: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        t
+        for t in out["logs"]["templates"]
+        if t["severity"] in ("error", "critical", "fatal") and t["new_after_pivot"]
+    ]
+
+
+def _load(name: str) -> dict[str, Any]:
+    if not (FIXTURES / name / "telemetry.json").exists():
+        pytest.skip(f"no captured fixture for {name}")
+    return summaries(json.loads((FIXTURES / name / "telemetry.json").read_text(encoding="utf-8")))
+
+
+def test_db_latency_points_at_the_payment_database() -> None:
+    out = _load("db-latency-01")
+    assert _top(out, "p95_by_service") == "payment"
+    slow = [t for t in out["traces"].values() if t["duration_ms"] > 500]
+    assert slow
+    for trace in slow:
+        last = trace["slowest_path"][-1]
+        assert (last["service"], last["name"]) == ("payment", "INSERT")
+    # The checkout deploy in this window is a decoy, and it must still be reported
+    assert [d["service"] for d in out["deploys"]["deploys"]] == ["checkout"]
+
+
+def test_cache_down_points_at_carts_redis() -> None:
+    out = _load("cache-down-01")
+    errors = {r["service_name"]: r for r in out["metrics"]["errors_by_service"]["series"]}
+    assert errors["cart"]["change"]["after"] > 1.0
+    assert "upstream cart returned 500" in [t["template"] for t in _new_errors(out)]
+    failed = [
+        span
+        for trace in out["traces"].values()
+        for span in trace["errors"]
+        if span["service"] == "cart" and span.get("attrs", {}).get("db.system.name") == "redis"
+    ]
+    assert failed
+    assert all("ConnectionError" in span["status_message"] for span in failed)
+
+
+def test_bad_deploy_lines_up_with_the_new_errors() -> None:
+    out = _load("bad-deploy-01")
+    (deploy,) = out["deploys"]["deploys"]
+    assert (deploy["service"], deploy["version"]) == ("checkout", "1.5.0")
+    errors = {r["service_name"]: r for r in out["metrics"]["errors_by_service"]["series"]}
+    assert 0 <= errors["checkout"]["change"]["at"] - deploy["at"] <= 60
+    new = {(t["service"], t["template"]) for t in _new_errors(out)}
+    assert ("checkout", "order failed: payment returned 422") in new
+
+
+def test_false_alarm_shows_load_without_harm() -> None:
+    out = _load("false-alarm-01")
+    rates = out["metrics"]["rate_by_service"]["series"]
+    assert max(r["change"]["relative"] for r in rates) > 2  # the traffic did rise
+    assert all(r["max"] == 0 for r in out["metrics"]["errors_by_service"]["series"])
+    assert all(r["change"]["relative"] < 0.5 for r in out["metrics"]["p95_by_service"]["series"])
+    assert _new_errors(out) == []
+
+
+def test_pool_exhaustion_shows_payment_waiting_for_connections() -> None:
+    out = _load("pool-exhaustion-01")
+    assert _top(out, "p95_by_service") == "payment"
+    (pool,) = out["metrics"]["pool_wait_p95"]["series"]
+    assert pool["change"]["after"] > 1.0  # seconds waiting for a connection
+    new = {(t["service"], t["template"]) for t in _new_errors(out)}
+    assert ("payment", "charge failed: couldn't get a connection after <n> sec") in new

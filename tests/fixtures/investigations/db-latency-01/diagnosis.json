@@ -1,0 +1,37 @@
+{
+  "agent": "single-agent-v1",
+  "status": "diagnosed",
+  "hypotheses": [
+    {
+      "service": "payment",
+      "fault_class": "dependency_latency",
+      "confidence": 0.8,
+      "summary": "Payment p95 jumped 52x (0.019s to 0.99s) at 1795635663, the earliest and largest change, with checkout and gateway rising in step and no 5xx anywhere. In a slow trace, checkout spent 965ms waiting on payment POST /charges, of which 627ms was a single INSERT into payments on payment-db (postgresql). Payment-db write latency is the likely root cause.",
+      "evidence_ids": [
+        "ev-e74e4088",
+        "ev-9678aec1",
+        "ev-38cee06d",
+        "ev-a5d49da9"
+      ]
+    },
+    {
+      "service": "payment",
+      "fault_class": "resource_exhaustion",
+      "confidence": 0.12,
+      "summary": "Payment's own handler also spent 337ms of self time in the same trace, so some slowness may be inside the payment service (e.g. pool or CPU saturation) rather than only in payment-db.",
+      "evidence_ids": [
+        "ev-a5d49da9"
+      ]
+    },
+    {
+      "service": "checkout",
+      "fault_class": "deploy_regression",
+      "confidence": 0.05,
+      "summary": "Checkout 1.4.2 was deployed at 1795635606, but the latency step came about 57s later and started in payment, and payment p95 was still 0.99s after the rollback to 1.4.0 at 1795635749. This is most likely a red herring.",
+      "evidence_ids": [
+        "ev-1bc48e1f",
+        "ev-e74e4088"
+      ]
+    }
+  ]
+}

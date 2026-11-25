@@ -1,4 +1,6 @@
 import ast
+import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -8,6 +10,8 @@ from firebreak.domain.diagnosis import FAULT_CLASSES, Diagnosis, Hypothesis
 from firebreak.evals.report import render
 from firebreak.evals.scoring import (
     bootstrap_ci,
+    check_citations,
+    load_run,
     pass_hat_k,
     score_run,
     summarise,
@@ -142,3 +146,102 @@ def test_summary_and_report_flag_unscored_runs() -> None:
     assert "| AC@1 | 100% | [100%, 100%] |" in report
     assert "degenerate" in report
     assert "| `r0` | yes |" in report
+
+
+# Evidence, cost and latency ----------------------------------------------------------------
+
+
+def _cited(*ids: str) -> Diagnosis:
+    return Diagnosis(
+        agent="a",
+        status="diagnosed",
+        hypotheses=(
+            Hypothesis(
+                service="payment",
+                fault_class="dependency_latency",
+                confidence=0.9,
+                evidence_ids=ids,
+            ),
+        ),
+    )
+
+
+def test_the_scorer_rechecks_citations_itself() -> None:
+    known = {"ev-1", "ev-2"}
+    assert check_citations(_cited("ev-1", "ev-2"), known) is True
+    assert check_citations(_cited("ev-1", "ev-9"), known) is False
+    # Nothing cited (the heuristic) or nothing diagnosed: there is nothing to check
+    assert check_citations(Diagnosis(agent="h", status="no_fault"), known) is None
+    assert check_citations(None, known) is None
+
+
+def _write(path: Path, *rows: dict[str, object]) -> None:
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+
+
+def _call(cost: float | None, billing: str = "metered") -> dict[str, object]:
+    return {"input_tokens": 1000, "output_tokens": 100, "cost_usd": cost, "billing": billing}
+
+
+def test_a_run_dir_yields_usage_wall_time_and_citation_validity(tmp_path: Path) -> None:
+    _write(tmp_path / "ground_truth.json", _truth("payment", "dependency_latency"))
+    _write(tmp_path / "run.json", RUN_OK)
+    (tmp_path / "diagnosis.json").write_text(_cited("ev-1").model_dump_json(), encoding="utf-8")
+    _write(tmp_path / "evidence.jsonl", {"id": "ev-1"}, {"id": "ev-2"})
+    _write(tmp_path / "llm_calls.jsonl", _call(0.01), _call(0.02))
+    _write(tmp_path / "agent.json", {"agent": "single-agent", "seconds": 42.5, "error": None})
+
+    s = load_run(tmp_path)
+    assert (s.ac1, s.evidence_valid, s.model_calls) == (True, True, 2)
+    assert (s.input_tokens, s.output_tokens) == (2000, 200)
+    assert s.cost_usd == pytest.approx(0.03)
+    assert s.agent_seconds == 42.5
+
+
+def test_subscription_calls_have_no_dollar_cost(tmp_path: Path) -> None:
+    _write(tmp_path / "ground_truth.json", _truth("payment", "dependency_latency"))
+    _write(tmp_path / "run.json", RUN_OK)
+    _write(tmp_path / "llm_calls.jsonl", _call(None, "subscription"))
+    s = load_run(tmp_path)
+    assert (s.model_calls, s.cost_usd, s.agent_seconds, s.evidence_valid) == (1, None, None, None)
+
+
+def test_report_shows_evidence_validity_cost_and_latency() -> None:
+    truth = _truth("payment", "dependency_latency")
+    scores = [
+        replace(
+            score_run(truth, RUN_OK | {"out_dir": f"runs/r{i}"}, _cited("ev-1")),
+            evidence_valid=valid,
+            model_calls=4,
+            input_tokens=8000,
+            output_tokens=500,
+            agent_seconds=seconds,
+        )
+        for i, (valid, seconds) in enumerate([(True, 20.0), (False, 40.0), (True, 30.0)])
+    ]
+    summary = summarise(scores)
+    assert summary.evidence_valid == (2, 3)
+    assert summary.agent_seconds is not None
+    assert (summary.agent_seconds.p50, summary.agent_seconds.p95) == (30.0, 40.0)
+    assert summary.cost_usd is None
+
+    report = render("gym-v0", "single-agent", 3, summary, scores, "abc1234")
+    assert "| Evidence validity | 2 of 3 diagnoses cite only real evidence |" in report
+    assert "| Wall time (s) | 30 | 40 |" in report
+    assert "| Cost (USD) | n/a: no metered calls |" in report
+
+
+def test_ac_at_k_ranks_distinct_services() -> None:
+    # Two hypotheses about payment (different fault classes) must not use up two AC@3 slots
+    diagnosis = Diagnosis(
+        agent="a",
+        status="diagnosed",
+        hypotheses=(
+            _hyp("payment", 0.6),
+            _hyp("payment", 0.2, "resource_exhaustion"),
+            _hyp("checkout", 0.1),
+            _hyp("cart", 0.05),
+        ),
+    )
+    assert diagnosis.top_services(3) == ["payment", "checkout", "cart"]
+    assert score_run(_truth("cart", "dependency_latency"), RUN_OK, diagnosis).ac3

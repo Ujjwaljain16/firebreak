@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from pathlib import Path
 
-from firebreak.evals.scoring import Estimate, RunScore, SuiteSummary
+from firebreak.evals.scoring import Estimate, RunScore, Spread, SuiteSummary
 
 
 def _pct(value: float) -> str:
@@ -12,6 +12,33 @@ def _pct(value: float) -> str:
 
 def _est(e: Estimate) -> str:
     return f"{_pct(e.mean)} | [{_pct(e.low)}, {_pct(e.high)}]"
+
+
+def _row(label: str, s: Spread | None, fmt: str, missing: str) -> str:
+    if s is None:
+        return f"| {label} | {missing} |"
+    return f"| {label} | {s.p50:{fmt}} | {s.p95:{fmt}} |"
+
+
+def _usage(summary: SuiteSummary) -> list[str]:
+    valid = summary.evidence_valid
+    validity = (
+        f"{valid[0]} of {valid[1]} diagnoses cite only real evidence"
+        if valid
+        else "n/a: nothing cited"
+    )
+    return [
+        "## Evidence, cost and latency (per run)",
+        "",
+        "| Measure | p50 | p95 |",
+        "|---|---|---|",
+        f"| Evidence validity | {validity} |",
+        _row("Model calls", summary.model_calls, ".0f", "n/a: no model calls"),
+        _row("Tokens (in + out)", summary.tokens, ",.0f", "n/a: no model calls"),
+        _row("Cost (USD)", summary.cost_usd, ".4f", "n/a: no metered calls"),
+        _row("Wall time (s)", summary.agent_seconds, ".0f", "n/a: not recorded"),
+        "",
+    ]
 
 
 def render(
@@ -44,6 +71,7 @@ def render(
         f"| pass^k (all {k} runs right) | {_est(summary.pass_hat_k)} |",
         "",
     ]
+    lines += _usage(summary)
     if len(summary.scenarios) < 2:
         lines += [
             "With fewer than two scenarios the interval is degenerate: it describes these runs, "

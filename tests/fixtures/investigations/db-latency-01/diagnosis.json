@@ -5,32 +5,38 @@
     {
       "service": "payment",
       "fault_class": "dependency_latency",
-      "confidence": 0.8,
-      "summary": "Payment p95 jumped 52x (0.019s to 0.99s) at 1795635663, the earliest and largest change, with checkout and gateway rising in step and no 5xx anywhere. In a slow trace, checkout spent 965ms waiting on payment POST /charges, of which 627ms was a single INSERT into payments on payment-db (postgresql). Payment-db write latency is the likely root cause.",
+      "confidence": 0.7,
+      "summary": "payment-db (postgres) INSERT INTO payments takes ~530-625 ms in slow checkout traces, and payment adds 350-470 ms of self time queueing for it. Payment p95 jumped 23 ms -> ~990 ms at 1795639018, a minute after traffic had already levelled off, and in-flight requests at payment rose 0 -> ~6 at the same time. Checkout and gateway only propagate the delay.",
       "evidence_ids": [
+        "ev-8cd6b40f",
+        "ev-8c5922ea",
         "ev-e74e4088",
-        "ev-9678aec1",
-        "ev-38cee06d",
-        "ev-a5d49da9"
+        "ev-e36bc042",
+        "ev-8df74117",
+        "ev-a68cccfb"
       ]
     },
     {
       "service": "payment",
-      "fault_class": "resource_exhaustion",
-      "confidence": 0.12,
-      "summary": "Payment's own handler also spent 337ms of self time in the same trace, so some slowness may be inside the payment service (e.g. pool or CPU saturation) rather than only in payment-db.",
+      "fault_class": "traffic_spike",
+      "confidence": 0.2,
+      "summary": "Request rate tripled across all services at ~1795638958 (charges ~0.13 -> ~4.2 rps), shortly before latency rose. Payment and its DB may have saturated under the extra load, although the low absolute rate and the one-minute lag make this less likely than a DB slowdown.",
       "evidence_ids": [
-        "ev-a5d49da9"
+        "ev-8df74117",
+        "ev-a68cccfb",
+        "ev-e74e4088",
+        "ev-e36bc042"
       ]
     },
     {
       "service": "checkout",
       "fault_class": "deploy_regression",
       "confidence": 0.05,
-      "summary": "Checkout 1.4.2 was deployed at 1795635606, but the latency step came about 57s later and started in payment, and payment p95 was still 0.99s after the rollback to 1.4.0 at 1795635749. This is most likely a red herring.",
+      "summary": "checkout 1.4.2 was deployed and then rolled back, but the rollback came after latency rose. Checkout's self time in traces is a few ms and it shows no errors. Likely a red herring.",
       "evidence_ids": [
         "ev-1bc48e1f",
-        "ev-e74e4088"
+        "ev-8cd6b40f",
+        "ev-d2dbade3"
       ]
     }
   ]

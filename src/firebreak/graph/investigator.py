@@ -34,10 +34,15 @@ deploys; follow errors and latency downstream; compare before and during the inc
 changes that don't explain the symptom (for example a deploy that changed nothing measurable) \
 as possible red herrings.
 
+An incident means users are being hurt or are about to be: errors, slow or failed requests, or \
+a resource running out. An alert can fire without one. If nothing is degraded, the alert is not \
+an incident, even when you can see what tripped it. Fault classes name the cause of real harm: \
+for example, traffic_spike means extra load that is degrading service.
+
 Finish by calling submit_diagnosis exactly once:
 - status "diagnosed" with hypotheses ranked most likely first, each citing the evidence_ids \
 that support it. Cite only ids returned by your tool calls.
-- status "no_fault" if the evidence shows nothing is actually wrong (no hypotheses).
+- status "no_fault" if the evidence shows the alert is not an incident (no hypotheses).
 - status "inconclusive" if you cannot tell (hypotheses optional).
 """
 

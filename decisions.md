@@ -66,6 +66,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | D-050 | Tool gateway v0: run-fixed window, fingerprint evidence ids, errors never evidence | Accepted | M2 |
 | D-051 | Scoring agent runs: citation re-check, usage, wall time, distinct-service AC@k, offline replay | Accepted | M2 |
 | D-052 | Tracing via one module (LangSmith behind it), off unless enabled, key in local .env | Accepted | M2 |
+| D-053 | Investigator prompt defines an incident (no_fault = alert without harm); found in the pilot | Accepted | M2 |
 | P-001 | Log template mining: drain3 vs in-house | Resolved by D-048 | M2 |
 | P-002 | Second model provider for fallback | Pending | M2/M3 |
 | P-003 | Embedding model + whether a reranker earns its place | Pending | M6 |
@@ -558,6 +559,14 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   4. **Key handling:** the key lives only in the owner's gitignored `.env`, created by a prompt that keeps it out of shell history. Runs that should trace use `uv run --env-file .env …`. The repo never reads or prints the value.
 - **Consequences:** traces carry prompts, telemetry summaries and diagnoses to LangSmith's cloud, which is fine for gym data and must be revisited before real incidents (M11).
 - **Revisit when:** P-008 is decided at M8, or real (non-gym) telemetry is investigated.
+
+## D-053: The investigator's prompt defines an incident
+- **Date:** 2026-11-26 · **Status:** Accepted
+- **Context:** In the M2.7 pilot (gym-v0 ×1, unscored laptop runs), the single agent got false-alarm-01 wrong. Its own summary was correct ("absorbing the spike without degradation… every health signal is normal"), but it submitted `diagnosed / traffic_spike` instead of `no_fault`. The prompt said `no_fault` meant "nothing is actually wrong" but never defined an incident, while the `Diagnosis` contract and the scorer treat `no_fault` as "the alert is not a real incident".
+- **Decision:** the prompt now states the contract in general terms. An incident means users are hurt or about to be (errors, slow or failed requests, a resource running out). An alert can fire without one. Fault classes name the cause of real harm, so `traffic_spike` means load that degrades service. The wording doesn't mention any scenario.
+- **Honesty note:** the pilot exposed this, so it was found on the eval suite itself. The change aligns the prompt with an existing scoring rule; it doesn't tune toward a scenario's answer. The pilot's ×1 numbers belong to the old prompt (`prompt_version` differs) and are not reported as the M2 result. If a later suite version adds held-out no-fault scenarios, that would show whether the wording generalises.
+- **Consequences:** the recorded db-latency-01 investigation no longer replays (cassette miss, by design) and is re-recorded under the new prompt.
+- **Revisit when:** a held-out suite exists, or no-fault scenarios still fail.
 
 ---
 

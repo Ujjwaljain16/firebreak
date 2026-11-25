@@ -107,9 +107,11 @@ def diagnose_run(run_dir: Path, agent: Agent, out: Path) -> Diagnosis | None:
     except InvestigationError as exc:
         error = str(exc)  # no diagnosis: the scorer counts the run as a miss
     record = {"seconds": round(time.perf_counter() - started, 1), "error": error}
-    (out / "agent.json").write_text(json.dumps(record) + "\n", encoding="utf-8")
+    (out / "agent.json").write_text(json.dumps(record) + "\n", encoding="utf-8", newline="\n")
     if diagnosis is not None:
-        (out / "diagnosis.json").write_text(diagnosis.model_dump_json(indent=2), encoding="utf-8")
+        (out / "diagnosis.json").write_text(
+            diagnosis.model_dump_json(indent=2) + "\n", encoding="utf-8", newline="\n"
+        )
     return diagnosis
 
 
@@ -128,7 +130,9 @@ def write_report(suite: str, agent: str, k: int, run_dirs: list[Path]) -> Path:
     summary = summarise(scores)
     REPORTS.mkdir(parents=True, exist_ok=True)
     path = REPORTS / f"{datetime.now(UTC):%Y%m%dT%H%MZ}-{suite}-{agent}.md"
-    path.write_text(render(suite, agent, k, summary, scores, git_describe()), encoding="utf-8")
+    path.write_text(
+        render(suite, agent, k, summary, scores, git_describe()), encoding="utf-8", newline="\n"
+    )
     return path
 
 
@@ -139,7 +143,9 @@ def write_comparison(
     scores = {a: [load_run(d, a) for d in run_dirs] for a in agents}
     REPORTS.mkdir(parents=True, exist_ok=True)
     path = REPORTS / f"{datetime.now(UTC):%Y%m%dT%H%MZ}-{name or f'{suite}-comparison'}.md"
-    path.write_text(render_comparison(suite, k, scores, git_describe()), encoding="utf-8")
+    path.write_text(
+        render_comparison(suite, k, scores, git_describe()), encoding="utf-8", newline="\n"
+    )
     return path
 
 

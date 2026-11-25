@@ -173,7 +173,7 @@ Effort figures are rough guesses for focused part-time work, used only to spot o
 - [x] **M2.4 Tool gateway v0.** Pydantic input validation, timeouts, evidence write (D-013), fingerprint dedup. Policy, retries and breakers come in M3, when there is something to protect. (2b942f7; D-050.)
   *Done when:* unit tests show invalid args never reach the client; duplicate calls return the prior evidence.
   - Met: 14 unit tests; also driven against the live gym (db-latency-01): 5 evidence lines, the duplicate served from memory, and the model-chosen window and the malformed PromQL both returned as errors, never written.
-- [x] **M2.5 Single agent.** Our own tool loop (`firebreak.graph.investigator`) with the read tools, a step budget (12 model calls; the second-to-last says "submit now"), emitting a `Diagnosis` through a `submit_diagnosis` tool. A citation validator rejects hypotheses whose evidence IDs don't exist or that cite nothing (one repair retry, then fail). (4b573ef, 7 unit tests on a scripted Messages API.)
+- [x] **M2.5 Single agent.** Our own tool loop (`firebreak.graph.investigator`) with the read tools, a step budget (12 model calls, cut to 8 from the measured p95 in D-054; the second-to-last says "submit now"), emitting a `Diagnosis` through a `submit_diagnosis` tool. A citation validator rejects hypotheses whose evidence IDs don't exist or that cite nothing (one repair retry, then fail). (4b573ef, 7 unit tests on a scripted Messages API.)
   *Done when:* on `db-latency-01` it returns a schema-valid diagnosis whose citations all resolve, recorded as a cassette.
   - Met 2026-11-26 on `companion-session`, served by Sonnet 5.5 at medium effort: top hypothesis payment / dependency_latency, naming the payment-db INSERT (matches ground truth); the red-herring checkout deploy ranked last and called a likely red herring. All 7 citations resolve against 8 evidence items. 4 model calls, ~7.7k in / 560 out tokens (estimated), 19 s of model time. Recorded run in `tests/fixtures/investigations/db-latency-01/`.
 - [x] **M2.6 CLI + tracing.** `firebreak investigate --alert <path>` → `diagnosis.json`. LangSmith tracing via env vars, with run metadata (scenario, git SHA, prompt version).
@@ -252,9 +252,9 @@ A dependency enters in the listed task, or earlier only with a decision entry.
 | Q1 | ~~Repo location~~ Answered: `D:\Projects\Hack\firebreak` (D-024) | M0 |
 | Q2 | Licence: Apache-2.0 (patent grant) or MIT? | M0 (before going public) |
 | Q3 | Standing OK to push branches and open PRs on this repo, or ask each time? | M0.5 |
-| Q4 | ~~Which model access?~~ Partly answered 2026-11-24: the owner's **Claude Desktop Companion** (local Anthropic-compatible gateway at `127.0.0.1:8765`, model `claude-session`) for dev and cassette recording. It can't carry eval volume (each call is answered by a live, attended Claude Code session). **Still open:** a provider key or local Ollama for evals | M2.7 |
-| Q5 | Monthly LLM spend ceiling for evals | M2.7 |
-| Q6 | LangSmith account (free tier is enough to start)? | M2.6 |
+| Q4 | ~~Which model access?~~ Mostly answered: the Companion's `claude-session` route carried a full gym-v0 ×5 via `/serve-agent-parallel 1 30` (fresh helper per call, about 1% of the weekly limit per ×1 suite), but only with the owner's chat attended. **Still open:** an unattended route for CI or nightly evals (`claude-headless` with a current CLI and `claude setup-token`, or an API key) | M3 / M8 |
+| Q5 | Monthly LLM spend ceiling for evals (only matters once an API key is used) | when an API key is added |
+| Q6 | ~~LangSmith account?~~ Answered 2026-11-26: free tier, project `firebreak`, key in the owner's `.env` (D-052) | — |
 | Q7 | Roughly how many hours per week? Only used to re-estimate | anytime |
 
 ---
@@ -270,5 +270,10 @@ A dependency enters in the listed task, or earlier only with a decision entry.
 | 2026-11-24 | M1.1–M1.3 | Gym backend, payment, full topology with Toxiproxy; 21 integration tests | PRs #1–#3 |
 | 2026-11-24 | M1.4 (partial) | Load generator done and tested; soak blocked by Docker VM clock drift (−8 to −10%); two earlier soak runs were killed by another local session's process cleanup (now scoped) | `m1/04-load-generator` |
 | 2026-11-24 | M1.4 done | Soak passed in GitHub Actions (drift −0.07% on the Linux runner); integration tests now run in CI | PR #4, run 45400259738 |
+| 2026-11-24 | M1.5–M1.7 | Fault controller, scenario runner, diagnosis contract + scorer + heuristic baseline | PRs #5–#7 |
+| 2026-11-24 | M1.8 + M1 exit | gym-v0 frozen (5 scenarios); scored CI baseline: heuristic AC@1 24%, every alert fired 5/5 | PR #8, tag `m1-done` |
+| 2026-11-26 | M2.1–M2.5 | Model gateway (verified live on `companion-session`), telemetry tools + golden fixtures for all 5 scenarios, tool gateway, single agent; first live diagnosis of db-latency-01 correct | PR #9 |
+| 2026-11-26 | M2.6–M2.7 + M2 exit | LangSmith tracing verified; paired gym-v0 ×5: agent AC@1 100% vs heuristic 76% (paired +24 pts [+0, +64]), fault class 96% vs 60%; step budget 8; write-up #1 drafted. The ×5 runs weren't traced (launched without `.env`) | PR #10, tag `m2-done`, D-054 |
+| 2026-11-26 | M3 kickoff | `poe eval` and `poe investigate` load `.env`, so local runs trace when it enables tracing (a missing file is ignored, so CI is unaffected); plan refreshed | branch `m3/00-plan-refresh` |
 | 2026-11-24 | M1.5–M1.7 | Fault controller, scenario runner, scorer + heuristic baseline | PRs #5–#7 |
 | 2026-11-24 | **M1 exit** | gym-v0 frozen (5 scenarios). Scored CI eval: 25/25 runs, all alerts fired; heuristic AC@1 24%. Gym, integration and soak all green on the final code | PR #8, eval run 45419833025, tag `m1-done` |

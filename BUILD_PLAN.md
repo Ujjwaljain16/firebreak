@@ -181,6 +181,8 @@ Effort figures are rough guesses for focused part-time work, used only to spot o
   - CLI done (55a5429): writes `diagnosis.json`, `evidence.jsonl` and `llm_calls.jsonl` beside the alert. The window comes from the alert alone (−10 min / +5 min around `startsAt`). **Tracing is open:** it needs a LangSmith key, or P-008 (OTel-native store) decided earlier.
 - [ ] **M2.7 Eval wiring + first numbers.** `poe eval` drives Gym run → CLI → scorer; uploads the suite as a LangSmith dataset; records cost per incident. **Set default budgets from measured p95 × 1.5** (decision entry). Add the `eval-smoke` CI job (label-gated).
   *Done when:* `evals/reports/<date>-m2.md` shows heuristic vs single agent (AC@1/AC@3 with CIs, evidence validity, cost p50/p95, latency) on gym-v0 ×5.
+  - Built (branch `m2/03-eval-wiring`, D-051): `poe eval --agent single-agent`. Reports now include evidence validity (re-checked by the scorer), model calls, tokens and cost p50/p95, and wall time. Agent failures are recorded and scored as misses. A recorded live run replays fully offline. Checked on the live db-latency-01 run: 1/1 AC@1, 1 of 1 diagnoses cite only real evidence, 4 calls, 8,250 tokens.
+  - **Open:** the ×5 scored run needs an unattended model route (`claude-headless` or an API key; D-046), and scored runs need a ≤1% drift host (CI today). Budgets from measured p95 and the `eval-smoke` CI job follow from that run.
 
 **Exit:** report committed; write-up #1 drafted; tag `m2-done`.
 

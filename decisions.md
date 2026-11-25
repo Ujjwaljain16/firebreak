@@ -64,6 +64,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | D-048 | Telemetry normalisers; in-house log templates over drain3 (resolves P-001) | Accepted | M2 |
 | D-049 | Pool wait measured honestly: seconds buckets, timeouts recorded (gym change, no re-baseline) | Accepted | M2 |
 | D-050 | Tool gateway v0: run-fixed window, fingerprint evidence ids, errors never evidence | Accepted | M2 |
+| D-051 | Scoring agent runs: citation re-check, usage, wall time, distinct-service AC@k, offline replay | Accepted | M2 |
 | P-001 | Log template mining: drain3 vs in-house | Resolved by D-048 | M2 |
 | P-002 | Second model provider for fallback | Pending | M2/M3 |
 | P-003 | Embedding model + whether a reranker earns its place | Pending | M6 |
@@ -532,6 +533,19 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Alternatives considered:** sequential ids (`E1, E2…`), which are shorter for the model but shift whenever the call order changes; a model-supplied window, which is more flexible but lets queries escape the incident and breaks dedup.
 - **Consequences:** a pre-incident comparison window, if one is ever needed, has to be a separate tool. A 32-bit id prefix is plenty for one run's few dozen calls, but must not be treated as globally unique.
 - **Revisit when:** M3 adds policy, retries and breakers, or evidence moves to Postgres (D-045).
+
+## D-051: How agent runs are scored and replayed
+- **Date:** 2026-11-26 · **Status:** Accepted
+- **Context:** M2.7 compares the single agent with the heuristic. That needs more than AC@k: whether citations are real, what a diagnosis costs, and how long it takes. It also needs a way to check agent changes without a live model or gym.
+- **Decision:**
+  1. **The scorer re-checks citations itself** against the run's `evidence.jsonl` (D-013), independent of the agent's validator. Runs that cite nothing (the heuristic) are "n/a", not valid.
+  2. **Usage per run** comes from `llm_calls.jsonl`: model calls and tokens. A dollar cost is shown only when every metered call has one; subscription use (Companion) shows "n/a", never $0.
+  3. **Wall time:** the eval runner times each agent and writes `agent.json` (seconds, error). An `InvestigationError` is recorded there and the run scores as a miss, the same as no diagnosis.
+  4. **p50/p95 are nearest-rank,** because with 5 to 25 runs interpolation would report values no run had.
+  5. **AC@k ranks distinct services:** two hypotheses about payment no longer use up two of the top three slots. The heuristic emits one hypothesis per service, so the M1 baseline (D-044) is unchanged.
+  6. **Offline replay:** with `recorded=` evidence, the tool gateway answers from recordings by fingerprint and raises `EvidenceMiss` on anything else. Together with model cassettes, a recorded live investigation replays with no model and no gym (`tests/unit/test_investigation_replay.py`).
+- **Consequences:** replay only covers runs whose tool calls all succeeded, because errors are not recorded (D-050). If a recorded run ever needs a failed call, tool errors will need their own record.
+- **Revisit when:** budgets are set from measured p95 (M2.7), or a recorded run needs failed tool calls replayed.
 
 ---
 

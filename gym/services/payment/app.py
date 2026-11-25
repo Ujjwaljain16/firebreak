@@ -16,7 +16,7 @@ from gymkit import BaseFaults, FaultSwitch, create_app
 from opentelemetry import metrics
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
-from psycopg_pool import AsyncConnectionPool
+from psycopg_pool import AsyncConnectionPool, PoolTimeout
 from pydantic import BaseModel, Field
 
 SERVICE = "payment"
@@ -115,14 +115,22 @@ async def create_charge(req: ChargeRequest) -> dict[str, Any]:
         raise HTTPException(status_code=500, detail="payment processor error")
 
     started = time.perf_counter()
-    async with pool.connection() as conn:
-        pool_wait.record(time.perf_counter() - started, {"db.client.connection.pool.name": SERVICE})
-        cur = await conn.execute(
-            "INSERT INTO payments (order_id, amount_cents, currency)"
-            " VALUES (%s, %s, %s) RETURNING id",
-            (req.order_id, req.amount_cents, req.currency),
-        )
-        row = await cur.fetchone()
+    pool_attrs = {"db.client.connection.pool.name": SERVICE}
+    try:
+        async with pool.connection() as conn:
+            pool_wait.record(time.perf_counter() - started, pool_attrs)
+            cur = await conn.execute(
+                "INSERT INTO payments (order_id, amount_cents, currency)"
+                " VALUES (%s, %s, %s) RETURNING id",
+                (req.order_id, req.amount_cents, req.currency),
+            )
+            row = await cur.fetchone()
+    except PoolTimeout as exc:
+        # Only acquiring a connection raises this. A wait that ends in a timeout is still a wait:
+        # record it, or an exhausted pool shows nothing on the very metric meant to reveal it.
+        pool_wait.record(time.perf_counter() - started, pool_attrs)
+        log.error("charge failed: %s", exc, extra={"order_id": req.order_id})
+        raise
     if row is None:
         raise RuntimeError("INSERT ... RETURNING returned no row")
     charge_id = row[0]

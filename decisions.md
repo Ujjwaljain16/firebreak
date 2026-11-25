@@ -65,6 +65,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | D-049 | Pool wait measured honestly: seconds buckets, timeouts recorded (gym change, no re-baseline) | Accepted | M2 |
 | D-050 | Tool gateway v0: run-fixed window, fingerprint evidence ids, errors never evidence | Accepted | M2 |
 | D-051 | Scoring agent runs: citation re-check, usage, wall time, distinct-service AC@k, offline replay | Accepted | M2 |
+| D-052 | Tracing via one module (LangSmith behind it), off unless enabled, key in local .env | Accepted | M2 |
 | P-001 | Log template mining: drain3 vs in-house | Resolved by D-048 | M2 |
 | P-002 | Second model provider for fallback | Pending | M2/M3 |
 | P-003 | Embedding model + whether a reranker earns its place | Pending | M6 |
@@ -546,6 +547,17 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   6. **Offline replay:** with `recorded=` evidence, the tool gateway answers from recordings by fingerprint and raises `EvidenceMiss` on anything else. Together with model cassettes, a recorded live investigation replays with no model and no gym (`tests/unit/test_investigation_replay.py`).
 - **Consequences:** replay only covers runs whose tool calls all succeeded, because errors are not recorded (D-050). If a recorded run ever needs a failed call, tool errors will need their own record.
 - **Revisit when:** budgets are set from measured p95 (M2.7), or a recorded run needs failed tool calls replayed.
+
+## D-052: Tracing through one module, LangSmith behind it, key in a local .env
+- **Date:** 2026-11-26 · **Status:** Accepted
+- **Context:** M2.6 wants each investigation visible as a trace with its model and tool calls. P-008 (LangSmith or an OTel-native store) is open until M8, and there's no LangChain in the stack to trace automatically (D-047).
+- **Decision:**
+  1. **`firebreak.telemetry.tracing.span()`** is the only code that imports `langsmith` (0.16.2). It wraps `langsmith.trace`, so moving to an OTel-native store changes this one module.
+  2. **The tree:** one `investigate` chain, whose metadata holds the agent, a `prompt_version` (a hash of the system prompt and every tool schema) and the run/git when the eval runner provides them. Under it, one `llm` run per model call (with `ls_model_name` and `usage_metadata`) and one `tool` run per tool call (with the evidence id, or the error).
+  3. **Off unless asked:** spans are no-ops unless `LANGSMITH_TRACING=true` (verified against the installed SDK). Tests and CI never send traces. A unit test checks the tree shape with the backend replaced by a recorder.
+  4. **Key handling:** the key lives only in the owner's gitignored `.env`, created by a prompt that keeps it out of shell history. Runs that should trace use `uv run --env-file .env …`. The repo never reads or prints the value.
+- **Consequences:** traces carry prompts, telemetry summaries and diagnoses to LangSmith's cloud, which is fine for gym data and must be revisited before real incidents (M11).
+- **Revisit when:** P-008 is decided at M8, or real (non-gym) telemetry is investigated.
 
 ---
 

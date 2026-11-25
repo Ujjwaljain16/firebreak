@@ -164,17 +164,21 @@ Effort figures are rough guesses for focused part-time work, used only to spot o
 - [x] **M2.1 Model gateway.** (branch `m2/01-model-gateway`; D-046, D-047.)
   - `firebreak.harness.model_gateway` on `anthropic` 2.14, with profiles in `config/model_routes.toml` (`companion-session`, `companion-headless`, `anthropic`), prices in `config/prices.toml`, an `LlmCall` record per call, cassettes (`FIREBREAK_CASSETTES=replay|record|live`), refusal and HTTP-error handling, and `structured()` (strict tool + Pydantic + one repair).
   - 14 unit tests against a mock Messages API: routing, headers, fallbacks only where supported, cost only for measured + metered, record → offline replay → miss raises, the repair round.
-  - **Not yet verified against a live model:** the Companion gateway wasn't running, and `claude-headless` has no token yet.
+  - **Verified live 2026-11-26** on `companion-session` (Companion bridge, served from a Code tab): a plain call, and a structured call that came back as a `tool_use` block, validated against its Pydantic model and named `payment-db` from M2.3's db-latency summaries. Both records were correct: `usage=estimated`, `billing=subscription`, no cost, cassettes recorded. `claude-headless` is still blocked: the CLI on PATH is 1.0.110 (no `--tools`), and the CLI needs its own sign-in (`claude setup-token`).
   - Done-when met: replay works offline, a miss fails loudly, and the provider-SDK rule still holds.
-- [ ] **M2.3 Telemetry clients + normalisers.** Prometheus/Loki/Tempo HTTP clients (D-012); `deploy_events` reader. Normalisers: series summary (stats + simple step/change-point detection), log templates (**resolve P-001** with a spike on Gym logs), trace critical path. Redaction stub (key and token patterns) applied to all text.
+- [x] **M2.3 Telemetry clients + normalisers.** Prometheus/Loki/Tempo HTTP clients (D-012); `deploy_events` reader. Normalisers: series summary (stats + simple step/change-point detection), log templates (**resolve P-001** with a spike on Gym logs), trace critical path. Redaction stub (key and token patterns) applied to all text.
   *Tests first:* property tests (normaliser output under a token cap for any input size; deterministic for the same input).
   *Done when:* for each M1 scenario, the normalised summaries for the incident window fit the per-tool token cap and visibly contain the causal signal (checked by hand once, then locked as a golden test).
-- [ ] **M2.4 Tool gateway v0.** Pydantic input validation, timeouts, evidence write (D-013), fingerprint dedup. Policy, retries and breakers come in M3, when there is something to protect.
+  - Met (a36584d and the fixtures commit; D-048, D-049): all five gym-v0 scenarios captured from real runs into `tests/fixtures/telemetry/`, each with a locked `summary.json`, cap checks and a causal-signal test. P-001 resolved for the in-house masker. The real data exposed six defects the synthetic tests missed, all fixed: status codes masked, ids read as status codes, trailing spans on the "critical" path, baseline lost to a recent-lines cut, and payment's pool-wait metric hiding exhaustion (wrong buckets, timeouts not recorded).
+- [x] **M2.4 Tool gateway v0.** Pydantic input validation, timeouts, evidence write (D-013), fingerprint dedup. Policy, retries and breakers come in M3, when there is something to protect. (72a3383; D-050.)
   *Done when:* unit tests show invalid args never reach the client; duplicate calls return the prior evidence.
-- [ ] **M2.5 Single agent.** `create_agent` with read tools + `ModelCallLimitMiddleware`, emitting a structured `Diagnosis`. A citation validator rejects hypotheses whose evidence IDs don't exist (one repair retry, then fail).
+  - Met: 14 unit tests; also driven against the live gym (db-latency-01): 5 evidence lines, the duplicate served from memory, and the model-chosen window and the malformed PromQL both returned as errors, never written.
+- [x] **M2.5 Single agent.** Our own tool loop (`firebreak.graph.investigator`) with the read tools, a step budget (12 model calls; the second-to-last says "submit now"), emitting a `Diagnosis` through a `submit_diagnosis` tool. A citation validator rejects hypotheses whose evidence IDs don't exist or that cite nothing (one repair retry, then fail). (6d960a1, 7 unit tests on a scripted Messages API.)
   *Done when:* on `db-latency-01` it returns a schema-valid diagnosis whose citations all resolve, recorded as a cassette.
+  - Met 2026-11-26 on `companion-session`, served by Sonnet 5.5 at medium effort: top hypothesis payment / dependency_latency, naming the payment-db INSERT (matches ground truth); the red-herring checkout deploy ranked last and called a likely red herring. All 7 citations resolve against 8 evidence items. 4 model calls, ~7.7k in / 560 out tokens (estimated), 19 s of model time. Recorded run in `tests/fixtures/investigations/db-latency-01/`.
 - [ ] **M2.6 CLI + tracing.** `firebreak investigate --alert <path>` → `diagnosis.json`. LangSmith tracing via env vars, with run metadata (scenario, git SHA, prompt version).
   *Done when:* one run is visible in LangSmith with nested tool calls.
+  - CLI done (55a5429): writes `diagnosis.json`, `evidence.jsonl` and `llm_calls.jsonl` beside the alert. The window comes from the alert alone (−10 min / +5 min around `startsAt`). **Tracing is open:** it needs a LangSmith key, or P-008 (OTel-native store) decided earlier.
 - [ ] **M2.7 Eval wiring + first numbers.** `poe eval` drives Gym run → CLI → scorer; uploads the suite as a LangSmith dataset; records cost per incident. **Set default budgets from measured p95 × 1.5** (decision entry). Add the `eval-smoke` CI job (label-gated).
   *Done when:* `evals/reports/<date>-m2.md` shows heuristic vs single agent (AC@1/AC@3 with CIs, evidence validity, cost p50/p95, latency) on gym-v0 ×5.
 
@@ -217,7 +221,7 @@ A dependency enters in the listed task, or earlier only with a decision entry.
 | pgvector/pgvector:pg17 image, sqlalchemy, alembic, psycopg | M2.1 | Evidence store |
 | langchain, langchain-anthropic, langgraph | M2.2/M2.5 | Model gateway, first agent |
 | langsmith | M2.6 | Tracing/evals |
-| drain3 (if P-001 picks it) | M2.3 | Log templates |
+| ~~drain3~~ (not adopted: D-048) | M2.3 | Log templates |
 | langgraph-checkpoint-postgres | M3 | Durable runs |
 | fastapi, uvicorn (**Firebreak API**) | M3 | Webhook, runs, SSE |
 | langchain-mcp-adapters, mcp | M5 | MCP tools |

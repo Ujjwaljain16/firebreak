@@ -61,7 +61,10 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | D-045 | M2 records evidence and LLM calls as JSONL in the run dir; Postgres arrives in M3 | Accepted | M2 |
 | D-046 | Model access via the Companion gateway (`claude-session` dev, `claude-headless` volume) | Accepted | M2 |
 | D-047 | Model gateway on the official `anthropic` SDK (not LangChain); TOML routes; structured output via strict tools | Accepted | M2 |
-| P-001 | Log template mining: drain3 vs in-house | Pending | M2 |
+| D-048 | Telemetry normalisers; in-house log templates over drain3 (resolves P-001) | Accepted | M2 |
+| D-049 | Pool wait measured honestly: seconds buckets, timeouts recorded (gym change, no re-baseline) | Accepted | M2 |
+| D-050 | Tool gateway v0: run-fixed window, fingerprint evidence ids, errors never evidence | Accepted | M2 |
+| P-001 | Log template mining: drain3 vs in-house | Resolved by D-048 | M2 |
 | P-002 | Second model provider for fallback | Pending | M2/M3 |
 | P-003 | Embedding model + whether a reranker earns its place | Pending | M6 |
 | P-004 | Auth provider for the UI/API | Pending | M9 |
@@ -489,11 +492,52 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   6. A manual tool loop, not the SDK's beta tool runner: the harness needs per-call control the runner doesn't expose.
 - **Revisit when:** a second non-Anthropic provider is needed.
 
+## D-048: Telemetry normalisers, and in-house log templates (resolves P-001)
+- **Date:** 2026-11-26 · **Status:** Accepted (resolves P-001)
+- **Context:** The agent reads telemetry only through summaries, so the summaries decide what it can notice. They were designed on synthetic data and then checked against telemetry captured from real gym runs (`tests/fixtures/telemetry/<scenario>/`, via `tests/fixtures/capture.py`). The real data exposed four defects the unit tests missed.
+- **Decision:**
+  1. **Metrics:** per-series min/max/last plus the single biggest step change (best two-segment split, at least 3 points per side), ranked by relative change. Relative change is measured against a floor (5 ms for latency, 0.01/s for rates), so 0 → 0.1 errors/s doesn't read as a 10⁷× jump.
+  2. **Logs:** group by (service, severity, template), errors first. Templates come from an in-house masker: uuid, ip, prefixed id, hex, then numbers. **HTTP status codes are kept** when they stand alone (`returned 422` ≠ `returned 500`), but 3-digit numbers inside paths and ids are masked. Templates first seen after a pivot (alert − 120 s) are flagged `new_after_pivot`. That only means something when the baseline is in the data, so logs are queried as **two separately capped windows** (baseline and incident) rather than as "the most recent N lines".
+  3. **Traces:** root, the path down the **slowest child** at each level (following the last-finishing child picked a 3 ms trailing cart DELETE), and the erroring spans with their **status message** (usually the exception, e.g. `ConnectionError: Error 111 connecting to cart-redis`). Cart writes no logs, so in cache-down this is the only place the cause is spelled out.
+  4. **P-001:** in-house masker, not drain3. Spike on the five final fixtures (up to 800 lines each) with drain3 0.9.11 at default settings:
+     - drain3 merged the very distinctions the investigator needs: GET 200 / POST 201 / POST 500 into one `HTTP Request: <*> <*> "HTTP/1.1 <*> <*>`; `upstream cart returned 500` with `upstream checkout returned 502`; checkout→payment `422 Unprocessable Content` with cart `204 No Content`.
+     - drain3 depends on input order: shuffling changed the template of 144/800 lines in bad-deploy-01 (and 169/800 in an earlier cache-down capture). Evidence must be reproducible.
+     - The masker gave 7 / 15 / 11 / 11 / 10 templates (db-latency / cache-down / bad-deploy / pool-exhaustion / false-alarm) in under 10 ms each, deterministically, with no dependency.
+  5. Summaries are locked as golden files (`summary.json` next to each fixture) plus per-scenario tests asserting that the causal signal is present and that each summary fits its token cap (metric 800, logs 4000, trace 1500, deploys 500).
+- **Alternatives considered:** drain3 tuned (similarity threshold, custom masking). That converges on the same masking rules, keeps the order dependence and adds a dependency. LLM summarisation of raw telemetry: not reproducible, and it costs tokens on every call.
+- **Consequences:** the masker has to learn new log shapes by hand (a new id format shows up as template fragmentation in the golden diff). Golden files must be regenerated (`FIREBREAK_UPDATE_GOLDEN=1`) and reviewed after any intended normaliser change. Each gym scenario recreates otel-lgtm, so a fixture can only be captured right after its own run.
+- **Revisit when:** a fixture's template count grows past ~50 for one window, or real (non-gym) logs arrive in M11.
+
+## D-049: Pool wait is measured honestly: seconds-scale buckets, and timeouts count
+- **Date:** 2026-11-26 · **Status:** Accepted
+- **Context:** payment's `db.client.connection.wait_time` (unit `s`) misreported in two ways, found from captured fixtures:
+  - it used the OTel SDK's default buckets, which are sized for milliseconds (0, 5, 10, … 10000), so every wait landed in the first bucket and p95 read a flat 4.75 s;
+  - a wait was recorded only after a connection was acquired, so during pool-exhaustion-01, when every request times out after 5 s, nothing was recorded. The metric meant to reveal an exhausted pool showed it as healthy, and the timeout wasn't logged either.
+- **Decision:**
+  - explicit advisory boundaries from 1 ms to 10 s;
+  - on `PoolTimeout`, record the wait anyway and log the pool's own error (`charge failed: couldn't get a connection after …`) before re-raising (still a 500, as before).
+  - After the change, db-latency-01's pool-wait p95 reads 0.95 ms → 19 ms (peak 74 ms).
+- **Consequences:** a gym image change, but nothing scored reads this metric (neither the heuristic nor any gym-v0 alert), so the gym-v0 baseline (D-044) stands without a re-baseline.
+- **Revisit when:** a scenario or the agent starts relying on pool wait, at which point pool-exhaustion-01 should show it clearly too.
+
+## D-050: Tool gateway v0: fixed window, fingerprint ids, errors are not evidence
+- **Date:** 2026-11-26 · **Status:** Accepted
+- **Context:** M2.4 puts one gateway between the agent and telemetry. It's the only evidence writer (D-013), and cassette replay (D-018) needs tool results and their ids to repeat exactly.
+- **Decision:**
+  1. **Five read tools** (`firebreak.tools.specs`): `query_metrics`, `query_logs`, `search_traces`, `get_trace`, `list_deploys`. Each has a Pydantic args model with `extra=forbid`, a token cap, and returns an M2.3 normalised summary.
+  2. **The time window is the run's, not the model's.** Tools take no start/end. Queries stay inside the incident window (D-039), and results don't depend on a window the model happened to pick.
+  3. **Validation happens before any backend call.** Invalid or unknown calls come back as readable errors.
+  4. **Evidence id = `ev-` + the first 8 hex digits of sha256(tool, canonical args).** The same call gets the same id in any run, so a replayed prompt that cites ids still matches its cassette. A repeated call returns the prior evidence (`duplicate=True`) without querying again.
+  5. **Errors are not evidence:** timeouts (20 s default), backend errors, and results over the token cap ("narrow the query") go back to the model and are never written or citable.
+- **Alternatives considered:** sequential ids (`E1, E2…`), which are shorter for the model but shift whenever the call order changes; a model-supplied window, which is more flexible but lets queries escape the incident and breaks dedup.
+- **Consequences:** a pre-incident comparison window, if one is ever needed, has to be a separate tool. A 32-bit id prefix is plenty for one run's few dozen calls, but must not be treated as globally unique.
+- **Revisit when:** M3 adds policy, retries and breakers, or evidence moves to Postgres (D-045).
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)
 
-### P-001: Log template mining (M2)
+### P-001: Log template mining (M2) · Resolved by D-048
 Options: `drain3` (0.9.11 on PyPI, 2026-11-24; check maintenance activity and 3.13 compatibility) vs a small in-house Drain implementation. **Decide by:** a spike on Gym logs comparing template count and stability. Prefer the library if it's maintained and installs cleanly.
 
 ### P-002: Second model provider (M2/M3)

@@ -29,11 +29,11 @@ SCENARIOS = GYM_DIR / "scenarios"
 REPORTS = REPO_ROOT / "evals" / "reports"
 PROMETHEUS_URL = os.environ.get("FIREBREAK_PROMETHEUS_URL", "http://127.0.0.1:9090")
 
-# An agent gets the alert and the run directory, where it may keep its own records
+# An agent gets the alert and a directory of its own for its records
 type Agent = Callable[[dict[str, Any], Path], Diagnosis]
 
 
-def _heuristic(alert: dict[str, Any], run_dir: Path) -> Diagnosis:
+def _heuristic(alert: dict[str, Any], records: Path) -> Diagnosis:
     prometheus = heuristic.Prometheus(PROMETHEUS_URL)
     try:
         return heuristic.diagnose(alert, prometheus)
@@ -41,8 +41,8 @@ def _heuristic(alert: dict[str, Any], run_dir: Path) -> Diagnosis:
         prometheus.close()
 
 
-def _single_agent(alert: dict[str, Any], run_dir: Path) -> Diagnosis:
-    return asyncio.run(cli.run(alert, run_dir, run_dir / "cassettes"))
+def _single_agent(alert: dict[str, Any], records: Path) -> Diagnosis:
+    return asyncio.run(cli.run(alert, records, records / "cassettes"))
 
 
 AGENTS: dict[str, Agent] = {"heuristic": _heuristic, "single-agent": _single_agent}
@@ -86,24 +86,28 @@ def run_scenario(scenario_id: str, allow_drift: bool) -> Path:
     return Path(json.loads(_run(argv))["out_dir"])
 
 
-def diagnose_run(run_dir: Path, agent: Agent) -> Diagnosis | None:
+def agent_dir(run_dir: Path, agent: str) -> Path:
+    """Where one agent's records for a run live: several agents can diagnose the same run."""
+    return run_dir / "agents" / agent
+
+
+def diagnose_run(run_dir: Path, agent: Agent, out: Path) -> Diagnosis | None:
     alert_file = run_dir / "alert.json"
     if not alert_file.exists():
         return None
     alert = json.loads(alert_file.read_text(encoding="utf-8"))
+    out.mkdir(parents=True, exist_ok=True)
     started = time.perf_counter()
     diagnosis: Diagnosis | None = None
     error: str | None = None
     try:
-        diagnosis = agent(alert, run_dir)
+        diagnosis = agent(alert, out)
     except InvestigationError as exc:
         error = str(exc)  # no diagnosis: the scorer counts the run as a miss
     record = {"seconds": round(time.perf_counter() - started, 1), "error": error}
-    (run_dir / "agent.json").write_text(json.dumps(record) + "\n", encoding="utf-8")
+    (out / "agent.json").write_text(json.dumps(record) + "\n", encoding="utf-8")
     if diagnosis is not None:
-        (run_dir / "diagnosis.json").write_text(
-            diagnosis.model_dump_json(indent=2), encoding="utf-8"
-        )
+        (out / "diagnosis.json").write_text(diagnosis.model_dump_json(indent=2), encoding="utf-8")
     return diagnosis
 
 
@@ -118,7 +122,7 @@ def git_describe() -> str:
 
 
 def write_report(suite: str, agent: str, k: int, run_dirs: list[Path]) -> Path:
-    scores: list[RunScore] = [load_run(d) for d in run_dirs]
+    scores: list[RunScore] = [load_run(d, agent) for d in run_dirs]
     summary = summarise(scores)
     REPORTS.mkdir(parents=True, exist_ok=True)
     path = REPORTS / f"{datetime.now(UTC):%Y%m%dT%H%MZ}-{suite}-{agent}.md"
@@ -127,9 +131,10 @@ def write_report(suite: str, agent: str, k: int, run_dirs: list[Path]) -> Path:
 
 
 def run_suite(
-    suite: str, agent_name: str, k: int, allow_drift: bool, only: list[str] | None = None
-) -> Path:
-    agent = AGENTS[agent_name]
+    suite: str, agents: list[str], k: int, allow_drift: bool, only: list[str] | None = None
+) -> list[Path]:
+    """Every agent diagnoses every run while its telemetry is live, so a comparison between
+    agents is paired: same incidents, same environment (D-044)."""
     ids = scenario_ids(suite)
     unknown = sorted(set(only or []) - set(ids))
     if unknown:
@@ -138,6 +143,7 @@ def run_suite(
     for scenario_id in [s for s in ids if not only or s in only]:
         for _ in range(k):
             run_dir = run_scenario(scenario_id, allow_drift)
-            diagnose_run(run_dir, agent)
+            for name in agents:
+                diagnose_run(run_dir, AGENTS[name], agent_dir(run_dir, name))
             run_dirs.append(run_dir)
-    return write_report(suite, agent_name, k, run_dirs)
+    return [write_report(suite, name, k, run_dirs) for name in agents]

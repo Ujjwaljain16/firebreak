@@ -1,5 +1,7 @@
-"""python -m firebreak.evals run --suite gym-v0 --agent heuristic -k 5 [--allow-drift]
+"""python -m firebreak.evals run --suite gym-v0 --agent heuristic [--agent single-agent] -k 5
 python -m firebreak.evals score --suite gym-v0 --agent heuristic -k 5 <run_dir>...
+
+With several --agent, each diagnoses every run (a paired comparison) and gets its own report.
 """
 
 import argparse
@@ -16,7 +18,7 @@ def main() -> int:
     for name in ("run", "score"):
         cmd = sub.add_parser(name)
         cmd.add_argument("--suite", default="gym-v0")
-        cmd.add_argument("--agent", default="heuristic", choices=sorted(AGENTS))
+        cmd.add_argument("--agent", action="append", choices=sorted(AGENTS))
         cmd.add_argument("-k", type=int, default=5, help="Repetitions per scenario")
     sub.choices["run"].add_argument(
         "--allow-drift", action="store_true", help="Record runs on a drifting gym as unscored"

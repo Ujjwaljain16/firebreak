@@ -27,6 +27,10 @@ class EvidenceSink(Protocol):
     def append(self, record: Evidence) -> None: ...
 
 
+class EvidenceMiss(Exception):
+    """Replaying a recorded run, a call asked for evidence the recording doesn't have."""
+
+
 @dataclass(frozen=True)
 class ToolResult:
     evidence: Evidence | None = None
@@ -48,11 +52,15 @@ class ToolGateway:
         sink: EvidenceSink,
         *,
         timeout_s: float = 20.0,
+        recorded: Sequence[Evidence] | None = None,
     ) -> None:
+        """With `recorded`, no backend is ever called: each call is answered from the recorded
+        evidence with the same fingerprint, and a call with none raises EvidenceMiss."""
         self._specs = {s.name: s for s in specs}
         self._ctx = ctx
         self._sink = sink
         self._timeout_s = timeout_s
+        self._recorded = None if recorded is None else {e.fingerprint: e for e in recorded}
         self._by_fingerprint: dict[str, Evidence] = {}
         self._ids: set[str] = set()
 
@@ -85,6 +93,11 @@ class ToolGateway:
         ).hexdigest()
         if (prior := self._by_fingerprint.get(fingerprint)) is not None:
             return ToolResult(evidence=prior, duplicate=True)
+        if self._recorded is not None:
+            evidence = self._recorded.get(fingerprint)
+            if evidence is None:
+                raise EvidenceMiss(f"no recorded evidence for {name} {json.dumps(canonical)}")
+            return self._keep(evidence)
 
         started = time.perf_counter()
         try:
@@ -111,7 +124,10 @@ class ToolGateway:
             tokens=tokens,
             summary=summary,
         )
+        return self._keep(evidence)
+
+    def _keep(self, evidence: Evidence) -> ToolResult:
         self._sink.append(evidence)
-        self._by_fingerprint[fingerprint] = evidence
+        self._by_fingerprint[evidence.fingerprint] = evidence
         self._ids.add(evidence.id)
         return ToolResult(evidence=evidence)

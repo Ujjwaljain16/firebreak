@@ -68,6 +68,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | D-052 | Tracing via one module (LangSmith behind it), off unless enabled, key in local .env | Accepted | M2 |
 | D-053 | Investigator prompt defines an incident (no_fault = alert without harm); found in the pilot | Accepted | M2 |
 | D-054 | M2 result (agent AC@1 100% vs heuristic 76%, paired +24 pts [+0, +64]); step budget 8 | Accepted | M2 |
+| D-055 | Multi-agent moves to M3 on a gym-v1 whose scenarios must defeat two no-AI baselines; durability becomes M4 | Accepted | M3 |
 | P-001 | Log template mining: drain3 vs in-house | Resolved by D-048 | M2 |
 | P-002 | Second model provider for fallback | Pending | M2/M3 |
 | P-003 | Embedding model + whether a reranker earns its place | Pending | M6 |
@@ -593,6 +594,27 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - Token (~24k per investigation) and wall-time (~132 s) budgets are recorded here for M3's budget ledger rather than half-built now. Wall time on `companion-session` includes a person's chat serving each call, so re-measure it on an API route.
 - **eval-smoke:** the recorded live investigation already replays offline in `poe test` on every PR (D-051). A label-gated live job needs an unattended model route in CI (D-046), so it waits for that.
 - **Revisit when:** a held-out or harder suite exists (gym-v1), or the model route changes.
+
+## D-055: Multi-agent moves to M3, on a gym built to defeat rules
+- **Date:** 2026-11-26 · **Status:** Accepted (re-sequences the plan's M3 and M4)
+- **Context:** M2's single agent scored 25/25 on gym-v0 (D-054), so gym-v0 can no longer separate a strong investigator from a lucky one. The project's central claim is multi-agent investigation (report §8–9). The plan put it in M4, behind a durability milestone whose chaos test would have exercised a single-agent stand-in that then gets rebuilt. The owner asked for the multi-agent system to be the real focus, tested on hard cases whose difficulty is proved without AI.
+- **Decision:**
+  1. **M3 is now the hard gym plus the multi-agent investigator:** Lead, signal-specialised Investigators in parallel via `Send`, Verifier. **M4 is the durable harness and API,** wrapping the real graph. Its chaos test then covers kills in the middle of a fan-out.
+  2. **Every gym-v1 scenario passes three no-AI gates before any model call:**
+     - **G1 solvable:** a deterministic oracle test finds the causal signal in the tool summaries;
+     - **G2 rule-defeating:** both classical baselines score AC@1 ≤ 1/5 on a scored ×5 run;
+     - **G3 no leaks.**
+
+     If a rule solves a scenario, the scenario is too easy, not the rule good. gym-v0 stays as the control set.
+  3. **A second classical baseline** (anomaly scores propagated over the service graph by a personalised random walk, in the style of MicroRank and TraceRCA) makes G2 a real bar, not a single weak heuristic.
+  4. **The bar for claiming multi-agent helps:** paired ×5 on gym-v1 against the single agent, with no claim whose CI includes zero, and cost and latency reported next to accuracy. A null or negative result is published as such (report §18.6).
+  5. LangGraph enters at M3.4, without LangChain (D-047). The in-memory checkpointer serves M3; `AsyncPostgresSaver` comes with M4.
+- **Alternatives considered:** keep the order (durability first), but that builds infrastructure around a placeholder graph and delays the main experiment by a milestone. Make gym-v0 harder in place: no, it's frozen so its numbers stay comparable (D-044).
+- **Consequences:**
+  - The MVP cut-line (M0–M4) is unchanged; only the order moves.
+  - Multi-agent evals cost far more than M2's: an estimated 20–30 calls per incident, about 1,000–1,500 per experiment. An attended `/serve-agent` chat can't carry that, and on the subscription it's a large share of the weekly limit. M3.8 needs an unattended route (Q4: `claude-headless`, or an API key with a spend ceiling, Q5) and a ×1 pilot before ×5.
+  - Some candidate scenarios will fail the gates. That's expected and gets recorded (as D-041 did), not hidden.
+- **Revisit when:** fewer than 4 hard scenarios pass the gates, or the experiment cost estimate is off by more than 2× after the pilot.
 
 ---
 

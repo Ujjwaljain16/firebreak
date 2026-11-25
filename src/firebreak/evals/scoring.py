@@ -88,25 +88,29 @@ def score_run(truth: dict[str, Any], run: dict[str, Any], diagnosis: Diagnosis |
     )
 
 
-def load_run(run_dir: Path) -> RunScore:
+def load_run(run_dir: Path, agent: str | None = None) -> RunScore:
+    """Score one agent's records for a run. Runs from before per-agent folders keep the agent's
+    records in the run directory itself."""
     truth = json.loads((run_dir / "ground_truth.json").read_text(encoding="utf-8"))
     run = json.loads((run_dir / "run.json").read_text(encoding="utf-8")) | {"out_dir": run_dir}
-    diagnosis_file = run_dir / "diagnosis.json"
+    own = run_dir / "agents" / agent if agent else run_dir
+    records = own if own.is_dir() else run_dir
+    diagnosis_file = records / "diagnosis.json"
     diagnosis = (
         Diagnosis.model_validate_json(diagnosis_file.read_text(encoding="utf-8"))
         if diagnosis_file.exists()
         else None
     )
-    calls = _jsonl(run_dir / "llm_calls.jsonl")
+    calls = _jsonl(records / "llm_calls.jsonl")
     metered = [c for c in calls if c.get("billing") == "metered"]
-    agent_file = run_dir / "agent.json"
-    agent: dict[str, Any] = (
+    agent_file = records / "agent.json"
+    timing: dict[str, Any] = (
         json.loads(agent_file.read_text(encoding="utf-8")) if agent_file.exists() else {}
     )
     return replace(
         score_run(truth, run, diagnosis),
         evidence_valid=check_citations(
-            diagnosis, {e["id"] for e in _jsonl(run_dir / "evidence.jsonl")}
+            diagnosis, {e["id"] for e in _jsonl(records / "evidence.jsonl")}
         ),
         model_calls=len(calls),
         input_tokens=sum(int(c.get("input_tokens", 0)) for c in calls),
@@ -116,7 +120,7 @@ def load_run(run_dir: Path) -> RunScore:
             if metered and all(c.get("cost_usd") is not None for c in metered)
             else None
         ),
-        agent_seconds=agent.get("seconds"),
+        agent_seconds=timing.get("seconds"),
     )
 
 

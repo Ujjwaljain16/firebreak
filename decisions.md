@@ -58,6 +58,9 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | D-042 | Scored evals run in a manual/labelled CI workflow, one job per scenario | Accepted | M1 |
 | D-043 | Drift probe: one long-lived probe process, fastest-of-3 round trips at each end | Accepted | M1 |
 | D-044 | gym-v0 frozen; scored heuristic baseline is AC@1 24% (k=5, CI) | Accepted | M1 |
+| D-045 | M2 records evidence and LLM calls as JSONL in the run dir; Postgres arrives in M3 | Accepted | M2 |
+| D-046 | Model access via the Companion gateway (`claude-session` dev, `claude-headless` volume) | Accepted | M2 |
+| D-047 | Model gateway on the official `anthropic` SDK (not LangChain); TOML routes; structured output via strict tools | Accepted | M2 |
 | P-001 | Log template mining: drain3 vs in-house | Pending | M2 |
 | P-002 | Second model provider for fallback | Pending | M2/M3 |
 | P-003 | Embedding model + whether a reranker earns its place | Pending | M6 |
@@ -454,6 +457,37 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Finding:** the laptop runs (db-latency 3/3, AC@1 3/5) overstated the heuristic. On a fast runner, baseline p95s sit near the 5 ms floor, so relative rises flatten and "deepest service rises most" stops working. The baseline is strongly environment-dependent. **Agent-vs-baseline comparisons must use scored runs from the same environment**, which today means CI.
 - **Decision:** `gym/scenarios/gym-v0/` is frozen: changes go into a new suite version, so these numbers stay comparable. The agent's M2 target is the CI-scored heuristic above, measured the same way.
 - **Revisit when:** the eval environment changes (runner type, gym images), in which case re-baseline before comparing.
+
+## D-045: M2 keeps its records in the run directory; Postgres waits for M3
+- **Date:** 2026-11-25 · **Status:** Accepted (re-sequences the plan's M2.1)
+- **Context:** The plan put Firebreak's Postgres (evidence, tool_calls, llm_calls tables) first in M2. But M2's investigations are one-shot CLI runs over a scenario's run directory. Nothing in M2 needs concurrent writers, transactions or queries across runs. The first real consumers are M3's scheduler, run table and API.
+- **Decision:** In M2 the tool gateway writes `evidence.jsonl` and the model gateway writes `llm_calls.jsonl` beside `alert.json` in the run directory, behind small store interfaces. The scorer can then re-check citations offline, including from CI artifacts. Postgres (SQLAlchemy Core + Alembic + psycopg, D-011) arrives in M3 with a second implementation of the same interfaces.
+- **Consequences:** No database container in M2; the record format becomes a contract M3 must import.
+- **Revisit when:** M3 starts.
+
+## D-046: Model access through the Companion gateway
+- **Date:** 2026-11-25 · **Status:** Accepted (partly resolves P-002)
+- **Context:** The owner chose their Claude Desktop Companion for model access. It exposes an Anthropic-compatible API at `http://127.0.0.1:8765` (local token from `%USERPROFILE%\.claude-companion\gateway.token`) with two models:
+  - `claude-session`: answered in a Code tab chat; needs a person serving it; good for development and recording cassettes;
+  - `claude-headless`: a `claude -p` process per call; parallel and unattended; needs a one-time `claude setup-token` stored as `COMPANION_CLAUDE_OAUTH_TOKEN`; real token counts including cache reads; recorded cost $0 with an API-equivalent figure.
+  Neither has native structured output or prompt-caching control. `claude-session`'s token counts are estimates.
+- **Decision:** The model gateway (`firebreak.harness.model_gateway`) talks to Anthropic-compatible endpoints through `langchain-anthropic`, configured per tier in `config/model_routes.yaml`. The default local route points every tier at the Companion. Usage is recorded with its provenance (`measured` or `estimated`, `subscription` or `metered`), and cost accounting only trusts `measured` + `metered`. Every structured output is validated by our own Pydantic models, with one repair retry.
+- **Open, owner's call (needed by M2.5):** scored evals need a drift-free environment (D-036, D-044), today only CI, but the Companion is local-only. The options are: (a) fix the laptop's Docker clock so local `claude-headless` evals are scored; (b) a provider API key as a CI secret; (c) run both in a cloud VM.
+- **Revisit when:** the owner picks (a), (b) or (c).
+
+## D-047: The model gateway talks to Claude through the official SDK
+- **Date:** 2026-11-25 · **Status:** Accepted (supersedes the `init_chat_model` / `langchain-anthropic` part of D-005 and D-046)
+- **Context:** The plan built the gateway on LangChain's `init_chat_model`. Firebreak's harness owns its tool loop (D-003: custom investigator subgraph, budgets, evidence writes, cassettes), and LangGraph orchestrates our own nodes without needing LangChain chat models. The official `anthropic` SDK (2.14.0, on `httpx2`) exposes the exact usage fields (cache reads and writes), typed errors and stop reasons we account for.
+- **Decision:**
+  1. `firebreak.harness.model_gateway` uses `anthropic.AsyncAnthropic`, still the only module allowed to import a provider SDK (D-017 rule). No LangChain dependency.
+  2. **Routes live in `config/model_routes.toml`** (stdlib `tomllib`, so no YAML dependency), selected by `FIREBREAK_MODEL_PROFILE`. Profiles:
+     - `companion-session` and `companion-headless` (D-046): local token read from file at call time, `max_retries=0`, 900 s timeout, `X-Agent-Name` header set to the Firebreak role;
+     - `anthropic`: tiers `claude-opus-5-5` / `claude-sonnet-5-5` / `claude-haiku-5-5`, strict tools, and server-side refusal fallbacks (`server-side-fallback-2026-07-01`, `fallbacks: "default"`) on the models that support them.
+  3. **Structured output** = a tool whose schema comes from a Pydantic model, requested with `tool_choice: auto` plus an instruction (forced `tool_choice` is a 400 on Opus/Sonnet 5.5), `strict: true` where the route supports it, then Pydantic validation, with **one repair retry** that returns the error as a `tool_result`.
+  4. **Every call is recorded** (`LlmCall`: tier, model, role, stop reason, tokens, cache tokens, usage provenance, billing, cost only for measured + metered usage, latency, live/recorded/replayed) to a sink: `llm_calls.jsonl` in M2 (D-045).
+  5. **Cassettes:** `FIREBREAK_CASSETTES=replay|record|live`, keyed by a hash of the canonical request. In `replay` a miss raises (D-018). Refusals raise `ModelRefusal` with the stop-details category.
+  6. A manual tool loop, not the SDK's beta tool runner: the harness needs per-call control the runner doesn't expose.
+- **Revisit when:** a second non-Anthropic provider is needed.
 
 ---
 

@@ -13,6 +13,9 @@ dependencies = [
     "pydantic>=2.14.4",
 ]
 
+[project.scripts]
+firebreak = "firebreak.api.cli:main"
+
 [build-system]
 requires = ["uv_build>=0.11.7,<0.12.0"]
 build-backend = "uv_build"

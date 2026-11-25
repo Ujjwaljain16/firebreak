@@ -157,3 +157,13 @@ async def test_the_step_budget_ends_the_investigation(tmp_path: Path) -> None:
         await investigate(ALERT, gateway(server, tmp_path), _tools(tmp_path), max_steps=4)
     # The last call was told to submit
     assert "submit" in json.dumps(server.bodies[-1]["messages"][-1]).lower()
+
+
+async def test_the_model_client_is_closed_when_asked(tmp_path: Path) -> None:
+    # Left open, it is closed by the garbage collector after asyncio.run has shut the loop
+    server = Server(_submit([]))
+    model = gateway(server, tmp_path)
+    client = model._get_client()  # pyright: ignore[reportPrivateUsage]
+    assert not client.is_closed()
+    await model.aclose()
+    assert client.is_closed()

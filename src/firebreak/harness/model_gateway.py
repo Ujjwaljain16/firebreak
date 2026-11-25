@@ -231,6 +231,12 @@ class ModelGateway:
         self._prices = prices or Prices()
         self._client = client
 
+    async def aclose(self) -> None:
+        """Close the HTTP client while its event loop still runs; left to the garbage collector,
+        it tries after asyncio.run has closed the loop and fails noisily."""
+        if self._client is not None:
+            await self._client.close()
+
     def _get_client(self) -> anthropic.AsyncAnthropic:
         if self._client is None:
             self._client = anthropic.AsyncAnthropic(

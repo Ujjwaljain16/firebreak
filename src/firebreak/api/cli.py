@@ -62,7 +62,10 @@ async def run(
             pivot,
         )
         tools = ToolGateway(READ_TOOLS, ctx, JsonlSink[Evidence](out / "evidence.jsonl"))
-        return await investigate(alert, model, tools, metadata=metadata or {"run": out.name})
+        try:
+            return await investigate(alert, model, tools, metadata=metadata)
+        finally:
+            await model.aclose()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -78,7 +81,9 @@ def main(argv: list[str] | None = None) -> int:
     out.mkdir(parents=True, exist_ok=True)
     alert = json.loads(args.alert.read_text(encoding="utf-8"))
     try:
-        diagnosis = asyncio.run(run(alert, out, args.cassettes or out / "cassettes"))
+        # The run is named after the alert's folder: in the gym, the scenario run
+        metadata = {"run": args.alert.parent.name}
+        diagnosis = asyncio.run(run(alert, out, args.cassettes or out / "cassettes", metadata))
     except InvestigationError as exc:
         sys.stderr.write(f"investigation failed: {exc}\n")
         return 2

@@ -14,7 +14,7 @@
   },
   "commonAnnotations": {
     "summary": "p95 latency of POST /api/checkout at the gateway is above 750 ms",
-    "value": "1.333"
+    "value": "1.309"
   },
   "externalURL": "http://127.0.0.1:9090",
   "alerts": [
@@ -27,9 +27,9 @@
       },
       "annotations": {
         "summary": "p95 latency of POST /api/checkout at the gateway is above 750 ms",
-        "value": "1.333"
+        "value": "1.309"
       },
-      "startsAt": "2026-11-25T19:41:18.308706Z",
+      "startsAt": "2026-11-25T20:37:28.037566Z",
       "endsAt": "0001-01-01T00:00:00Z",
       "generatorURL": "http://127.0.0.1:9090/graph?g0.expr=GatewayCheckoutSlow",
       "fingerprint": "06509edd790428d0"

@@ -67,6 +67,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | D-051 | Scoring agent runs: citation re-check, usage, wall time, distinct-service AC@k, offline replay | Accepted | M2 |
 | D-052 | Tracing via one module (LangSmith behind it), off unless enabled, key in local .env | Accepted | M2 |
 | D-053 | Investigator prompt defines an incident (no_fault = alert without harm); found in the pilot | Accepted | M2 |
+| D-054 | M2 result (agent AC@1 100% vs heuristic 76%, paired +24 pts [+0, +64]); step budget 8 | Accepted | M2 |
 | P-001 | Log template mining: drain3 vs in-house | Resolved by D-048 | M2 |
 | P-002 | Second model provider for fallback | Pending | M2/M3 |
 | P-003 | Embedding model + whether a reranker earns its place | Pending | M6 |
@@ -567,6 +568,31 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Honesty note:** the pilot exposed this, so it was found on the eval suite itself. The change aligns the prompt with an existing scoring rule; it doesn't tune toward a scenario's answer. The pilot's ×1 numbers belong to the old prompt (`prompt_version` differs) and are not reported as the M2 result. If a later suite version adds held-out no-fault scenarios, that would show whether the wording generalises.
 - **Consequences:** the recorded db-latency-01 investigation no longer replays (cassette miss, by design) and is re-recorded under the new prompt.
 - **Revisit when:** a held-out suite exists, or no-fault scenarios still fail.
+
+## D-054: M2 result, and budgets from measured p95
+- **Date:** 2026-11-26 · **Status:** Accepted
+- **Context:** M2.7 asks for heuristic vs single agent on gym-v0 ×5, and default budgets from measured p95 × 1.5.
+- **Result** (`evals/reports/20261125T2252Z-m2.md`; laptop; all 25 runs scored, drift ≤1%; both agents on the same 25 incidents; single agent on `companion-session` served by Sonnet 5.5 at medium effort through `/serve-agent-parallel`, prompt per D-053):
+
+  | | heuristic | single agent | paired difference |
+  |---|---|---|---|
+  | AC@1 | 76% [36, 100] | **100%** [100, 100] | +24 pts [+0, +64] |
+  | Fault class | 60% | **96%** | +36 pts [+0, +76] |
+  | pass^5 | 60% | **100%** | |
+
+  - Citations: 20/20 diagnoses cite only real evidence (the five no-fault runs cite nothing).
+  - Per run (p50/p95): 3/5 model calls, 8.4k/15.8k tokens, 41/88 s.
+  - The single agent's only miss: one pool-exhaustion run named the right service but called it `traffic_spike`.
+- **Reading it honestly:**
+  1. The whole AC@1 gap is cache-down-01 (heuristic 0/5, agent 5/5) plus one db-latency run. With five scenarios, the paired 95% CI reaches +0, so "better on AC@1" is likely but not shown at 95%.
+  2. Fault class is the larger, structural gap. The heuristic can only emit two classes, so it can never name a deploy regression or an exhausted pool.
+  3. On this laptop the heuristic scored 76%, against 24% in CI (D-044). The paired design keeps the comparison fair, but neither number should be compared with CI's.
+  4. The prompt was fixed after a pilot on this same suite (D-053), so a held-out suite is needed before claiming generality.
+- **Budgets:**
+  - Step budget = ⌈5 × 1.5⌉ = **8 model calls**, down from 12.
+  - Token (~24k per investigation) and wall-time (~132 s) budgets are recorded here for M3's budget ledger rather than half-built now. Wall time on `companion-session` includes a person's chat serving each call, so re-measure it on an API route.
+- **eval-smoke:** the recorded live investigation already replays offline in `poe test` on every PR (D-051). A label-gated live job needs an unattended model route in CI (D-046), so it waits for that.
+- **Revisit when:** a held-out or harder suite exists (gym-v1), or the model route changes.
 
 ---
 

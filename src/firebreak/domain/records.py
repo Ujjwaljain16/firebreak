@@ -1,7 +1,7 @@
-"""Records Firebreak keeps about its own work: one line per model call (D-045, D-047)."""
+"""Records Firebreak keeps about its own work: model calls and evidence (D-013, D-045, D-047)."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -30,3 +30,18 @@ class LlmCall(BaseModel):
     billing: Literal["metered", "subscription"]
     cost_usd: float | None
     latency_ms: int
+
+
+class Evidence(BaseModel):
+    """One tool result a diagnosis can cite. Only the tool gateway creates these (D-013)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str  # ev-<fingerprint prefix>: the same call gives the same id, in any run
+    at: datetime
+    tool: str
+    args: dict[str, Any]
+    fingerprint: str
+    latency_ms: int
+    tokens: int  # approximate size of `summary`, what the model reads
+    summary: dict[str, Any]

@@ -18,6 +18,8 @@ type FaultClass = Literal[
     "no_fault",
 ]
 
+type DiagnosisStatus = Literal["diagnosed", "no_fault", "inconclusive"]
+
 FAULT_CLASSES: frozenset[str] = frozenset(FaultClass.__value__.__args__)
 
 
@@ -37,7 +39,7 @@ class Diagnosis(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     agent: str = Field(min_length=1)
-    status: Literal["diagnosed", "no_fault", "inconclusive"]
+    status: DiagnosisStatus
     hypotheses: tuple[Hypothesis, ...] = ()
 
     @model_validator(mode="after")

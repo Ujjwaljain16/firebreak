@@ -156,10 +156,16 @@ Effort figures are rough guesses for focused part-time work, used only to spot o
 ### M2: Single-agent investigator (~2 weeks)
 **Goal:** the first LLM result, measured against the heuristic.
 
-- [ ] **M2.1 Firebreak Postgres (profile `core`, host 5433).** SQLAlchemy Core + Alembic + psycopg 3 (D-011). First tables: `evidence`, `tool_calls`, `llm_calls`. RLS comes in M9.
-  *Done when:* `alembic upgrade head` / `downgrade base` round-trips in an integration test.
-- [ ] **M2.2 Model gateway** (load the `claude-api` skill first). Backends: `companion` (Claude Desktop Companion, Anthropic-compatible `http://127.0.0.1:8765`, token read at runtime from `%USERPROFILE%\.claude-companion\gateway.token`, `X-Agent-Name` = Firebreak role, `max_retries=0`, 900 s timeout) for dev and recording; a real provider or Ollama for eval volume. Companion usage is an estimate (chars/4) on a subscription, so record it as "estimated, subscription" and never as cost. Structured output isn't enforced there, so the gateway validates every schema itself. Tiers from `config/model_routes.yaml`, built on `init_chat_model`; usage → cost from `config/prices.yaml`; a budget hook interface (no-op ledger for now); **record/replay cassettes** (D-018); one provider until P-002 is decided. An ast-grep rule bans provider imports and `init_chat_model(` outside the gateway.
-  *Done when:* a behaviour test replays a recorded call offline; a cassette miss fails loudly; the ast-grep rule catches a planted violation.
+*Re-planned 2026-11-25:*
+- The Postgres task moved to M3, where its first consumer is (D-045). M2 keeps evidence and LLM calls as JSONL in the run directory.
+- The gateway uses the official `anthropic` SDK instead of LangChain (D-047).
+- The single agent is our own small tool loop, not `create_agent`: it's the loop M4's investigator subgraph grows from.
+
+- [x] **M2.1 Model gateway.** (branch `m2/01-model-gateway`; D-046, D-047.)
+  - `firebreak.harness.model_gateway` on `anthropic` 2.14, with profiles in `config/model_routes.toml` (`companion-session`, `companion-headless`, `anthropic`), prices in `config/prices.toml`, an `LlmCall` record per call, cassettes (`FIREBREAK_CASSETTES=replay|record|live`), refusal and HTTP-error handling, and `structured()` (strict tool + Pydantic + one repair).
+  - 14 unit tests against a mock Messages API: routing, headers, fallbacks only where supported, cost only for measured + metered, record → offline replay → miss raises, the repair round.
+  - **Not yet verified against a live model:** the Companion gateway wasn't running, and `claude-headless` has no token yet.
+  - Done-when met: replay works offline, a miss fails loudly, and the provider-SDK rule still holds.
 - [ ] **M2.3 Telemetry clients + normalisers.** Prometheus/Loki/Tempo HTTP clients (D-012); `deploy_events` reader. Normalisers: series summary (stats + simple step/change-point detection), log templates (**resolve P-001** with a spike on Gym logs), trace critical path. Redaction stub (key and token patterns) applied to all text.
   *Tests first:* property tests (normaliser output under a token cap for any input size; deterministic for the same input).
   *Done when:* for each M1 scenario, the normalised summaries for the incident window fit the per-tool token cap and visibly contain the causal signal (checked by hand once, then locked as a golden test).

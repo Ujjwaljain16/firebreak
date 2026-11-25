@@ -54,4 +54,5 @@ class Diagnosis(BaseModel):
         return self
 
     def top_services(self, k: int) -> list[str]:
-        return [h.service for h in self.hypotheses[:k]]
+        """The k most likely distinct services: AC@k ranks services, not hypotheses."""
+        return list(dict.fromkeys(h.service for h in self.hypotheses))[:k]

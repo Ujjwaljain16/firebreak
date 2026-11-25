@@ -8,8 +8,8 @@ of one scenario are not independent, so resampling runs would overstate confiden
 
 import json
 import random
-from dataclasses import dataclass
-from math import comb
+from dataclasses import dataclass, replace
+from math import ceil, comb
 from pathlib import Path
 from statistics import fmean
 from typing import Any
@@ -30,6 +30,27 @@ class RunScore:
     ac1: bool
     ac3: bool
     fault_class_ok: bool
+    # From the agent's own records, when it keeps them (the heuristic doesn't)
+    evidence_valid: bool | None = None  # every citation names real evidence; None: nothing cited
+    model_calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float | None = None  # metered calls only; subscription use has no dollar cost
+    agent_seconds: float | None = None
+
+
+def check_citations(diagnosis: Diagnosis | None, evidence_ids: set[str]) -> bool | None:
+    """The scorer's own check of D-013, independent of the agent's validator."""
+    cited: set[str] = (
+        {e for h in diagnosis.hypotheses for e in h.evidence_ids} if diagnosis else set()
+    )
+    return None if not cited else cited <= evidence_ids
+
+
+def _jsonl(path: Path) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
 
 
 def score_run(truth: dict[str, Any], run: dict[str, Any], diagnosis: Diagnosis | None) -> RunScore:
@@ -76,7 +97,27 @@ def load_run(run_dir: Path) -> RunScore:
         if diagnosis_file.exists()
         else None
     )
-    return score_run(truth, run, diagnosis)
+    calls = _jsonl(run_dir / "llm_calls.jsonl")
+    metered = [c for c in calls if c.get("billing") == "metered"]
+    agent_file = run_dir / "agent.json"
+    agent: dict[str, Any] = (
+        json.loads(agent_file.read_text(encoding="utf-8")) if agent_file.exists() else {}
+    )
+    return replace(
+        score_run(truth, run, diagnosis),
+        evidence_valid=check_citations(
+            diagnosis, {e["id"] for e in _jsonl(run_dir / "evidence.jsonl")}
+        ),
+        model_calls=len(calls),
+        input_tokens=sum(int(c.get("input_tokens", 0)) for c in calls),
+        output_tokens=sum(int(c.get("output_tokens", 0)) for c in calls),
+        cost_usd=(
+            sum(float(c["cost_usd"]) for c in metered)
+            if metered and all(c.get("cost_usd") is not None for c in metered)
+            else None
+        ),
+        agent_seconds=agent.get("seconds"),
+    )
 
 
 def pass_hat_k(successes: int, trials: int, k: int) -> float:
@@ -125,6 +166,24 @@ class ScenarioSummary:
 
 
 @dataclass(frozen=True)
+class Spread:
+    p50: float
+    p95: float
+
+
+def spread(values: list[float]) -> Spread | None:
+    """Nearest-rank percentiles: with a handful of runs, interpolation would invent values."""
+    if not values:
+        return None
+    ordered = sorted(values)
+
+    def rank(q: float) -> float:
+        return ordered[max(0, ceil(q * len(ordered)) - 1)]
+
+    return Spread(rank(0.50), rank(0.95))
+
+
+@dataclass(frozen=True)
 class SuiteSummary:
     scenarios: list[ScenarioSummary]
     ac1: Estimate
@@ -133,6 +192,11 @@ class SuiteSummary:
     pass_hat_k: Estimate
     total_runs: int
     unscored_runs: int
+    evidence_valid: tuple[int, int] | None = None  # (valid, checked) diagnoses
+    model_calls: Spread | None = None
+    tokens: Spread | None = None
+    cost_usd: Spread | None = None
+    agent_seconds: Spread | None = None
 
 
 def summarise(scores: list[RunScore]) -> SuiteSummary:
@@ -172,4 +236,13 @@ def summarise(scores: list[RunScore]) -> SuiteSummary:
         pass_hat_k=bootstrap_ci([[s.pass_hat_k] for s in summaries]),
         total_runs=len(scores),
         unscored_runs=sum(not s.scored for s in scores),
+        evidence_valid=(
+            (sum(bool(s.evidence_valid) for s in checked), len(checked))
+            if (checked := [s for s in scores if s.evidence_valid is not None])
+            else None
+        ),
+        model_calls=spread([s.model_calls for s in scores if s.model_calls]),
+        tokens=spread([s.input_tokens + s.output_tokens for s in scores if s.model_calls]),
+        cost_usd=spread([s.cost_usd for s in scores if s.cost_usd is not None]),
+        agent_seconds=spread([s.agent_seconds for s in scores if s.agent_seconds is not None]),
     )

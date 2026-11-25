@@ -1,5 +1,6 @@
 """python -m firebreak.evals run --suite gym-v0 --agent heuristic [--agent single-agent] -k 5
 python -m firebreak.evals score --suite gym-v0 --agent heuristic -k 5 <run_dir>...
+python -m firebreak.evals compare --agent heuristic --agent single-agent [--name m2] <run_dir>...
 
 With several --agent, each diagnoses every run (a paired comparison) and gets its own report.
 """
@@ -9,13 +10,19 @@ import json
 import sys
 from pathlib import Path
 
-from firebreak.evals.suite import AGENTS, run_suite, scenario_ids, write_report
+from firebreak.evals.suite import (
+    AGENTS,
+    run_suite,
+    scenario_ids,
+    write_comparison,
+    write_report,
+)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="firebreak.evals")
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("run", "score"):
+    for name in ("run", "score", "compare"):
         cmd = sub.add_parser(name)
         cmd.add_argument("--suite", default="gym-v0")
         cmd.add_argument("--agent", action="append", choices=sorted(AGENTS))
@@ -30,16 +37,25 @@ def main() -> int:
         "--list", action="store_true", help="Print the suite's scenario ids as JSON and exit"
     )
     sub.choices["score"].add_argument("run_dirs", nargs="+", type=Path)
-    args = parser.parse_args()
+    sub.choices["compare"].add_argument(
+        "--name", help="Report file name (default: <suite>-comparison)"
+    )
+    sub.choices["compare"].add_argument("run_dirs", nargs="+", type=Path)
+    args = parser.parse_args(argv)
 
     if args.command == "run" and args.list:
         sys.stdout.write(json.dumps(scenario_ids(args.suite)) + "\n")
         return 0
+    agents: list[str] = args.agent or ["heuristic"]
     if args.command == "run":
-        report = run_suite(args.suite, args.agent, args.k, args.allow_drift, args.scenario)
+        reports = run_suite(args.suite, agents, args.k, args.allow_drift, args.scenario)
+    elif args.command == "compare":
+        if len(agents) < 2:
+            parser.error("compare needs at least two --agent (the first is the baseline)")
+        reports = [write_comparison(args.suite, agents, args.k, args.run_dirs, args.name)]
     else:
-        report = write_report(args.suite, args.agent, args.k, args.run_dirs)
-    sys.stdout.write(f"{report}\n")
+        reports = [write_report(args.suite, a, args.k, args.run_dirs) for a in agents]
+    sys.stdout.write("".join(f"{r}\n" for r in reports))
     return 0
 
 

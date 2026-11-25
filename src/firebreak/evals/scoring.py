@@ -250,3 +250,23 @@ def summarise(scores: list[RunScore]) -> SuiteSummary:
         cost_usd=spread([s.cost_usd for s in scores if s.cost_usd is not None]),
         agent_seconds=spread([s.agent_seconds for s in scores if s.agent_seconds is not None]),
     )
+
+
+def _by_scenario(scores: list[RunScore], field: str) -> dict[str, float]:
+    grouped: dict[str, list[float]] = {}
+    for s in scores:
+        grouped.setdefault(s.scenario_id, []).append(float(getattr(s, field)))
+    return {k: fmean(v) for k, v in grouped.items()}
+
+
+def paired_difference(baseline: list[RunScore], agent: list[RunScore], field: str) -> Estimate:
+    """Agent minus baseline, per scenario, with a CI from resampling scenarios.
+
+    Both agents diagnosed the same incidents, so each scenario's difference removes what the
+    scenarios share (how hard they are, how this gym behaved). That gives a tighter, fairer
+    interval than comparing two separate CIs.
+    """
+    base, other = _by_scenario(baseline, field), _by_scenario(agent, field)
+    if set(base) != set(other):
+        raise ValueError("a paired comparison needs both agents on the same scenarios")
+    return bootstrap_ci([[other[s] - base[s]] for s in sorted(base)])

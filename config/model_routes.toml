@@ -17,7 +17,9 @@ refusal_fallbacks = false
 tiers = { reasoning = "claude-session", workhorse = "claude-session", cheap = "claude-session" }
 
 # The Companion's unattended route: one `claude -p` per call, real token counts.
-# Needs `claude setup-token` once, stored as COMPANION_CLAUDE_OAUTH_TOKEN for the gateway.
+# Needs the `claude` CLI itself signed in (`claude setup-token` or /login in a terminal; the
+# Desktop app's sign-in is not shared) and a current CLI (COMPANION_CLAUDE_BIN). Model ids
+# from the Companion, 2026-11-26.
 [profiles.companion-headless]
 base_url = "http://127.0.0.1:8765"
 api_key_file = "~/.claude-companion/gateway.token"
@@ -27,7 +29,7 @@ max_retries = 0
 timeout_s = 900
 strict_tools = false
 refusal_fallbacks = false
-tiers = { reasoning = "claude-headless", workhorse = "claude-headless/sonnet", cheap = "claude-headless/sonnet" }
+tiers = { reasoning = "claude-headless/opus", workhorse = "claude-headless/sonnet", cheap = "claude-headless/haiku" }
 
 # The Claude API with the SDK's own credential resolution (ANTHROPIC_API_KEY, an `ant auth
 # login` profile, ...). Metered, so its usage is costed from config/prices.toml.

@@ -67,6 +67,11 @@ async def get_cart(cart_id: str) -> Response:
     return await _forward("GET", f"{CART_URL}/carts/{cart_id}", "cart")
 
 
+@app.get("/api/carts/{cart_id}/recommendations")
+async def recommendations(cart_id: str) -> Response:
+    return await _forward("GET", f"{CART_URL}/carts/{cart_id}/recommendations", "cart")
+
+
 @app.post("/api/checkout")
 async def checkout(order: dict[str, Any]) -> Response:
     return await _forward("POST", f"{CHECKOUT_URL}/orders", "checkout", order)

@@ -52,11 +52,15 @@ class DeployFault(_Strict):
 
 
 class LoadChange(_Strict):
-    """Not a fault: real traffic changing, e.g. a campaign. Used for false alarms."""
+    """Not a fault: real traffic changing, e.g. a campaign. Used for false alarms.
+
+    `legacy_rps` adds an outdated app still calling a retired endpoint: loud, harmless errors.
+    """
 
     kind: Literal["load"]
     rps: float = Field(gt=0, le=200)
     seed: int
+    legacy_rps: float = Field(default=0.0, ge=0, le=200)
 
 
 type Fault = Annotated[

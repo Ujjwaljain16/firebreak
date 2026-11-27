@@ -3,9 +3,11 @@
 Part of the Incident Gym, the system Firebreak investigates.
 """
 
+import asyncio
 import json
 import logging
 import os
+import time
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -23,16 +25,36 @@ CART_TTL_S = 24 * 3600
 
 
 class CartFaults(BaseFaults):
-    pass
+    # A maintenance job that holds the event loop: requests queue before cart's own spans start,
+    # so callers time out while cart's latency looks nearly normal
+    stall_ms: int = Field(default=0, ge=0, le=5000)
+    stall_every_s: float = Field(default=5.0, ge=0.5, le=60.0)
 
 
 faults = FaultSwitch(CartFaults)
 redis: Redis = Redis.from_url(REDIS_URL, decode_responses=True)
 
 
+def _compact_cache(ms: int) -> None:
+    # Synchronous on purpose: this is the bug being reproduced, CPU-bound work on the event loop
+    time.sleep(ms / 1000)
+
+
+async def _maintenance() -> None:
+    while True:
+        await asyncio.sleep(faults.current.stall_every_s)
+        if stall_ms := faults.current.stall_ms:
+            started = time.perf_counter()
+            _compact_cache(stall_ms)
+            took = round((time.perf_counter() - started) * 1000)
+            log.warning("cart cache compaction took %d ms", took)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
+    job = asyncio.create_task(_maintenance())
     yield
+    job.cancel()
     await redis.aclose()
 
 
@@ -72,6 +94,14 @@ async def get_cart(cart_id: str) -> dict[str, Any]:
     items = [{"sku": sku, **json.loads(value)} for sku, value in sorted(raw.items())]
     total = sum(i["quantity"] * i["unit_price_cents"] for i in items)
     return {"cart_id": cart_id, "items": items, "total_cents": total}
+
+
+@app.get("/carts/{cart_id}/recommendations")
+async def recommendations(cart_id: str) -> dict[str, Any]:
+    # The recommender was decommissioned; this stub stayed behind for apps that still call it.
+    # Nothing in the shopping journey depends on it.
+    log.error("recommendations lookup failed: recommender returned 404", extra={"cart_id": cart_id})
+    raise HTTPException(status_code=500, detail="recommendations unavailable")
 
 
 @app.delete("/carts/{cart_id}", status_code=204)

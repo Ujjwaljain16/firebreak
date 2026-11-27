@@ -171,8 +171,10 @@ class FakeGym:
     def fresh_telemetry(self) -> None:
         self.calls.append("fresh_telemetry")
 
-    def start_load(self, rps: float, seed: int) -> None:
-        self.calls.append(f"start_load {rps} {seed}")
+    def start_load(self, rps: float, seed: int, legacy_rps: float = 0.0) -> None:
+        self.calls.append(
+            f"start_load {rps} {seed}" + (f" legacy {legacy_rps}" if legacy_rps else "")
+        )
 
     def stop_load(self) -> None:
         self.calls.append("stop_load")

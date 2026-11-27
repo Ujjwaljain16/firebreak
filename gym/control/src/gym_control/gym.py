@@ -81,7 +81,7 @@ class Gym:
             case DeployFault():
                 self.deploy(fault.service, fault.version)
             case LoadChange():
-                self.start_load(fault.rps, fault.seed)
+                self.start_load(fault.rps, fault.seed, fault.legacy_rps)
 
     def versions(self) -> dict[str, str]:
         return {svc: self.deployer.running_version(svc) for svc in self.releases.services()}
@@ -106,10 +106,11 @@ class Gym:
             dict(os.environ),
         )
 
-    def start_load(self, rps: float, seed: int) -> None:
+    def start_load(self, rps: float, seed: int, legacy_rps: float = 0.0) -> None:
         env = dict(os.environ) | {
             "LOAD_RPS": str(rps),
             "LOAD_SEED": str(seed),
+            "LOAD_LEGACY_RPS": str(legacy_rps),
             "LOAD_DURATION_S": "0",
         }
         self._run(

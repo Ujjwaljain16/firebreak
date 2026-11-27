@@ -13,6 +13,7 @@ def main() -> None:
             gateway_url=os.environ.get("GATEWAY_URL", "http://127.0.0.1:8080"),
             rps=float(os.environ.get("LOAD_RPS", "10")),
             seed=int(os.environ.get("LOAD_SEED", "1")),
+            legacy_rps=float(os.environ.get("LOAD_LEGACY_RPS", "0")),
             duration_s=duration if duration > 0 else None,
             max_in_flight=int(os.environ.get("LOAD_MAX_IN_FLIGHT", "200")),
         )

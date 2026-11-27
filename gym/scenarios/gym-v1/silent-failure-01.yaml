@@ -1,0 +1,30 @@
+id: silent-failure-01
+description: >
+  Checkout 1.6.0 sends charge amounts in euros where payment expects cents. Every charge
+  succeeds, a hundred times too small: no errors, no extra latency, nothing on the dashboards
+  rules read. Only a reconciliation of order value against charged amount shows it.
+load:
+  rps: 20
+  seed: 141
+timeline:
+  - at_s: 150
+    role: cause
+    fault: { kind: deploy, service: checkout, version: "1.6.0" }
+alert:
+  name: ChargesBelowOrderValue
+  expr: >-
+    sum(rate(payment_charge_amount_total[2m])) / sum(rate(checkout_order_value_total[2m])) < 0.8
+  for_s: 60
+  severity: critical
+  service: payment
+  summary: Amounts charged are more than 20% below the value of the orders placed
+  timeout_s: 300
+ground_truth:
+  root_cause_service: checkout
+  fault_class: deploy_regression
+  root_cause_component: null
+  notes: >
+    The 1.6.0 deploy event lines up with the drop in charged amount per order. Payment is
+    healthy: it charges exactly what it is asked.
+observe_after_alert_s: 60
+tags: [silent, deploy, business_metric, rule_defeating]

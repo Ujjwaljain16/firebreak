@@ -34,6 +34,11 @@ pool_wait = metrics.get_meter(SERVICE).create_histogram(
     explicit_bucket_boundaries_advisory=WAIT_BUCKETS_S,
 )
 
+# Business telemetry: what was actually charged, to reconcile against order values
+charged = metrics.get_meter(SERVICE).create_counter(
+    "payment.charge.amount", unit="{cent}", description="Total amount charged"
+)
+
 DB_URL = os.environ["GYM_DB_URL"]
 # A warm floor of connections, as production pools keep. With min_size=1 the pool grows one slow
 # handshake at a time and effectively runs on one connection, which made shrinking it a no-op.
@@ -134,6 +139,7 @@ async def create_charge(req: ChargeRequest) -> dict[str, Any]:
     if row is None:
         raise RuntimeError("INSERT ... RETURNING returned no row")
     charge_id = row[0]
+    charged.add(req.amount_cents, {"currency": req.currency})
     log.info("charge created", extra={"order_id": req.order_id, "charge_id": charge_id})
     return {"charge_id": charge_id, "order_id": req.order_id, "status": "captured"}
 

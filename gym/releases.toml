@@ -27,3 +27,10 @@ CHARGE_CURRENCY = "EUR"
 [checkout."1.5.0"]
 PRICE_CHECK_MODE = "per_cart"
 CHARGE_CURRENCY = "eur"
+
+# Regression: a refactor sends the charge amount in major units (euros) while payment expects
+# cents. Every charge succeeds, a hundred times too small: no errors, no extra latency.
+[checkout."1.6.0"]
+PRICE_CHECK_MODE = "per_cart"
+CHARGE_CURRENCY = "EUR"
+CHARGE_AMOUNT_UNIT = "major"

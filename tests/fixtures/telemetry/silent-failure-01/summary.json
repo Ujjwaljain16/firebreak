@@ -1,0 +1,991 @@
+{
+ "deploys": {
+  "deploys": [
+   {
+    "at": 1795786655,
+    "previous_version": "1.4.0",
+    "service": "checkout",
+    "version": "1.6.0"
+   }
+  ]
+ },
+ "logs": {
+  "omitted_templates": 0,
+  "templates": [
+   {
+    "count": 144,
+    "first_at": 1795786605,
+    "last_at": 1795786792,
+    "new_after_pivot": false,
+    "samples": [
+     "HTTP Request: POST http://cart-svc:18002/carts/lg141-585/items \"HTTP/1.1 201 Created\"",
+     "HTTP Request: POST http://cart-svc:18002/carts/lg141-586/items \"HTTP/1.1 201 Created\""
+    ],
+    "service": "gateway",
+    "severity": "info",
+    "template": "HTTP Request: POST http://cart-svc:<n>/carts/lg141-<n>/items \"HTTP/<n> 201 Created\""
+   },
+   {
+    "count": 97,
+    "first_at": 1795786605,
+    "last_at": 1795786792,
+    "new_after_pivot": false,
+    "samples": [
+     "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\"",
+     "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+    ],
+    "service": "gateway",
+    "severity": "info",
+    "template": "HTTP Request: POST http://checkout-svc:<n>/orders \"HTTP/<n> 201 Created\""
+   },
+   {
+    "count": 96,
+    "first_at": 1795786605,
+    "last_at": 1795786792,
+    "new_after_pivot": false,
+    "samples": [
+     "order placed",
+     "order placed"
+    ],
+    "service": "checkout",
+    "severity": "info",
+    "template": "order placed"
+   },
+   {
+    "count": 95,
+    "first_at": 1795786605,
+    "last_at": 1795786792,
+    "new_after_pivot": false,
+    "samples": [
+     "HTTP Request: DELETE http://cart-svc:18003/carts/lg141-531 \"HTTP/1.1 204 No Content\"",
+     "HTTP Request: DELETE http://cart-svc:18003/carts/lg141-498 \"HTTP/1.1 204 No Content\""
+    ],
+    "service": "checkout",
+    "severity": "info",
+    "template": "HTTP Request: DELETE http://cart-svc:<n>/carts/lg141-<n> \"HTTP/<n> 204 No Content\""
+   },
+   {
+    "count": 95,
+    "first_at": 1795786605,
+    "last_at": 1795786792,
+    "new_after_pivot": false,
+    "samples": [
+     "HTTP Request: GET http://cart-svc:18003/carts/lg141-531 \"HTTP/1.1 200 OK\"",
+     "HTTP Request: GET http://cart-svc:18003/carts/lg141-498 \"HTTP/1.1 200 OK\""
+    ],
+    "service": "checkout",
+    "severity": "info",
+    "template": "HTTP Request: GET http://cart-svc:<n>/carts/lg141-<n> \"HTTP/<n> 200 OK\""
+   },
+   {
+    "count": 95,
+    "first_at": 1795786605,
+    "last_at": 1795786792,
+    "new_after_pivot": false,
+    "samples": [
+     "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\"",
+     "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+    ],
+    "service": "checkout",
+    "severity": "info",
+    "template": "HTTP Request: POST http://payment-svc:<n>/charges \"HTTP/<n> 201 Created\""
+   },
+   {
+    "count": 95,
+    "first_at": 1795786605,
+    "last_at": 1795786792,
+    "new_after_pivot": false,
+    "samples": [
+     "charge created",
+     "charge created"
+    ],
+    "service": "payment",
+    "severity": "info",
+    "template": "charge created"
+   },
+   {
+    "count": 83,
+    "first_at": 1795786605,
+    "last_at": 1795786792,
+    "new_after_pivot": false,
+    "samples": [
+     "HTTP Request: GET http://cart-svc:18002/carts/lg141-529 \"HTTP/1.1 200 OK\"",
+     "HTTP Request: GET http://cart-svc:18002/carts/lg141-582 \"HTTP/1.1 200 OK\""
+    ],
+    "service": "gateway",
+    "severity": "info",
+    "template": "HTTP Request: GET http://cart-svc:<n>/carts/lg141-<n> \"HTTP/<n> 200 OK\""
+   }
+  ],
+  "total_lines": 800
+ },
+ "metrics": {
+  "charged_per_ordered": {
+   "omitted_series": 0,
+   "series": [
+    {
+     "change": {
+      "after": 0.05436,
+      "at": 1795786751,
+      "before": 0.8541,
+      "relative": -0.9363
+     },
+     "last": 0.009843,
+     "max": 1.115,
+     "min": 0.009843,
+     "service_name": ""
+    }
+   ]
+  },
+  "errors_by_service": {
+   "omitted_series": 0,
+   "series": [
+    {
+     "change": {
+      "after": 0.0,
+      "at": 1795786631,
+      "before": 0.2577,
+      "relative": -1.0
+     },
+     "last": 0.0,
+     "max": 0.4046,
+     "min": 0.0,
+     "service_name": "checkout"
+    },
+    {
+     "change": {
+      "after": 0.0,
+      "at": 1795786721,
+      "before": 0.1317,
+      "relative": -1.0
+     },
+     "last": 0.0,
+     "max": 0.3824,
+     "min": 0.0,
+     "service_name": "gateway"
+    }
+   ]
+  },
+  "p95_by_service": {
+   "omitted_series": 0,
+   "series": [
+    {
+     "change": {
+      "after": 0.02543,
+      "at": 1795786646,
+      "before": 1.174,
+      "relative": -0.9783
+     },
+     "last": 0.02334,
+     "max": 3.109,
+     "min": 0.02334,
+     "service_name": "payment"
+    },
+    {
+     "change": {
+      "after": 0.05115,
+      "at": 1795786646,
+      "before": 1.533,
+      "relative": -0.9666
+     },
+     "last": 0.04838,
+     "max": 3.974,
+     "min": 0.04788,
+     "service_name": "checkout"
+    },
+    {
+     "change": {
+      "after": 0.05059,
+      "at": 1795786631,
+      "before": 1.205,
+      "relative": -0.958
+     },
+     "last": 0.04349,
+     "max": 2.638,
+     "min": 0.04349,
+     "service_name": "gateway"
+    },
+    {
+     "change": {
+      "after": 0.008823,
+      "at": 1795786631,
+      "before": 0.1665,
+      "relative": -0.947
+     },
+     "last": 0.007987,
+     "max": 0.4073,
+     "min": 0.007987,
+     "service_name": "cart"
+    }
+   ]
+  },
+  "pool_wait_p95": {
+   "omitted_series": 0,
+   "series": [
+    {
+     "change": {
+      "after": 0.0009508,
+      "at": 1795786586,
+      "before": 0.193,
+      "relative": -0.9951
+     },
+     "last": 0.00095,
+     "max": 0.4468,
+     "min": 0.00095,
+     "service_name": "payment"
+    }
+   ]
+  },
+  "rate_by_service": {
+   "omitted_series": 0,
+   "series": [
+    {
+     "change": {
+      "after": 25.04,
+      "at": 1795786556,
+      "before": 10.91,
+      "relative": 1.296
+     },
+     "last": 25.63,
+     "max": 26.43,
+     "min": 5.547,
+     "service_name": "cart"
+    },
+    {
+     "change": {
+      "after": 20.14,
+      "at": 1795786556,
+      "before": 8.776,
+      "relative": 1.295
+     },
+     "last": 20.2,
+     "max": 21.17,
+     "min": 4.311,
+     "service_name": "gateway"
+    },
+    {
+     "change": {
+      "after": 4.925,
+      "at": 1795786556,
+      "before": 2.178,
+      "relative": 1.261
+     },
+     "last": 5.287,
+     "max": 5.287,
+     "min": 0.9832,
+     "service_name": "checkout"
+    },
+    {
+     "change": {
+      "after": 4.911,
+      "at": 1795786556,
+      "before": 2.264,
+      "relative": 1.169
+     },
+     "last": 5.286,
+     "max": 5.376,
+     "min": 1.193,
+     "service_name": "payment"
+    }
+   ]
+  }
+ },
+ "traces": {
+  "1be5bd0c67bccbb7d5da42bb89d7be84": {
+   "duration_ms": 4019.0,
+   "errors": [],
+   "omitted_errors": 0,
+   "services": [
+    "cart",
+    "checkout",
+    "gateway",
+    "payment"
+   ],
+   "slowest_path": [
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "201",
+      "http.route": "/api/checkout",
+      "server.address": "172.18.0.6:8000"
+     },
+     "duration_ms": 4019.0,
+     "error": false,
+     "name": "POST /api/checkout",
+     "self_ms": 83.84,
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "201",
+      "server.address": "checkout-svc",
+      "url.full": "http://checkout-svc:18001/orders"
+     },
+     "duration_ms": 3935.0,
+     "error": false,
+     "name": "POST",
+     "self_ms": 445.9,
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "201",
+      "http.route": "/orders",
+      "server.address": "172.18.0.7:8000"
+     },
+     "duration_ms": 3489.0,
+     "error": false,
+     "name": "POST /orders",
+     "self_ms": 111.0,
+     "service": "checkout"
+    },
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "201",
+      "server.address": "payment-svc",
+      "url.full": "http://payment-svc:18004/charges"
+     },
+     "duration_ms": 2778.0,
+     "error": false,
+     "name": "POST",
+     "self_ms": 118.8,
+     "service": "checkout"
+    },
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "201",
+      "http.route": "/charges",
+      "server.address": "172.18.0.9:8000"
+     },
+     "duration_ms": 2659.0,
+     "error": false,
+     "name": "POST /charges",
+     "self_ms": 2656.0,
+     "service": "payment"
+    },
+    {
+     "attrs": {
+      "db.query.text": "INSERT INTO payments (order_id, amount_cents, currency) VALUES (%s, %s, %s) RETURNING id",
+      "db.system.name": "postgresql",
+      "server.address": "payment-db"
+     },
+     "duration_ms": 2.308,
+     "error": false,
+     "name": "INSERT",
+     "self_ms": 2.308,
+     "service": "payment"
+    }
+   ],
+   "spans": 12,
+   "trace_id": "1be5bd0c67bccbb7d5da42bb89d7be84"
+  },
+  "24a85225ca31cea1b4c67dcf9aea4026": {
+   "duration_ms": 4468.0,
+   "errors": [],
+   "omitted_errors": 0,
+   "services": [
+    "cart",
+    "checkout",
+    "gateway",
+    "payment"
+   ],
+   "slowest_path": [
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "201",
+      "http.route": "/api/checkout",
+      "server.address": "172.18.0.6:8000"
+     },
+     "duration_ms": 4468.0,
+     "error": false,
+     "name": "POST /api/checkout",
+     "self_ms": 7.861,
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "201",
+      "server.address": "checkout-svc",
+      "url.full": "http://checkout-svc:18001/orders"
+     },
+     "duration_ms": 4460.0,
+     "error": false,
+     "name": "POST",
+     "self_ms": 77.56,
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "201",
+      "http.route": "/orders",
+      "server.address": "172.18.0.7:8000"
+     },
+     "duration_ms": 4383.0,
+     "error": false,
+     "name": "POST /orders",
+     "self_ms": 21.66,
+     "service": "checkout"
+    },
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "201",
+      "server.address": "payment-svc",
+      "url.full": "http://payment-svc:18004/charges"
+     },
+     "duration_ms": 3463.0,
+     "error": false,
+     "name": "POST",
+     "self_ms": 1047.0,
+     "service": "checkout"
+    },
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "201",
+      "http.route": "/charges",
+      "server.address": "172.18.0.9:8000"
+     },
+     "duration_ms": 2416.0,
+     "error": false,
+     "name": "POST /charges",
+     "self_ms": 2057.0,
+     "service": "payment"
+    },
+    {
+     "attrs": {
+      "db.query.text": "INSERT INTO payments (order_id, amount_cents, currency) VALUES (%s, %s, %s) RETURNING id",
+      "db.system.name": "postgresql",
+      "server.address": "payment-db"
+     },
+     "duration_ms": 358.9,
+     "error": false,
+     "name": "INSERT",
+     "self_ms": 358.9,
+     "service": "payment"
+    }
+   ],
+   "spans": 12,
+   "trace_id": "24a85225ca31cea1b4c67dcf9aea4026"
+  },
+  "314a6f48da452d722a42595d43288652": {
+   "duration_ms": 524.0,
+   "errors": [
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "502",
+      "http.route": "/api/checkout",
+      "server.address": "172.18.0.6:8000"
+     },
+     "duration_ms": 524.0,
+     "error": true,
+     "name": "POST /api/checkout",
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "502",
+      "server.address": "checkout-svc",
+      "url.full": "http://checkout-svc:18001/orders"
+     },
+     "duration_ms": 521.3,
+     "error": true,
+     "name": "POST",
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "502",
+      "http.route": "/orders",
+      "server.address": "172.18.0.7:8000"
+     },
+     "duration_ms": 509.9,
+     "error": true,
+     "name": "POST /orders",
+     "service": "checkout"
+    },
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "server.address": "cart-svc",
+      "url.full": "http://cart-svc:18003/carts/lg141-323"
+     },
+     "duration_ms": 507.0,
+     "error": true,
+     "name": "GET",
+     "service": "checkout",
+     "status_message": "ReadTimeout: "
+    }
+   ],
+   "omitted_errors": 0,
+   "services": [
+    "cart",
+    "checkout",
+    "gateway"
+   ],
+   "slowest_path": [
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "502",
+      "http.route": "/api/checkout",
+      "server.address": "172.18.0.6:8000"
+     },
+     "duration_ms": 524.0,
+     "error": true,
+     "name": "POST /api/checkout",
+     "self_ms": 2.691,
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "502",
+      "server.address": "checkout-svc",
+      "url.full": "http://checkout-svc:18001/orders"
+     },
+     "duration_ms": 521.3,
+     "error": true,
+     "name": "POST",
+     "self_ms": 11.37,
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "502",
+      "http.route": "/orders",
+      "server.address": "172.18.0.7:8000"
+     },
+     "duration_ms": 509.9,
+     "error": true,
+     "name": "POST /orders",
+     "self_ms": 2.973,
+     "service": "checkout"
+    },
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "server.address": "cart-svc",
+      "url.full": "http://cart-svc:18003/carts/lg141-323"
+     },
+     "duration_ms": 507.0,
+     "error": true,
+     "name": "GET",
+     "self_ms": 438.5,
+     "service": "checkout",
+     "status_message": "ReadTimeout: "
+    },
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "200",
+      "http.route": "/carts/{cart_id}",
+      "server.address": "172.18.0.8:8000"
+     },
+     "duration_ms": 68.49,
+     "error": false,
+     "name": "GET /carts/{cart_id}",
+     "self_ms": 45.54,
+     "service": "cart"
+    },
+    {
+     "attrs": {
+      "db.query.text": "HGETALL ?",
+      "db.system.name": "redis",
+      "server.address": "cart-redis"
+     },
+     "duration_ms": 22.95,
+     "error": false,
+     "name": "HGETALL",
+     "self_ms": 22.95,
+     "service": "cart"
+    }
+   ],
+   "spans": 6,
+   "trace_id": "314a6f48da452d722a42595d43288652"
+  },
+  "33128487cf2c1925067f7b9bc08c09af": {
+   "duration_ms": 3996.0,
+   "errors": [],
+   "omitted_errors": 0,
+   "services": [
+    "cart",
+    "checkout",
+    "gateway",
+    "payment"
+   ],
+   "slowest_path": [
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "201",
+      "http.route": "/api/checkout",
+      "server.address": "172.18.0.6:8000"
+     },
+     "duration_ms": 3996.0,
+     "error": false,
+     "name": "POST /api/checkout",
+     "self_ms": 147.5,
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "201",
+      "server.address": "checkout-svc",
+      "url.full": "http://checkout-svc:18001/orders"
+     },
+     "duration_ms": 3848.0,
+     "error": false,
+     "name": "POST",
+     "self_ms": 391.9,
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "201",
+      "http.route": "/orders",
+      "server.address": "172.18.0.7:8000"
+     },
+     "duration_ms": 3456.0,
+     "error": false,
+     "name": "POST /orders",
+     "self_ms": 115.3,
+     "service": "checkout"
+    },
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "201",
+      "server.address": "payment-svc",
+      "url.full": "http://payment-svc:18004/charges"
+     },
+     "duration_ms": 2811.0,
+     "error": false,
+     "name": "POST",
+     "self_ms": 126.2,
+     "service": "checkout"
+    },
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "201",
+      "http.route": "/charges",
+      "server.address": "172.18.0.9:8000"
+     },
+     "duration_ms": 2685.0,
+     "error": false,
+     "name": "POST /charges",
+     "self_ms": 2666.0,
+     "service": "payment"
+    },
+    {
+     "attrs": {
+      "db.query.text": "INSERT INTO payments (order_id, amount_cents, currency) VALUES (%s, %s, %s) RETURNING id",
+      "db.system.name": "postgresql",
+      "server.address": "payment-db"
+     },
+     "duration_ms": 19.38,
+     "error": false,
+     "name": "INSERT",
+     "self_ms": 19.38,
+     "service": "payment"
+    }
+   ],
+   "spans": 12,
+   "trace_id": "33128487cf2c1925067f7b9bc08c09af"
+  },
+  "38781e09b273048c84a4ed4c1a9a809f": {
+   "duration_ms": 515.5,
+   "errors": [
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "502",
+      "http.route": "/api/checkout",
+      "server.address": "172.18.0.6:8000"
+     },
+     "duration_ms": 515.5,
+     "error": true,
+     "name": "POST /api/checkout",
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "502",
+      "server.address": "checkout-svc",
+      "url.full": "http://checkout-svc:18001/orders"
+     },
+     "duration_ms": 512.0,
+     "error": true,
+     "name": "POST",
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "502",
+      "http.route": "/orders",
+      "server.address": "172.18.0.7:8000"
+     },
+     "duration_ms": 508.1,
+     "error": true,
+     "name": "POST /orders",
+     "service": "checkout"
+    },
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "server.address": "cart-svc",
+      "url.full": "http://cart-svc:18003/carts/lg141-346"
+     },
+     "duration_ms": 506.2,
+     "error": true,
+     "name": "GET",
+     "service": "checkout",
+     "status_message": "ReadTimeout: "
+    }
+   ],
+   "omitted_errors": 0,
+   "services": [
+    "cart",
+    "checkout",
+    "gateway"
+   ],
+   "slowest_path": [
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "502",
+      "http.route": "/api/checkout",
+      "server.address": "172.18.0.6:8000"
+     },
+     "duration_ms": 515.5,
+     "error": true,
+     "name": "POST /api/checkout",
+     "self_ms": 3.52,
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "502",
+      "server.address": "checkout-svc",
+      "url.full": "http://checkout-svc:18001/orders"
+     },
+     "duration_ms": 512.0,
+     "error": true,
+     "name": "POST",
+     "self_ms": 3.921,
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "502",
+      "http.route": "/orders",
+      "server.address": "172.18.0.7:8000"
+     },
+     "duration_ms": 508.1,
+     "error": true,
+     "name": "POST /orders",
+     "self_ms": 1.862,
+     "service": "checkout"
+    },
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "server.address": "cart-svc",
+      "url.full": "http://cart-svc:18003/carts/lg141-346"
+     },
+     "duration_ms": 506.2,
+     "error": true,
+     "name": "GET",
+     "self_ms": 440.5,
+     "service": "checkout",
+     "status_message": "ReadTimeout: "
+    },
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "200",
+      "http.route": "/carts/{cart_id}",
+      "server.address": "172.18.0.8:8000"
+     },
+     "duration_ms": 65.68,
+     "error": false,
+     "name": "GET /carts/{cart_id}",
+     "self_ms": 47.61,
+     "service": "cart"
+    },
+    {
+     "attrs": {
+      "db.query.text": "HGETALL ?",
+      "db.system.name": "redis",
+      "server.address": "cart-redis"
+     },
+     "duration_ms": 18.07,
+     "error": false,
+     "name": "HGETALL",
+     "self_ms": 18.07,
+     "service": "cart"
+    }
+   ],
+   "spans": 6,
+   "trace_id": "38781e09b273048c84a4ed4c1a9a809f"
+  },
+  "5c245adca9ada9c895463ac933fbca5b": {
+   "duration_ms": 517.5,
+   "errors": [
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "502",
+      "http.route": "/api/checkout",
+      "server.address": "172.18.0.6:8000"
+     },
+     "duration_ms": 517.5,
+     "error": true,
+     "name": "POST /api/checkout",
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "502",
+      "server.address": "checkout-svc",
+      "url.full": "http://checkout-svc:18001/orders"
+     },
+     "duration_ms": 512.9,
+     "error": true,
+     "name": "POST",
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "502",
+      "http.route": "/orders",
+      "server.address": "172.18.0.7:8000"
+     },
+     "duration_ms": 509.1,
+     "error": true,
+     "name": "POST /orders",
+     "service": "checkout"
+    },
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "server.address": "cart-svc",
+      "url.full": "http://cart-svc:18003/carts/lg141-350"
+     },
+     "duration_ms": 507.1,
+     "error": true,
+     "name": "GET",
+     "service": "checkout",
+     "status_message": "ReadTimeout: "
+    }
+   ],
+   "omitted_errors": 0,
+   "services": [
+    "cart",
+    "checkout",
+    "gateway"
+   ],
+   "slowest_path": [
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "502",
+      "http.route": "/api/checkout",
+      "server.address": "172.18.0.6:8000"
+     },
+     "duration_ms": 517.5,
+     "error": true,
+     "name": "POST /api/checkout",
+     "self_ms": 4.554,
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "502",
+      "server.address": "checkout-svc",
+      "url.full": "http://checkout-svc:18001/orders"
+     },
+     "duration_ms": 512.9,
+     "error": true,
+     "name": "POST",
+     "self_ms": 3.791,
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "POST",
+      "http.response.status_code": "502",
+      "http.route": "/orders",
+      "server.address": "172.18.0.7:8000"
+     },
+     "duration_ms": 509.1,
+     "error": true,
+     "name": "POST /orders",
+     "self_ms": 2.067,
+     "service": "checkout"
+    },
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "server.address": "cart-svc",
+      "url.full": "http://cart-svc:18003/carts/lg141-350"
+     },
+     "duration_ms": 507.1,
+     "error": true,
+     "name": "GET",
+     "self_ms": 441.6,
+     "service": "checkout",
+     "status_message": "ReadTimeout: "
+    },
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "200",
+      "http.route": "/carts/{cart_id}",
+      "server.address": "172.18.0.8:8000"
+     },
+     "duration_ms": 65.43,
+     "error": false,
+     "name": "GET /carts/{cart_id}",
+     "self_ms": 48.45,
+     "service": "cart"
+    },
+    {
+     "attrs": {
+      "db.query.text": "HGETALL ?",
+      "db.system.name": "redis",
+      "server.address": "cart-redis"
+     },
+     "duration_ms": 16.99,
+     "error": false,
+     "name": "HGETALL",
+     "self_ms": 16.99,
+     "service": "cart"
+    }
+   ],
+   "spans": 6,
+   "trace_id": "5c245adca9ada9c895463ac933fbca5b"
+  }
+ }
+}

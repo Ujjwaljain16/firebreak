@@ -30,6 +30,9 @@ METRICS = {
     '{http_response_status_code=~"5.."}[1m]))',
     "pool_wait_p95": "histogram_quantile(0.95, sum by (le, service_name) "
     "(rate(db_client_connection_wait_time_seconds_bucket[1m])))",
+    # Business reconciliation: what payment charged per unit of what customers ordered
+    "charged_per_ordered": "sum(rate(payment_charge_amount_total[2m]))"
+    " / sum(rate(checkout_order_value_total[2m]))",
 }
 LOG_LINES_PER_WINDOW = 400
 PIVOT_BEFORE_ALERT_S = 120

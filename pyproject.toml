@@ -34,6 +34,7 @@ dev = [
     "pyright>=1.1.414",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
+    "pyyaml>=6.0.4",
     "ruff>=0.17.6",
 ]
 
@@ -90,7 +91,7 @@ layers = [
 [tool.poe.tasks]
 fmt = { shell = "ruff format && ruff check --fix", help = "Format and autofix" }
 test-soak = { cmd = "pytest -m soak -q", help = "Long-running checks against the gym (minutes)" }
-up = { cmd = "docker compose -f deploy/compose.yaml --profile gym up -d --wait", help = "Start the gym stack and wait until healthy" }
+up = { cmd = "docker compose -f deploy/compose.yaml --profile gym up -d --wait --renew-anon-volumes", help = "Start the gym stack from fresh data and wait until healthy" }
 down = { cmd = "docker compose -f deploy/compose.yaml --profile gym --profile load down", help = "Stop the gym stack and any load (volumes kept)" }
 eval = { cmd = "python -m firebreak.evals run", envfile = ".env", help = "Run a suite and write a report: poe eval [--suite gym-v0] [--agent heuristic] [--agent single-agent] [-k 5] [--allow-drift]. Traces to LangSmith when .env enables it" }
 investigate = { cmd = "firebreak investigate", envfile = ".env", help = "Diagnose one alert: poe investigate --alert <alert.json> [--out DIR]. Traces to LangSmith when .env enables it" }

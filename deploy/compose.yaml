@@ -76,12 +76,12 @@ services:
     environment:
       POSTGRES_USER: gym
       POSTGRES_PASSWORD: gym # throwaway credential for an unpublished gym-only database
-      POSTGRES_DB: gym
+      POSTGRES_DB: payments
     volumes:
       - ../gym/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     mem_limit: 256m
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "gym", "-d", "gym"]
+      test: ["CMD", "pg_isready", "-U", "gym", "-d", "payments"]
       interval: 3s
       timeout: 3s
       retries: 20
@@ -139,7 +139,7 @@ services:
       <<: *gym-otel-env
       OTEL_SERVICE_NAME: payment
       OTEL_RESOURCE_ATTRIBUTES: service.version=${PAYMENT_VERSION:-1.4.0}
-      GYM_DB_URL: postgresql://gym:gym@payment-db:15432/gym
+      GYM_DB_URL: postgresql://gym:gym@payment-db:15432/payments
       DB_POOL_MAX: "10"
     ports:
       - "127.0.0.1:8082:8000"

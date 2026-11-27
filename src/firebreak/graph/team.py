@@ -11,9 +11,11 @@ break the top hypothesis; a refuted one goes back to the Lead. Rounds, stalls an
 are bounded, and any of them running out ends the run with what was found, marked inconclusive.
 """
 
+import asyncio
 import json
 from collections.abc import Mapping, Sequence
-from typing import Annotated, Any, Literal, Required, TypedDict
+from pathlib import Path
+from typing import Annotated, Any, Literal, Required, TypedDict, cast
 
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
@@ -91,6 +93,7 @@ class TeamState(TypedDict, total=False):
     stalls: int
     escalation: str
     rationale: str
+    proposed: list[Hypothesis]  # the board at the first verify: the no-Verifier answer
     diagnosis: Diagnosis
 
 
@@ -147,6 +150,7 @@ def build(
         "stalls",
         "escalation",
         "rationale",
+        "proposed",
     }
 
     @owned("lead", lead_fields)
@@ -198,6 +202,8 @@ def build(
                 update |= {"next": "escalate", "escalation": "stalled: no new progress"}
             elif not tasks:
                 update["next"] = "verify" if hypotheses else "escalate"
+        if update["next"] == "verify" and hypotheses and not state.get("proposed"):
+            update["proposed"] = hypotheses
         if update["next"] == "verify" and not hypotheses:
             update |= {"next": "escalate", "escalation": "asked to verify with no hypothesis"}
         return update
@@ -259,6 +265,22 @@ def _latest_verdict(state: TeamState) -> Verdict | None:
     return next((v for v in verdicts if v.id == wanted), None)
 
 
+def without_verifier(state: TeamState, tools: ToolGateway) -> Diagnosis:
+    """What the team would have answered with no Verifier: the Lead's board at its first verify
+    request, taken as final. Runs that never asked to verify end the same way either way."""
+    proposed = [
+        h
+        for h in state.get("proposed", [])
+        if h.evidence_ids and all(tools.has_evidence(e) for e in h.evidence_ids)
+    ]
+    if proposed:
+        return Diagnosis(
+            agent=f"{AGENT}-no-verifier", status="diagnosed", hypotheses=tuple(_ranked(proposed))
+        )
+    final = conclude(state, tools)
+    return final.model_copy(update={"agent": f"{AGENT}-no-verifier"})
+
+
 def conclude(state: TeamState, tools: ToolGateway) -> Diagnosis:
     """The final diagnosis. Only hypotheses whose citations all exist survive (D-013)."""
     cited = [
@@ -281,12 +303,19 @@ async def investigate_as_team(
     budget: Budget,
     *,
     metadata: Mapping[str, Any] | None = None,
+    no_verifier_out: Path | None = None,
 ) -> Diagnosis:
-    """Run the whole team on one alert, traced as one investigation."""
+    """Run the whole team on one alert, traced as one investigation. With `no_verifier_out`,
+    also write the answer it would have given without the Verifier (experiment 2)."""
     graph = build(model, tools, budget)
     meta = {"agent": AGENT, **(metadata or {})}
     async with span("investigate", "chain", {"alert": brief_alert(alert)}, metadata=meta) as traced:
         final = await graph.ainvoke({"alert": dict(alert)}, {"configurable": {"thread_id": "run"}})
         diagnosis: Diagnosis = final["diagnosis"]
         traced.finish({"diagnosis": diagnosis.model_dump(mode="json"), "budget": budget.status()})
+        if no_verifier_out is not None:
+            rendered = (
+                without_verifier(cast(TeamState, final), tools).model_dump_json(indent=2) + "\n"
+            )
+            await asyncio.to_thread(no_verifier_out.write_text, rendered, "utf-8", None, "\n")
         return diagnosis

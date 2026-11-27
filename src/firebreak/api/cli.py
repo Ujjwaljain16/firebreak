@@ -34,6 +34,7 @@ CONFIG = REPO_ROOT / "config"
 # The agent gets only the alert (D-037), so the window is derived from when it started
 LOOKBACK_S = 600
 LOOKAHEAD_S = 300
+NO_VERIFIER_FILE = "no_verifier_diagnosis.json"
 PIVOT_BEFORE_ALERT_S = 120  # logs first seen after this count as new (D-048)
 
 
@@ -73,7 +74,14 @@ async def run(
         try:
             if not multi_agent:
                 return await investigate(alert, model, tools, metadata=metadata)
-            return await team.investigate_as_team(alert, model, tools, budget, metadata=metadata)
+            return await team.investigate_as_team(
+                alert,
+                model,
+                tools,
+                budget,
+                metadata=metadata,
+                no_verifier_out=out / NO_VERIFIER_FILE,
+            )
         finally:
             await model.aclose()
 

@@ -70,6 +70,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | D-054 | M2 result (agent AC@1 100% vs heuristic 76%, paired +24 pts [+0, +64]); step budget 8 | Accepted | M2 |
 | D-055 | Multi-agent moves to M3 on a gym-v1 whose scenarios must defeat two no-AI baselines; durability becomes M4 | Accepted | M3 |
 | D-056 | Graph-walk baseline (fixes the heuristic's propagation miss); G3 leak test; gym DB renamed `payments`; fresh volumes on `up` | Accepted | M3 |
+| D-057 | gym-v1 noisy-neighbour + timeout-mismatch (both rules fooled in trials); the Lead/investigators/Verifier team | Accepted | M3 |
 | P-001 | Log template mining: drain3 vs in-house | Resolved by D-048 | M2 |
 | P-002 | Second model provider for fallback | Pending | M2/M3 |
 | P-003 | Embedding model + whether a reranker earns its place | Pending | M6 |
@@ -635,6 +636,33 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   5. **`poe up` uses `--renew-anon-volumes`.** Postgres keeps its data in an anonymous volume, which compose reuses on recreate. After the rename, the old data directory survived, init never re-ran, and payment crashed on a missing database. Gym data is throwaway, so a fresh database each `up` also makes runs more reproducible.
 - **Consequences:** the db-latency-01 fixture and golden summary are recaptured from a run on the renamed database. Every new gym-v1 fixture faces G3 automatically.
 - **Revisit when:** a gym-v1 scenario needs the walk's parameters tuned. That would be overfitting a baseline, so record it and prefer leaving them fixed.
+
+## D-057: gym-v1's first hard scenarios, and the multi-agent team
+- **Date:** 2026-11-27 · **Status:** Accepted
+- **Context:** D-055 sets out the hard gym and the team. This records what was built, what the no-AI trials showed, and the design choices inside the graph.
+- **gym-v1 candidates** (each trial is one laptop run, scored, drift ≤1%; G2's ×5 verdict is recorded separately):
+  - **`noisy-neighbour-01`:** payment's DB link +30 ms (±5) while a stale app client calls a retired `/recommendations` endpoint at 80 rps, which always 500s. Trial: heuristic → gateway ✗, graph walk → cart ✗; payment's anomaly 8.7 against the noise's ~15. G1 (oracle test): payment is the top p95 changer, every new error template is the retired endpoint's, and checkout and payment log no errors.
+    - The **first design failed G2:** with 80 ms, payment's p95 rose 23×, so the graph walk correctly found it. The cause also came too early, so the rules' "before" window had no data and every rise was inflated. That's exactly what the gate is for.
+  - **`timeout-mismatch-01`:** cart's maintenance job blocks its event loop for 800 ms every 3 s (new `stall_ms`/`stall_every_s` flags). Checkout's new 0.5 s cart timeout turns that into 502s, while cart's own p95 stays near 21 ms. Trial: heuristic → gateway ✗, graph walk → checkout ✗ (cart's anomaly 1.7). G1: checkout logs `cart unreachable (ReadTimeout)`, and cart logs new `cache compaction took <n> ms` warnings.
+    - The first run didn't alert: 8.3% of checkouts failing against a 10% threshold. The alert is now 5%.
+  - **Gym changes:**
+    - the loadgen can add a seeded legacy client (`legacy_rps`, its own RNG stream, so shopper traffic for a seed is byte-identical without it);
+    - a retired cart endpoint and its gateway route;
+    - the cart stall flags;
+    - checkout gets `CART_TIMEOUT_S`, default 0.5 s. Cart answers in milliseconds, so normal traffic is unaffected; the scored control-set run confirms gym-v0 still behaves.
+  - **Deferred:** `silent-failure-01` (wrong charges, no errors or latency) needs agents that can discover business metrics, a `list_metrics` tool, so it waits rather than being faked. `flapping-dep-01` and `inject-logs-01` are still to be built.
+- **The team** (`firebreak.graph.team`, LangGraph 1.2.24):
+  1. **One shared tool loop** (`graph.loop`) for every agent. The single agent's requests are byte-identical to before (its recorded replay still passes), so the single-vs-team comparison differs only in topology.
+  2. **Lead:** structured `decide` output, ≤5 hypotheses and ≤4 new questions per round, and only the `decide` tool, so it never sees telemetry. Duplicate questions are dropped by content id. 4 rounds; a board unchanged for 2 rounds, or nothing new to ask, counts as a stall and escalates.
+  3. **Investigators:** one subgraph per signal (metrics, logs, traces, changes), each limited to that signal's tools and 6 steps. Running out is `inconclusive` with notes, never a guess. They're dispatched with `Send` and merged by the id-upsert reducer, and a test checks that one failing investigator doesn't stop the team.
+  4. **Verifier:** deterministic checks first. Every cited piece of evidence must exist and must reproduce when its query is re-run (`ToolGateway.replay`; queries are pinned to the window, so exact equality is fair). A fabricated or changed citation is refuted without a model call. Otherwise an adversarial model with the read tools tries to falsify the hypothesis. Recorded evidence returns "unavailable" on replay, never "match".
+  5. **Budget ledger v0** (`harness.budget`) wraps the call sink: 60 calls, 400k tokens, 900 s by default. These are placeholders until the M3.8 pilot measures the team, the way D-054 measured the single agent. Exhaustion escalates with the hypotheses found so far.
+  6. **The final diagnosis keeps only hypotheses whose citations all exist.** "Diagnosed" requires a verified top hypothesis; otherwise it's "inconclusive" with partial findings.
+  7. **LangGraph pulls in `langchain-core` transitively.** D-047's rule stands: our code doesn't import LangChain. LangGraph has no type stubs, so only the files that build graphs relax `reportMissingTypeStubs`/`reportUnknownMemberType`; everything else is strict.
+- **Not done yet:**
+  - M3.6's "a full multi-agent investigation of db-latency-01 replays from cassettes" needs one live recorded team run;
+  - M3.8's experiments need an unattended model route (D-055).
+- **Revisit when:** the M3.8 pilot measures the team's real calls and tokens per incident (reset the budget defaults), or a scenario shows the Lead stalling on a board that is actually converging.
 
 ---
 

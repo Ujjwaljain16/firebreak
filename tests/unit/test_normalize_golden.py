@@ -176,3 +176,18 @@ def test_timeout_mismatch_the_errors_point_one_hop_down() -> None:
     assert ("cart", "cart cache compaction took <n> ms") in new
     # The cause is quiet in its own latency: cart is not where the p95 rose
     assert _top(out, "p95_by_service") != "cart"
+
+
+def test_silent_failure_shows_only_in_the_business_metric_and_the_deploy() -> None:
+    out = _load("silent-failure-01")
+    (deploy,) = out["deploys"]["deploys"]
+    assert (deploy["service"], deploy["version"]) == ("checkout", "1.6.0")
+    (ratio,) = out["metrics"]["charged_per_ordered"]["series"]
+    assert ratio["change"]["relative"] < -0.8  # charges collapsed relative to orders
+    assert ratio["change"]["at"] > deploy["at"]  # ...after the release, not before
+    # Nothing a latency-and-errors rule reads rises: the only 5xx are a warm-up trickle that
+    # ends before the release and stays at zero through the incident
+    for series in out["metrics"]["errors_by_service"]["series"]:
+        assert series["last"] == 0
+        assert series["change"]["relative"] <= 0
+    assert _new_errors(out) == []

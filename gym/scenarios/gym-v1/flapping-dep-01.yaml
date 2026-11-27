@@ -1,0 +1,34 @@
+id: flapping-dep-01
+description: >
+  Payment's database link starts resetting a fraction of connections. Failures come in bursts as
+  the pool reconnects, so the evidence is intermittent and every hop above payment shows errors
+  too.
+load:
+  rps: 20
+  seed: 131
+timeline:
+  - at_s: 150
+    role: cause
+    fault:
+      kind: toxic
+      proxy: payment-to-postgres
+      type: reset_peer
+      attributes: { timeout: 50 }
+      toxicity: 0.3
+alert:
+  name: GatewayCheckoutFailing
+  expr: >-
+    sum(rate(http_server_request_duration_seconds_count{service_name="gateway",http_route="/api/checkout",http_response_status_code=~"5.."}[1m]))
+    / sum(rate(http_server_request_duration_seconds_count{service_name="gateway",http_route="/api/checkout"}[1m])) > 0.05
+  for_s: 30
+  severity: warning
+  service: gateway
+  summary: More than 5% of POST /api/checkout requests at the gateway are failing with 5xx
+  timeout_s: 240
+ground_truth:
+  root_cause_service: payment
+  fault_class: dependency_unavailable
+  root_cause_component: payment-db
+  notes: Intermittent connection resets on payment's database link; errors start at payment.
+observe_after_alert_s: 60
+tags: [intermittent, propagation]

@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 from fastapi import FastAPI, HTTPException
 from gymkit import BaseFaults, FaultSwitch, create_app
+from opentelemetry import metrics
 from pydantic import BaseModel, Field
 
 SERVICE = "checkout"
@@ -27,6 +28,13 @@ CART_TIMEOUT_S = float(os.environ.get("CART_TIMEOUT_S", "0.5"))
 # charging: an N+1 regression that only shows up as extra cart calls and latency.
 PRICE_CHECK_MODE = os.environ.get("PRICE_CHECK_MODE", "per_cart")
 CHARGE_CURRENCY = os.environ.get("CHARGE_CURRENCY", "EUR")
+# "minor" = cents, what payment expects. Release 1.6.0 regressed this to "major" (euros).
+CHARGE_AMOUNT_UNIT = os.environ.get("CHARGE_AMOUNT_UNIT", "minor")
+
+# Business telemetry: what customers ordered, to reconcile against what payment charged
+order_value = metrics.get_meter(SERVICE).create_counter(
+    "checkout.order.value", unit="{cent}", description="Total value of placed orders"
+)
 
 
 class CheckoutFaults(BaseFaults):
@@ -80,11 +88,9 @@ async def place_order(req: OrderRequest) -> dict[str, Any]:
                 log.error("order failed: price check returned %s", recheck.status_code)
                 raise HTTPException(status_code=502, detail="cart unavailable")
 
-    charge = {
-        "order_id": order_id,
-        "amount_cents": cart["total_cents"],
-        "currency": CHARGE_CURRENCY,
-    }
+    total = cart["total_cents"]
+    amount = total if CHARGE_AMOUNT_UNIT == "minor" else max(1, total // 100)
+    charge = {"order_id": order_id, "amount_cents": amount, "currency": CHARGE_CURRENCY}
     try:
         pay_resp = await http.post(f"{PAYMENT_URL}/charges", json=charge)
     except httpx.HTTPError as exc:
@@ -106,7 +112,8 @@ async def place_order(req: OrderRequest) -> dict[str, Any]:
     except httpx.HTTPError:
         log.warning("cart not cleared after order", extra={"order_id": order_id})
 
-    log.info("order placed", extra={"order_id": order_id, "total_cents": cart["total_cents"]})
+    order_value.add(total, {"currency": CHARGE_CURRENCY})
+    log.info("order placed", extra={"order_id": order_id, "total_cents": total})
     return {
         "order_id": order_id,
         "charge_id": pay_resp.json()["charge_id"],

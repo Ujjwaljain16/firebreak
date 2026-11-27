@@ -66,7 +66,12 @@ jobs:
       - name: Run ${{ matrix.scenario }} x ${{ env.K }}
         env:
           SCENARIO: ${{ matrix.scenario }}
-        run: uv run --frozen python -m firebreak.evals run --suite "$SUITE" --agent "$AGENT" -k "$K" --scenario "$SCENARIO"
+        # AGENT may list several (comma-separated): each diagnoses the same runs, so they pair
+        run: |
+          args=()
+          IFS=, read -ra names <<< "$AGENT"
+          for name in "${names[@]}"; do args+=(--agent "$name"); done
+          uv run --frozen python -m firebreak.evals run --suite "$SUITE" "${args[@]}" -k "$K" --scenario "$SCENARIO"
       - name: Upload runs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -100,9 +105,18 @@ jobs:
           merge-multiple: true
       - name: Score every run
         run: |
-          report=$(uv run --frozen python -m firebreak.evals score --suite "$SUITE" --agent "$AGENT" -k "$K" evals/runs/*/)
-          cat "$report" >> "$GITHUB_STEP_SUMMARY"
-          mkdir -p out && cp "$report" out/
+          args=()
+          IFS=, read -ra names <<< "$AGENT"
+          for name in "${names[@]}"; do args+=(--agent "$name"); done
+          mkdir -p out
+          reports=$(uv run --frozen python -m firebreak.evals score --suite "$SUITE" "${args[@]}" -k "$K" evals/runs/*/)
+          if [ "${#names[@]}" -gt 1 ]; then
+            reports="$reports"$'\n'$(uv run --frozen python -m firebreak.evals compare --suite "$SUITE" "${args[@]}" -k "$K" evals/runs/*/)
+          fi
+          while read -r report; do
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
+            cp "$report" out/
+          done <<< "$reports"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: eval-report

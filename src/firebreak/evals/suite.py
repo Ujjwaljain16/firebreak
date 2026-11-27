@@ -61,11 +61,21 @@ def _multi_agent(alert: dict[str, Any], records: Path) -> Diagnosis:
     return asyncio.run(cli.run(alert, records, records / "cassettes", metadata, multi_agent=True))
 
 
+def _multi_agent_no_verifier(alert: dict[str, Any], records: Path) -> Diagnosis:
+    # Costs nothing: it reads the answer the multi-agent run would have given without its
+    # Verifier, so --agent multi-agent must come first on the same runs (experiment 2)
+    team_file = records.parent / "multi-agent" / cli.NO_VERIFIER_FILE
+    if not team_file.exists():
+        raise InvestigationError("no multi-agent run to read the no-verifier answer from")
+    return Diagnosis.model_validate_json(team_file.read_text(encoding="utf-8"))
+
+
 AGENTS: dict[str, Agent] = {
     "heuristic": _heuristic,
     "graph-walk": _graph_walk,
     "single-agent": _single_agent,
     "multi-agent": _multi_agent,
+    "multi-agent-no-verifier": _multi_agent_no_verifier,
 }
 
 

@@ -47,8 +47,10 @@ class Budget:
         return None
 
     def status(self) -> str:
+        # No wall-clock time here: this goes into prompts, and a prompt that changes with how
+        # long a run took never matches its recorded cassette on replay
         lim = self.limits
         return (
             f"used {self.calls}/{lim.max_calls} model calls, "
-            f"{self.tokens:,}/{lim.max_tokens:,} tokens, {self.seconds:.0f}/{lim.max_seconds:.0f} s"
+            f"{self.tokens:,}/{lim.max_tokens:,} tokens"
         )

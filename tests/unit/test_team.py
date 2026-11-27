@@ -324,3 +324,32 @@ async def test_replayable_evidence_goes_to_the_model(tmp_path: Path, status: str
     assert verdict.status == status
     ((_, body),) = server.bodies
     assert evidence.id in body["messages"][0]["content"]  # it saw the cited evidence
+
+
+async def test_the_board_at_the_first_verify_is_kept_as_the_no_verifier_answer(
+    tmp_path: Path,
+) -> None:
+    # Experiment 2 scores "no Verifier" from the same run: the Lead's first verify-time board
+    server = RoleServer(
+        lead=[
+            _decide("investigate", questions=QUESTIONS),
+            lambda b: _decide(
+                "verify", [_hyp("gateway", "dependency_unavailable", 0.7, _cited(b, "logs"))]
+            ),
+            lambda b: _decide(
+                "verify", [_hyp("payment", "dependency_latency", 0.8, _cited(b, "metrics"))]
+            ),
+        ],
+        metrics=_investigate("query_metrics"),
+        logs=_investigate("query_logs"),
+        verifier=[_verdict("refuted"), _verdict("verified")],
+    )
+    final, _ = await _run(server, tmp_path)
+    assert [h.service for h in final["proposed"]] == ["gateway"]  # without a Verifier: wrong
+    assert final["diagnosis"].top_services(1) == ["payment"]  # with one: right
+
+
+def test_the_lead_brief_does_not_depend_on_elapsed_time() -> None:
+    budget = Budget(Sink())
+    assert " s" not in budget.status()
+    assert "tokens" in budget.status()

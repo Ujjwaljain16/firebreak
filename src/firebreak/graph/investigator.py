@@ -65,7 +65,7 @@ SUBMIT_TOOL: dict[str, Any] = {
 }
 
 
-def _brief_alert(alert: Mapping[str, Any]) -> dict[str, Any]:
+def brief_alert(alert: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "status": alert.get("status"),
         "alerts": [
@@ -109,7 +109,7 @@ async def investigate(
 ) -> Diagnosis:
     trace_metadata = {"agent": AGENT, "prompt_version": prompt_version(tools), **(metadata or {})}
     async with span(
-        "investigate", "chain", {"alert": _brief_alert(alert)}, metadata=trace_metadata
+        "investigate", "chain", {"alert": brief_alert(alert)}, metadata=trace_metadata
     ) as traced:
         diagnosis = await _investigate(alert, model, tools, max_steps)
         traced.finish({"diagnosis": diagnosis.model_dump(mode="json")})
@@ -124,7 +124,7 @@ async def _investigate(
         tools=tools,
         role="investigator",
         system=SYSTEM,
-        opening=f"Alert received:\n{json.dumps(_brief_alert(alert), indent=1)}\nInvestigate it.",
+        opening=f"Alert received:\n{json.dumps(brief_alert(alert), indent=1)}\nInvestigate it.",
         submit=Submit(SUBMIT_TOOL, lambda payload: _accept(payload, tools)),
         max_steps=max_steps,
     )

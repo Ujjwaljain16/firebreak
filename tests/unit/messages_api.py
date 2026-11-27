@@ -13,7 +13,13 @@ import anthropic
 import httpx2
 
 from firebreak.domain.records import LlmCall
-from firebreak.harness.model_gateway import Cassettes, ModelGateway, Prices, load_profile
+from firebreak.harness.model_gateway import (
+    CallSink,
+    Cassettes,
+    ModelGateway,
+    Prices,
+    load_profile,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -82,7 +88,12 @@ class Sink:
         self.calls.append(record)
 
 
-def gateway(server: Server, tmp_path: Path, profile: str = "companion-session") -> ModelGateway:
+def gateway(
+    server: Callable[[httpx2.Request], httpx2.Response],
+    tmp_path: Path,
+    profile: str = "companion-session",
+    sink: CallSink | None = None,
+) -> ModelGateway:
     client = anthropic.AsyncAnthropic(
         api_key="test",
         base_url="http://gateway.test",
@@ -91,7 +102,7 @@ def gateway(server: Server, tmp_path: Path, profile: str = "companion-session") 
     )
     return ModelGateway(
         load_profile(ROOT / "config" / "model_routes.toml", profile),
-        Sink(),
+        sink or Sink(),
         Cassettes(tmp_path / "cassettes", "live"),
         Prices.load(ROOT / "config" / "prices.toml"),
         client=client,

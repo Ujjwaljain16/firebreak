@@ -13,7 +13,7 @@ import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from pydantic import ValidationError
 
@@ -78,6 +78,28 @@ class ToolGateway:
 
     def has_evidence(self, evidence_id: str) -> bool:
         return evidence_id in self._ids
+
+    def get(self, evidence_id: str) -> Evidence | None:
+        return next((e for e in self._by_fingerprint.values() if e.id == evidence_id), None)
+
+    async def replay(
+        self, evidence_id: str
+    ) -> Literal["match", "mismatch", "missing", "unavailable"]:
+        """Re-run the query behind a piece of evidence and compare. Queries are pinned to the
+        incident window, so honest evidence reproduces exactly. With recorded evidence there is
+        no live backend to ask, so the answer is "unavailable", never "match"."""
+        evidence = self.get(evidence_id)
+        if evidence is None:
+            return "missing"
+        spec = self._specs.get(evidence.tool)
+        if self._recorded is not None or spec is None:
+            return "unavailable"
+        try:
+            async with asyncio.timeout(self._timeout_s):
+                summary = await spec.run(self._ctx, spec.args.model_validate(evidence.args))
+        except (TimeoutError, TelemetryError):
+            return "unavailable"
+        return "match" if summary == evidence.summary else "mismatch"
 
     async def call(self, name: str, args: Mapping[str, Any]) -> ToolResult:
         async with span(name, "tool", args) as traced:

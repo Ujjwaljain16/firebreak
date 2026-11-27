@@ -85,39 +85,47 @@ class Prometheus:
     def __init__(self, base_url: str, transport: httpx.BaseTransport | None = None) -> None:
         self._http = httpx.Client(base_url=base_url, timeout=10.0, transport=transport)
 
-    def by_service(self, expr: str, at: float) -> dict[str, float]:
+    def vector(self, expr: str, at: float) -> list[tuple[dict[str, str], float]]:
         resp = self._http.get("/api/v1/query", params={"query": expr, "time": at})
         resp.raise_for_status()
         result: list[dict[str, Any]] = resp.json()["data"]["result"]
-        values: dict[str, float] = {}
+        rows: list[tuple[dict[str, str], float]] = []
         for series in result:
             value = float(series["value"][1])
             if value == value:  # drop NaN (no traffic in the window)
-                values[series["metric"].get("service_name", "")] = value
-        return values
+                rows.append((dict(series["metric"]), value))
+        return rows
+
+    def by_service(self, expr: str, at: float) -> dict[str, float]:
+        return {labels.get("service_name", ""): value for labels, value in self.vector(expr, at)}
 
     def close(self) -> None:
         self._http.close()
 
 
-def diagnose(alert: dict[str, Any], prometheus: Prometheus) -> Diagnosis:
-    fired_at = datetime.fromisoformat(alert["alerts"][0]["startsAt"]).timestamp()
-    before_at = fired_at - LOOKBACK_S
+def fired_at(alert: dict[str, Any]) -> float:
+    return datetime.fromisoformat(alert["alerts"][0]["startsAt"]).timestamp()
+
+
+def measure(prometheus: Prometheus, at: float) -> list[ServiceSignals]:
+    """Each service's p95 and 5xx ratio at `at` and LOOKBACK_S before it."""
+    before_at = at - LOOKBACK_S
     p95_before = prometheus.by_service(P95, before_at)
-    p95_after = prometheus.by_service(P95, fired_at)
+    p95_after = prometheus.by_service(P95, at)
     err_before = prometheus.by_service(ERROR_RATIO, before_at)
-    err_after = prometheus.by_service(ERROR_RATIO, fired_at)
-    services = sorted(set(p95_after) | set(p95_before))
-    return rank(
-        [
-            ServiceSignals(
-                service=svc,
-                p95_before=p95_before.get(svc),
-                p95_after=p95_after.get(svc),
-                error_before=err_before.get(svc, 0.0),
-                error_after=err_after.get(svc, 0.0),
-            )
-            for svc in services
-            if svc
-        ]
-    )
+    err_after = prometheus.by_service(ERROR_RATIO, at)
+    return [
+        ServiceSignals(
+            service=svc,
+            p95_before=p95_before.get(svc),
+            p95_after=p95_after.get(svc),
+            error_before=err_before.get(svc, 0.0),
+            error_after=err_after.get(svc, 0.0),
+        )
+        for svc in sorted(set(p95_after) | set(p95_before))
+        if svc
+    ]
+
+
+def diagnose(alert: dict[str, Any], prometheus: Prometheus) -> Diagnosis:
+    return rank(measure(prometheus, fired_at(alert)))

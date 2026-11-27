@@ -69,6 +69,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | D-053 | Investigator prompt defines an incident (no_fault = alert without harm); found in the pilot | Accepted | M2 |
 | D-054 | M2 result (agent AC@1 100% vs heuristic 76%, paired +24 pts [+0, +64]); step budget 8 | Accepted | M2 |
 | D-055 | Multi-agent moves to M3 on a gym-v1 whose scenarios must defeat two no-AI baselines; durability becomes M4 | Accepted | M3 |
+| D-056 | Graph-walk baseline (fixes the heuristic's propagation miss); G3 leak test; gym DB renamed `payments`; fresh volumes on `up` | Accepted | M3 |
 | P-001 | Log template mining: drain3 vs in-house | Resolved by D-048 | M2 |
 | P-002 | Second model provider for fallback | Pending | M2/M3 |
 | P-003 | Embedding model + whether a reranker earns its place | Pending | M6 |
@@ -615,6 +616,25 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - Multi-agent evals cost far more than M2's: an estimated 20–30 calls per incident, about 1,000–1,500 per experiment. An attended `/serve-agent` chat can't carry that, and on the subscription it's a large share of the weekly limit. M3.8 needs an unattended route (Q4: `claude-headless`, or an API key with a spend ceiling, Q5) and a ×1 pilot before ×5.
   - Some candidate scenarios will fail the gates. That's expected and gets recorded (as D-041 did), not hidden.
 - **Revisit when:** fewer than 4 hard scenarios pass the gates, or the experiment cost estimate is off by more than 2× after the pilot.
+
+## D-056: Graph-walk baseline, the leak gate, and a gym database that doesn't say "gym"
+- **Date:** 2026-11-27 · **Status:** Accepted
+- **Context:** D-055 needs a second classical baseline for gate G2, and gate G3 (no leaks) needs a test.
+- **Decision:**
+  1. **`graph-walk-v1`** (`firebreak.baselines.graph_walk`), in the style of MonitorRank. It uses the heuristic's per-service signals (p95 and 5xx before/after; `measure()` is shared, so the two baselines differ only in topology) plus Tempo's service graph (`traces_service_graph_request_total` by client/server). It runs a random walk with restart from the alerted service: it moves to callees in proportion to their anomaly, steps back to callers at 0.1 weight, and stays where a node is more anomalous than all its callees. Anomalous services are ranked by visit probability. With no service graph, it falls back to the anomaly ranking.
+  2. **First live check** (gym-v0, k=1, unscored laptop runs, 2026-11-27):
+
+     | Scenario | Heuristic | Graph walk |
+     |---|---|---|
+     | cache-down-01 | gateway ✗ (the loudest symptom) | **cart** ✓ (walk weight 0.65) |
+     | db-latency-01 | payment ✓ | payment ✓ |
+
+     The walk fixes exactly the propagation case that defeats the heuristic, so G2 is a meaningfully higher bar. The scored ×5 run on both suites is part of M3.2's done-when.
+  3. **G3 as a test** (`tests/unit/test_gym_gates.py`): over every captured fixture, nothing an investigator can read (log lines, span attributes and status messages, metric labels, deploy events) matches rig words (`inject|fault|toxi|chaos|gym|red herring|ground truth|scenario|root cause`). Each scenario's alert text names neither the root-cause component nor the fault class.
+  4. **The gym's Postgres database is renamed `gym` → `payments`.** G3 caught every payment DB span carrying `db.namespace=gym`. M2's trace summaries never showed that attribute, but M3's trace investigator may see more, and D-030 says telemetry never names the rig. No scored signal reads it, so gym-v0's numbers stand.
+  5. **`poe up` uses `--renew-anon-volumes`.** Postgres keeps its data in an anonymous volume, which compose reuses on recreate. After the rename, the old data directory survived, init never re-ran, and payment crashed on a missing database. Gym data is throwaway, so a fresh database each `up` also makes runs more reproducible.
+- **Consequences:** the db-latency-01 fixture and golden summary are recaptured from a run on the renamed database. Every new gym-v1 fixture faces G3 automatically.
+- **Revisit when:** a gym-v1 scenario needs the walk's parameters tuned. That would be overfitting a baseline, so record it and prefer leaving them fixed.
 
 ---
 

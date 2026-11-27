@@ -11,12 +11,14 @@ a second ends the investigation.
 import hashlib
 import json
 from collections.abc import Mapping
-from typing import Any, cast
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from firebreak.domain.diagnosis import Diagnosis, DiagnosisStatus, Hypothesis
-from firebreak.harness.model_gateway import MessageParam, ModelGateway, ToolParam
+from firebreak.graph.loop import InvestigationError as InvestigationError
+from firebreak.graph.loop import Submit, tool_loop
+from firebreak.harness.model_gateway import ModelGateway
 from firebreak.harness.tool_gateway import ToolGateway
 from firebreak.telemetry.tracing import span
 
@@ -47,10 +49,6 @@ that support it. Cite only ids returned by your tool calls.
 """
 
 
-class InvestigationError(Exception):
-    """The investigation ended without an acceptable diagnosis."""
-
-
 class Submission(BaseModel):
     """What the model submits: a diagnosis without the agent name, which the harness adds."""
 
@@ -75,15 +73,6 @@ def _brief_alert(alert: Mapping[str, Any]) -> dict[str, Any]:
             for a in alert.get("alerts", [])
         ],
     }
-
-
-def _user(content: str | list[dict[str, Any]]) -> MessageParam:
-    return cast(MessageParam, {"role": "user", "content": content})
-
-
-def _result(tool_use_id: str, content: str, *, error: bool = False) -> dict[str, Any]:
-    block: dict[str, Any] = {"type": "tool_result", "tool_use_id": tool_use_id, "content": content}
-    return block | {"is_error": True} if error else block
 
 
 def _accept(payload: Mapping[str, Any], tools: ToolGateway) -> Diagnosis | str:
@@ -130,62 +119,12 @@ async def investigate(
 async def _investigate(
     alert: Mapping[str, Any], model: ModelGateway, tools: ToolGateway, max_steps: int
 ) -> Diagnosis:
-    tool_params = cast(list[ToolParam], [*tools.tool_params(), SUBMIT_TOOL])
-    messages: list[MessageParam] = [
-        _user(f"Alert received:\n{json.dumps(_brief_alert(alert), indent=1)}\nInvestigate it.")
-    ]
-    nudged = rejected = False
-
-    for step in range(max_steps):
-        reply = await model.create(
-            tier="workhorse",
-            role="investigator",
-            system=SYSTEM,
-            messages=messages,
-            tools=tool_params,
-            max_tokens=4000,
-        )
-        content: list[dict[str, Any]] = []
-        uses: list[tuple[str, str, dict[str, Any]]] = []
-        for block in reply.content:
-            if block.type == "text":
-                content.append({"type": "text", "text": block.text})
-            elif block.type == "tool_use":
-                content.append(
-                    {"type": "tool_use", "id": block.id, "name": block.name, "input": block.input}
-                )
-                uses.append((block.id, block.name, cast(dict[str, Any], block.input)))
-        messages.append(cast(MessageParam, {"role": "assistant", "content": content}))
-
-        if not uses:
-            if nudged:
-                raise InvestigationError("the model stopped without submitting a diagnosis")
-            nudged = True
-            messages.append(_user(f"Use the tools, then call {SUBMIT}."))
-            continue
-
-        results: list[dict[str, Any]] = []
-        for use_id, name, payload in uses:
-            if name == SUBMIT:
-                verdict = _accept(payload, tools)
-                if isinstance(verdict, Diagnosis):
-                    return verdict
-                if rejected:
-                    raise InvestigationError(f"diagnosis rejected twice: {verdict}")
-                rejected = True
-                results.append(_result(use_id, verdict, error=True))
-                continue
-            outcome = await tools.call(name, payload)
-            if outcome.evidence is None:
-                results.append(_result(use_id, outcome.error or "failed", error=True))
-                continue
-            body = {"evidence_id": outcome.evidence.id, "summary": outcome.evidence.summary}
-            if outcome.duplicate:
-                body["note"] = "same call as before; this is the evidence already gathered"
-            results.append(_result(use_id, json.dumps(body, separators=(",", ":"))))
-
-        if step == max_steps - 2:
-            results.append({"type": "text", "text": f"One model call left: call {SUBMIT} now."})
-        messages.append(_user(results))
-
-    raise InvestigationError(f"no diagnosis within {max_steps} model calls")
+    return await tool_loop(
+        model=model,
+        tools=tools,
+        role="investigator",
+        system=SYSTEM,
+        opening=f"Alert received:\n{json.dumps(_brief_alert(alert), indent=1)}\nInvestigate it.",
+        submit=Submit(SUBMIT_TOOL, lambda payload: _accept(payload, tools)),
+        max_steps=max_steps,
+    )

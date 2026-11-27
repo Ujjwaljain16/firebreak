@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from firebreak.api import cli
-from firebreak.baselines import heuristic
+from firebreak.baselines import graph_walk, heuristic
 from firebreak.domain.diagnosis import Diagnosis
 from firebreak.evals.report import render, render_comparison
 from firebreak.evals.scoring import RunScore, load_run, summarise
@@ -47,7 +47,19 @@ def _single_agent(alert: dict[str, Any], records: Path) -> Diagnosis:
     return asyncio.run(cli.run(alert, records, records / "cassettes", metadata))
 
 
-AGENTS: dict[str, Agent] = {"heuristic": _heuristic, "single-agent": _single_agent}
+def _graph_walk(alert: dict[str, Any], records: Path) -> Diagnosis:
+    prometheus = heuristic.Prometheus(PROMETHEUS_URL)
+    try:
+        return graph_walk.diagnose(alert, prometheus)
+    finally:
+        prometheus.close()
+
+
+AGENTS: dict[str, Agent] = {
+    "heuristic": _heuristic,
+    "graph-walk": _graph_walk,
+    "single-agent": _single_agent,
+}
 
 
 def scenario_ids(suite: str) -> list[str]:

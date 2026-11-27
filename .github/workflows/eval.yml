@@ -15,8 +15,9 @@ on:
 permissions:
   contents: read
 
+# Per branch and suite: a new run of one suite must not cancel a run of another
 concurrency:
-  group: eval-${{ github.ref }}
+  group: eval-${{ github.ref }}-${{ inputs.suite || 'gym-v0' }}
   cancel-in-progress: true
 
 env:

@@ -1,0 +1,666 @@
+{
+ "deploys": {
+  "deploys": []
+ },
+ "logs": {
+  "omitted_templates": 0,
+  "templates": [
+   {
+    "count": 104,
+    "first_at": 1795777922,
+    "last_at": 1795777924,
+    "new_after_pivot": true,
+    "samples": [
+     "upstream cart returned 500",
+     "upstream cart returned 500"
+    ],
+    "service": "gateway",
+    "severity": "error",
+    "template": "upstream cart returned 500"
+   },
+   {
+    "count": 103,
+    "first_at": 1795777922,
+    "last_at": 1795777924,
+    "new_after_pivot": true,
+    "samples": [
+     "recommendations lookup failed: recommender returned 404",
+     "recommendations lookup failed: recommender returned 404"
+    ],
+    "service": "cart",
+    "severity": "error",
+    "template": "recommendations lookup failed: recommender returned 404"
+   },
+   {
+    "count": 110,
+    "first_at": 1795777734,
+    "last_at": 1795777924,
+    "new_after_pivot": false,
+    "samples": [
+     "HTTP Request: POST http://cart-svc:18002/carts/lg111-311/items \"HTTP/1.1 201 Created\"",
+     "HTTP Request: POST http://cart-svc:18002/carts/lg111-320/items \"HTTP/1.1 201 Created\""
+    ],
+    "service": "gateway",
+    "severity": "info",
+    "template": "HTTP Request: POST http://cart-svc:<n>/carts/lg111-<n>/items \"HTTP/<n> 201 Created\""
+   },
+   {
+    "count": 103,
+    "first_at": 1795777922,
+    "last_at": 1795777924,
+    "new_after_pivot": true,
+    "samples": [
+     "HTTP Request: GET http://cart-svc:18002/carts/app-339/recommendations \"HTTP/1.1 500 Internal Server Error\"",
+     "HTTP Request: GET http://cart-svc:18002/carts/app-0/recommendations \"HTTP/1.1 500 Internal Server Error\""
+    ],
+    "service": "gateway",
+    "severity": "info",
+    "template": "HTTP Request: GET http://cart-svc:<n>/carts/app-<n>/recommendations \"HTTP/<n> 500 Internal Server Error\""
+   },
+   {
+    "count": 56,
+    "first_at": 1795777734,
+    "last_at": 1795777924,
+    "new_after_pivot": false,
+    "samples": [
+     "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\"",
+     "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+    ],
+    "service": "gateway",
+    "severity": "info",
+    "template": "HTTP Request: POST http://checkout-svc:<n>/orders \"HTTP/<n> 201 Created\""
+   },
+   {
+    "count": 56,
+    "first_at": 1795777734,
+    "last_at": 1795777924,
+    "new_after_pivot": false,
+    "samples": [
+     "order placed",
+     "order placed"
+    ],
+    "service": "checkout",
+    "severity": "info",
+    "template": "order placed"
+   },
+   {
+    "count": 55,
+    "first_at": 1795777734,
+    "last_at": 1795777924,
+    "new_after_pivot": false,
+    "samples": [
+     "HTTP Request: DELETE http://cart-svc:18003/carts/lg111-282 \"HTTP/1.1 204 No Content\"",
+     "HTTP Request: DELETE http://cart-svc:18003/carts/lg111-290 \"HTTP/1.1 204 No Content\""
+    ],
+    "service": "checkout",
+    "severity": "info",
+    "template": "HTTP Request: DELETE http://cart-svc:<n>/carts/lg111-<n> \"HTTP/<n> 204 No Content\""
+   },
+   {
+    "count": 55,
+    "first_at": 1795777734,
+    "last_at": 1795777924,
+    "new_after_pivot": false,
+    "samples": [
+     "HTTP Request: GET http://cart-svc:18003/carts/lg111-282 \"HTTP/1.1 200 OK\"",
+     "HTTP Request: GET http://cart-svc:18003/carts/lg111-290 \"HTTP/1.1 200 OK\""
+    ],
+    "service": "checkout",
+    "severity": "info",
+    "template": "HTTP Request: GET http://cart-svc:<n>/carts/lg111-<n> \"HTTP/<n> 200 OK\""
+   },
+   {
+    "count": 55,
+    "first_at": 1795777734,
+    "last_at": 1795777924,
+    "new_after_pivot": false,
+    "samples": [
+     "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\"",
+     "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+    ],
+    "service": "checkout",
+    "severity": "info",
+    "template": "HTTP Request: POST http://payment-svc:<n>/charges \"HTTP/<n> 201 Created\""
+   },
+   {
+    "count": 55,
+    "first_at": 1795777734,
+    "last_at": 1795777924,
+    "new_after_pivot": false,
+    "samples": [
+     "charge created",
+     "charge created"
+    ],
+    "service": "payment",
+    "severity": "info",
+    "template": "charge created"
+   },
+   {
+    "count": 48,
+    "first_at": 1795777734,
+    "last_at": 1795777924,
+    "new_after_pivot": false,
+    "samples": [
+     "HTTP Request: GET http://cart-svc:18002/carts/lg111-321 \"HTTP/1.1 200 OK\"",
+     "HTTP Request: GET http://cart-svc:18002/carts/lg111-314 \"HTTP/1.1 200 OK\""
+    ],
+    "service": "gateway",
+    "severity": "info",
+    "template": "HTTP Request: GET http://cart-svc:<n>/carts/lg111-<n> \"HTTP/<n> 200 OK\""
+   }
+  ],
+  "total_lines": 800
+ },
+ "metrics": {
+  "errors_by_service": {
+   "omitted_series": 0,
+   "series": [
+    {
+     "change": {
+      "after": 79.49,
+      "at": 1795777855,
+      "before": 39.48,
+      "relative": 1.013
+     },
+     "last": 78.18,
+     "max": 80.84,
+     "min": 18.9,
+     "service_name": "cart"
+    },
+    {
+     "change": {
+      "after": 79.5,
+      "at": 1795777855,
+      "before": 39.49,
+      "relative": 1.013
+     },
+     "last": 78.17,
+     "max": 80.91,
+     "min": 18.94,
+     "service_name": "gateway"
+    }
+   ]
+  },
+  "p95_by_service": {
+   "omitted_series": 0,
+   "series": [
+    {
+     "change": {
+      "after": 0.2078,
+      "at": 1795777840,
+      "before": 0.0209,
+      "relative": 8.94
+     },
+     "last": 0.2298,
+     "max": 0.2298,
+     "min": 0.009953,
+     "service_name": "payment"
+    },
+    {
+     "change": {
+      "after": 0.2368,
+      "at": 1795777840,
+      "before": 0.04697,
+      "relative": 4.041
+     },
+     "last": 0.2418,
+     "max": 0.2421,
+     "min": 0.04129,
+     "service_name": "checkout"
+    },
+    {
+     "change": {
+      "after": 0.09523,
+      "at": 1795777885,
+      "before": 0.04116,
+      "relative": 1.314
+     },
+     "last": 0.1081,
+     "max": 0.1081,
+     "min": 0.03329,
+     "service_name": "gateway"
+    },
+    {
+     "change": {
+      "after": 0.004992,
+      "at": 1795777825,
+      "before": 0.007403,
+      "relative": -0.3256
+     },
+     "last": 0.004932,
+     "max": 0.008132,
+     "min": 0.004932,
+     "service_name": "cart"
+    }
+   ]
+  },
+  "pool_wait_p95": {
+   "omitted_series": 0,
+   "series": [
+    {
+     "change": {
+      "after": 0.0009524,
+      "at": 1795777780,
+      "before": 0.00095,
+      "relative": 0.0004746
+     },
+     "last": 0.0009533,
+     "max": 0.0009535,
+     "min": 0.00095,
+     "service_name": "payment"
+    }
+   ]
+  },
+  "rate_by_service": {
+   "omitted_series": 0,
+   "series": [
+    {
+     "change": {
+      "after": 59.41,
+      "at": 1795777735,
+      "before": 9.272,
+      "relative": 5.408
+     },
+     "last": 98.31,
+     "max": 100.4,
+     "min": 4.489,
+     "service_name": "gateway"
+    },
+    {
+     "change": {
+      "after": 64.43,
+      "at": 1795777735,
+      "before": 11.61,
+      "relative": 4.551
+     },
+     "last": 103.6,
+     "max": 105.3,
+     "min": 5.668,
+     "service_name": "cart"
+    },
+    {
+     "change": {
+      "after": 5.014,
+      "at": 1795777735,
+      "before": 2.335,
+      "relative": 1.147
+     },
+     "last": 5.287,
+     "max": 5.287,
+     "min": 1.198,
+     "service_name": "checkout"
+    },
+    {
+     "change": {
+      "after": 5.04,
+      "at": 1795777735,
+      "before": 2.352,
+      "relative": 1.143
+     },
+     "last": 5.233,
+     "max": 5.288,
+     "min": 1.208,
+     "service_name": "payment"
+    }
+   ]
+  }
+ },
+ "traces": {
+  "122102e2984f11284d5ec4812cf93b4": {
+   "duration_ms": 7.059,
+   "errors": [
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "500",
+      "http.route": "/api/carts/{cart_id}/recommendations",
+      "server.address": "172.18.0.8:8000"
+     },
+     "duration_ms": 7.059,
+     "error": true,
+     "name": "GET /api/carts/{cart_id}/recommendations",
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "500",
+      "server.address": "cart-svc",
+      "url.full": "http://cart-svc:18002/carts/app-179/recommendations"
+     },
+     "duration_ms": 5.432,
+     "error": true,
+     "name": "GET",
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "500",
+      "http.route": "/carts/{cart_id}/recommendations",
+      "server.address": "172.18.0.6:8000"
+     },
+     "duration_ms": 3.354,
+     "error": true,
+     "name": "GET /carts/{cart_id}/recommendations",
+     "service": "cart"
+    }
+   ],
+   "omitted_errors": 0,
+   "services": [
+    "cart",
+    "gateway"
+   ],
+   "slowest_path": [
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "500",
+      "http.route": "/api/carts/{cart_id}/recommendations",
+      "server.address": "172.18.0.8:8000"
+     },
+     "duration_ms": 7.059,
+     "error": true,
+     "name": "GET /api/carts/{cart_id}/recommendations",
+     "self_ms": 1.627,
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "500",
+      "server.address": "cart-svc",
+      "url.full": "http://cart-svc:18002/carts/app-179/recommendations"
+     },
+     "duration_ms": 5.432,
+     "error": true,
+     "name": "GET",
+     "self_ms": 2.078,
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "500",
+      "http.route": "/carts/{cart_id}/recommendations",
+      "server.address": "172.18.0.6:8000"
+     },
+     "duration_ms": 3.354,
+     "error": true,
+     "name": "GET /carts/{cart_id}/recommendations",
+     "self_ms": 3.354,
+     "service": "cart"
+    }
+   ],
+   "spans": 3,
+   "trace_id": "122102e2984f11284d5ec4812cf93b4"
+  },
+  "14e6130e55696b1747a95fe5ef435e": {
+   "duration_ms": 3.582,
+   "errors": [
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "500",
+      "http.route": "/api/carts/{cart_id}/recommendations",
+      "server.address": "172.18.0.8:8000"
+     },
+     "duration_ms": 3.582,
+     "error": true,
+     "name": "GET /api/carts/{cart_id}/recommendations",
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "500",
+      "server.address": "cart-svc",
+      "url.full": "http://cart-svc:18002/carts/app-458/recommendations"
+     },
+     "duration_ms": 2.157,
+     "error": true,
+     "name": "GET",
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "500",
+      "http.route": "/carts/{cart_id}/recommendations",
+      "server.address": "172.18.0.6:8000"
+     },
+     "duration_ms": 0.6718,
+     "error": true,
+     "name": "GET /carts/{cart_id}/recommendations",
+     "service": "cart"
+    }
+   ],
+   "omitted_errors": 0,
+   "services": [
+    "cart",
+    "gateway"
+   ],
+   "slowest_path": [
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "500",
+      "http.route": "/api/carts/{cart_id}/recommendations",
+      "server.address": "172.18.0.8:8000"
+     },
+     "duration_ms": 3.582,
+     "error": true,
+     "name": "GET /api/carts/{cart_id}/recommendations",
+     "self_ms": 1.425,
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "500",
+      "server.address": "cart-svc",
+      "url.full": "http://cart-svc:18002/carts/app-458/recommendations"
+     },
+     "duration_ms": 2.157,
+     "error": true,
+     "name": "GET",
+     "self_ms": 1.485,
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "500",
+      "http.route": "/carts/{cart_id}/recommendations",
+      "server.address": "172.18.0.6:8000"
+     },
+     "duration_ms": 0.6718,
+     "error": true,
+     "name": "GET /carts/{cart_id}/recommendations",
+     "self_ms": 0.6718,
+     "service": "cart"
+    }
+   ],
+   "spans": 3,
+   "trace_id": "14e6130e55696b1747a95fe5ef435e"
+  },
+  "5295c0ca932806dcb4ec10a4c1bdf4": {
+   "duration_ms": 2.75,
+   "errors": [
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "500",
+      "http.route": "/api/carts/{cart_id}/recommendations",
+      "server.address": "172.18.0.8:8000"
+     },
+     "duration_ms": 2.75,
+     "error": true,
+     "name": "GET /api/carts/{cart_id}/recommendations",
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "500",
+      "server.address": "cart-svc",
+      "url.full": "http://cart-svc:18002/carts/app-236/recommendations"
+     },
+     "duration_ms": 1.586,
+     "error": true,
+     "name": "GET",
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "500",
+      "http.route": "/carts/{cart_id}/recommendations",
+      "server.address": "172.18.0.6:8000"
+     },
+     "duration_ms": 0.7125,
+     "error": true,
+     "name": "GET /carts/{cart_id}/recommendations",
+     "service": "cart"
+    }
+   ],
+   "omitted_errors": 0,
+   "services": [
+    "cart",
+    "gateway"
+   ],
+   "slowest_path": [
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "500",
+      "http.route": "/api/carts/{cart_id}/recommendations",
+      "server.address": "172.18.0.8:8000"
+     },
+     "duration_ms": 2.75,
+     "error": true,
+     "name": "GET /api/carts/{cart_id}/recommendations",
+     "self_ms": 1.164,
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "500",
+      "server.address": "cart-svc",
+      "url.full": "http://cart-svc:18002/carts/app-236/recommendations"
+     },
+     "duration_ms": 1.586,
+     "error": true,
+     "name": "GET",
+     "self_ms": 0.8739,
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "500",
+      "http.route": "/carts/{cart_id}/recommendations",
+      "server.address": "172.18.0.6:8000"
+     },
+     "duration_ms": 0.7125,
+     "error": true,
+     "name": "GET /carts/{cart_id}/recommendations",
+     "self_ms": 0.7125,
+     "service": "cart"
+    }
+   ],
+   "spans": 3,
+   "trace_id": "5295c0ca932806dcb4ec10a4c1bdf4"
+  },
+  "5989b7dc459ef00f5783e8753b10298f": {
+   "duration_ms": 530.9,
+   "errors": [
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "500",
+      "http.route": "/api/carts/{cart_id}/recommendations",
+      "server.address": "172.18.0.8:8000"
+     },
+     "duration_ms": 530.9,
+     "error": true,
+     "name": "GET /api/carts/{cart_id}/recommendations",
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "500",
+      "server.address": "cart-svc",
+      "url.full": "http://cart-svc:18002/carts/app-103/recommendations"
+     },
+     "duration_ms": 476.3,
+     "error": true,
+     "name": "GET",
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "500",
+      "http.route": "/carts/{cart_id}/recommendations",
+      "server.address": "172.18.0.6:8000"
+     },
+     "duration_ms": 2.453,
+     "error": true,
+     "name": "GET /carts/{cart_id}/recommendations",
+     "service": "cart"
+    }
+   ],
+   "omitted_errors": 0,
+   "services": [
+    "cart",
+    "gateway"
+   ],
+   "slowest_path": [
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "500",
+      "http.route": "/api/carts/{cart_id}/recommendations",
+      "server.address": "172.18.0.8:8000"
+     },
+     "duration_ms": 530.9,
+     "error": true,
+     "name": "GET /api/carts/{cart_id}/recommendations",
+     "self_ms": 54.65,
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "500",
+      "server.address": "cart-svc",
+      "url.full": "http://cart-svc:18002/carts/app-103/recommendations"
+     },
+     "duration_ms": 476.3,
+     "error": true,
+     "name": "GET",
+     "self_ms": 473.8,
+     "service": "gateway"
+    },
+    {
+     "attrs": {
+      "http.request.method": "GET",
+      "http.response.status_code": "500",
+      "http.route": "/carts/{cart_id}/recommendations",
+      "server.address": "172.18.0.6:8000"
+     },
+     "duration_ms": 2.453,
+     "error": true,
+     "name": "GET /carts/{cart_id}/recommendations",
+     "self_ms": 2.453,
+     "service": "cart"
+    }
+   ],
+   "spans": 3,
+   "trace_id": "5989b7dc459ef00f5783e8753b10298f"
+  }
+ }
+}

@@ -1,0 +1,37 @@
+id: noisy-neighbour-01
+description: >
+  Payment's database link slows a little and checkouts get slower. Meanwhile an outdated mobile
+  app starts hammering a retired recommendations endpoint, which fails every time: far louder
+  than the real cause, and harmless to shoppers. Rules that blame the loudest errors blame cart.
+load:
+  rps: 20
+  seed: 111
+timeline:
+  - at_s: 120
+    role: red_herring
+    fault: { kind: load, rps: 20, seed: 111, legacy_rps: 80 }
+  - at_s: 150
+    role: cause
+    fault:
+      kind: toxic
+      proxy: payment-to-postgres
+      type: latency
+      attributes: { latency: 30, jitter: 5 }
+alert:
+  name: GatewayCheckoutSlow
+  expr: >-
+    histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_name="gateway",http_route="/api/checkout"}[1m]))) > 0.15
+  for_s: 30
+  severity: warning
+  service: gateway
+  summary: p95 latency of POST /api/checkout at the gateway is above 150 ms
+  timeout_s: 240
+ground_truth:
+  root_cause_service: payment
+  fault_class: dependency_latency
+  root_cause_component: payment-db
+  notes: >
+    The 5xx storm is GET /api/carts/{id}/recommendations from the legacy app: a retired feature,
+    unrelated to checkout. Checkout latency is explained by payment's slower INSERTs.
+observe_after_alert_s: 60
+tags: [latency, red_herring, noise, rule_defeating]

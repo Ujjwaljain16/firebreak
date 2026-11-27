@@ -1,0 +1,32 @@
+id: timeout-mismatch-01
+description: >
+  A maintenance job in cart starts holding its event loop for 800 ms every 3 s. Requests queue
+  before cart's own spans start, so cart's latency barely moves, but checkout's 500 ms timeout
+  to cart turns each stall into failed checkouts. The errors show at checkout and gateway; the
+  cause is one hop down.
+load:
+  rps: 20
+  seed: 121
+timeline:
+  - at_s: 150
+    role: cause
+    fault: { kind: flags, service: cart, flags: { stall_ms: 800, stall_every_s: 3 } }
+alert:
+  name: GatewayCheckoutFailing
+  expr: >-
+    sum(rate(http_server_request_duration_seconds_count{service_name="gateway",http_route="/api/checkout",http_response_status_code=~"5.."}[1m]))
+    / sum(rate(http_server_request_duration_seconds_count{service_name="gateway",http_route="/api/checkout"}[1m])) > 0.05
+  for_s: 30
+  severity: warning
+  service: gateway
+  summary: More than 5% of POST /api/checkout requests at the gateway are failing with 5xx
+  timeout_s: 240
+ground_truth:
+  root_cause_service: cart
+  fault_class: resource_exhaustion
+  root_cause_component: cart
+  notes: >
+    Cart's event loop is blocked by its cache compaction job. Evidence: cart's "compaction took"
+    warnings, and checkout's client spans to cart ending in ReadTimeout at 500 ms.
+observe_after_alert_s: 60
+tags: [propagation, timeout, rule_defeating]

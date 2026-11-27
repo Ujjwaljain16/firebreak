@@ -54,9 +54,12 @@ async def capture(run_dir: Path) -> Path:
         # then every template looks new during the incident.
         pivot = datetime.fromisoformat(alert["alerts"][0]["startsAt"]).timestamp()
         pivot -= PIVOT_BEFORE_ALERT_S
+        # An alert within two minutes of load start leaves no baseline window to query
+        parts = [Window(window.start, pivot)] if pivot > window.start else []
+        parts.append(Window(max(pivot, window.start), window.end))
         logs = [
             line
-            for part in (Window(window.start, pivot), Window(pivot, window.end))
+            for part in parts
             for line in await loki.query('{service_name=~".+"}', part, LOG_LINES_PER_WINDOW)
         ]
         # Search returns whichever traces match first, so ask for more and choose: the errors

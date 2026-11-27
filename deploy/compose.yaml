@@ -125,6 +125,7 @@ services:
       PAYMENT_URL: http://payment-svc:18004
       PRICE_CHECK_MODE: ${CHECKOUT_PRICE_CHECK_MODE:-per_cart}
       CHARGE_CURRENCY: ${CHECKOUT_CHARGE_CURRENCY:-EUR}
+      CHARGE_AMOUNT_UNIT: ${CHECKOUT_CHARGE_AMOUNT_UNIT:-minor}
     ports:
       - "127.0.0.1:8081:8000"
     depends_on:

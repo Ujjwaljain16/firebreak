@@ -148,3 +148,31 @@ def test_pool_exhaustion_shows_payment_waiting_for_connections() -> None:
     assert pool["change"]["after"] > 1.0  # seconds waiting for a connection
     new = {(t["service"], t["template"]) for t in _new_errors(out)}
     assert ("payment", "charge failed: couldn't get a connection after <n> sec") in new
+
+
+def test_noisy_neighbour_the_cause_is_quieter_than_the_noise_but_visible() -> None:
+    # G1 for a rule-defeating scenario: the errors are loud and irrelevant, the cause is quiet
+    out = _load("noisy-neighbour-01")
+    assert _top(out, "p95_by_service") == "payment"  # the latency that matters is payment's
+    new_errors = _new_errors(out)
+    assert new_errors
+    assert all(
+        "recommend" in t["template"] or "upstream cart returned 500" in t["template"]
+        for t in new_errors
+    )
+    errors = {r["service_name"] for r in out["metrics"]["errors_by_service"]["series"]}
+    assert "checkout" not in errors
+    assert "payment" not in errors
+    failing = [t for t in out["traces"].values() if t["errors"]]
+    assert failing
+    assert all("recommendations" in t["slowest_path"][0]["name"] for t in failing)
+
+
+def test_timeout_mismatch_the_errors_point_one_hop_down() -> None:
+    out = _load("timeout-mismatch-01")
+    templates = {(t["service"], t["severity"], t["template"]) for t in out["logs"]["templates"]}
+    assert ("checkout", "error", "order failed: cart unreachable (ReadTimeout)") in templates
+    new = {(t["service"], t["template"]) for t in out["logs"]["templates"] if t["new_after_pivot"]}
+    assert ("cart", "cart cache compaction took <n> ms") in new
+    # The cause is quiet in its own latency: cart is not where the p95 rose
+    assert _top(out, "p95_by_service") != "cart"

@@ -55,10 +55,17 @@ def _graph_walk(alert: dict[str, Any], records: Path) -> Diagnosis:
         prometheus.close()
 
 
+def _multi_agent(alert: dict[str, Any], records: Path) -> Diagnosis:
+    run_dir = records.parent.parent
+    metadata = {"run": run_dir.name, "git": git_describe()}
+    return asyncio.run(cli.run(alert, records, records / "cassettes", metadata, multi_agent=True))
+
+
 AGENTS: dict[str, Agent] = {
     "heuristic": _heuristic,
     "graph-walk": _graph_walk,
     "single-agent": _single_agent,
+    "multi-agent": _multi_agent,
 }
 
 

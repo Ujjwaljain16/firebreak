@@ -19,7 +19,9 @@ import httpx
 
 from firebreak.domain.diagnosis import Diagnosis
 from firebreak.domain.records import Evidence, LlmCall
+from firebreak.graph import team
 from firebreak.graph.investigator import InvestigationError, investigate
+from firebreak.harness.budget import Budget
 from firebreak.harness.model_gateway import Cassettes, ModelGateway, Prices, load_profile
 from firebreak.harness.records import JsonlSink
 from firebreak.harness.tool_gateway import ToolGateway
@@ -44,12 +46,18 @@ def incident_window(alert: dict[str, Any], now: float) -> tuple[Window, float]:
 
 
 async def run(
-    alert: dict[str, Any], out: Path, cassettes: Path, metadata: dict[str, Any] | None = None
+    alert: dict[str, Any],
+    out: Path,
+    cassettes: Path,
+    metadata: dict[str, Any] | None = None,
+    *,
+    multi_agent: bool = False,
 ) -> Diagnosis:
     window, pivot = incident_window(alert, time.time())
+    budget = Budget(JsonlSink[LlmCall](out / "llm_calls.jsonl"))
     model = ModelGateway(
         load_profile(CONFIG / "model_routes.toml"),
-        JsonlSink[LlmCall](out / "llm_calls.jsonl"),
+        budget,
         Cassettes.from_env(cassettes),
         Prices.load(CONFIG / "prices.toml"),
     )
@@ -63,7 +71,9 @@ async def run(
         )
         tools = ToolGateway(READ_TOOLS, ctx, JsonlSink[Evidence](out / "evidence.jsonl"))
         try:
-            return await investigate(alert, model, tools, metadata=metadata)
+            if not multi_agent:
+                return await investigate(alert, model, tools, metadata=metadata)
+            return await team.investigate_as_team(alert, model, tools, budget, metadata=metadata)
         finally:
             await model.aclose()
 
@@ -75,6 +85,9 @@ def main(argv: list[str] | None = None) -> int:
     inv.add_argument("--alert", type=Path, required=True)
     inv.add_argument("--out", type=Path, help="where to write results (default: beside the alert)")
     inv.add_argument("--cassettes", type=Path, help="model cassettes (default: <out>/cassettes)")
+    inv.add_argument(
+        "--multi-agent", action="store_true", help="Lead, parallel investigators and a verifier"
+    )
     args = parser.parse_args(argv)
 
     out: Path = args.out or args.alert.parent
@@ -83,7 +96,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         # The run is named after the alert's folder: in the gym, the scenario run
         metadata = {"run": args.alert.parent.name}
-        diagnosis = asyncio.run(run(alert, out, args.cassettes or out / "cassettes", metadata))
+        cassettes = args.cassettes or out / "cassettes"
+        diagnosis = asyncio.run(run(alert, out, cassettes, metadata, multi_agent=args.multi_agent))
     except InvestigationError as exc:
         sys.stderr.write(f"investigation failed: {exc}\n")
         return 2

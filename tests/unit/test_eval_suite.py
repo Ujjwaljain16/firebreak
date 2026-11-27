@@ -16,7 +16,7 @@ def _run_dir(tmp_path: Path) -> Path:
 
 
 def test_the_single_agent_is_registered() -> None:
-    assert {"heuristic", "single-agent"} <= set(AGENTS)
+    assert {"heuristic", "graph-walk", "single-agent", "multi-agent"} <= set(AGENTS)
 
 
 def test_a_diagnosis_and_the_wall_time_are_recorded(tmp_path: Path) -> None:

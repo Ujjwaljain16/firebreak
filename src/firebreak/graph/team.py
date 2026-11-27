@@ -12,7 +12,7 @@ are bounded, and any of them running out ends the run with what was found, marke
 """
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Literal, Required, TypedDict
 
 from langgraph.checkpoint.memory import InMemorySaver
@@ -31,6 +31,7 @@ from firebreak.graph.verifier import verdict_id, verify
 from firebreak.harness.budget import Budget
 from firebreak.harness.model_gateway import ModelGateway
 from firebreak.harness.tool_gateway import ToolGateway
+from firebreak.telemetry.tracing import span
 
 AGENT = "multi-agent-v1"
 MAX_ROUNDS = 4
@@ -271,3 +272,21 @@ def conclude(state: TeamState, tools: ToolGateway) -> Diagnosis:
     if latest is not None and latest.status == "verified" and cited:
         return Diagnosis(agent=AGENT, status="diagnosed", hypotheses=tuple(_ranked(cited)))
     return Diagnosis(agent=AGENT, status="inconclusive", hypotheses=tuple(_ranked(cited)))
+
+
+async def investigate_as_team(
+    alert: Mapping[str, Any],
+    model: ModelGateway,
+    tools: ToolGateway,
+    budget: Budget,
+    *,
+    metadata: Mapping[str, Any] | None = None,
+) -> Diagnosis:
+    """Run the whole team on one alert, traced as one investigation."""
+    graph = build(model, tools, budget)
+    meta = {"agent": AGENT, **(metadata or {})}
+    async with span("investigate", "chain", {"alert": brief_alert(alert)}, metadata=meta) as traced:
+        final = await graph.ainvoke({"alert": dict(alert)}, {"configurable": {"thread_id": "run"}})
+        diagnosis: Diagnosis = final["diagnosis"]
+        traced.finish({"diagnosis": diagnosis.model_dump(mode="json"), "budget": budget.status()})
+        return diagnosis

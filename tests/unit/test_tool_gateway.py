@@ -120,6 +120,7 @@ def test_tool_params_are_what_the_model_sees() -> None:
     ctx = ToolContext(None, None, None, WINDOW, pivot=1500)  # type: ignore[arg-type]
     params = ToolGateway(READ_TOOLS, ctx, sink).tool_params()
     assert [p["name"] for p in params] == [
+        "list_metrics",
         "query_metrics",
         "query_logs",
         "search_traces",
@@ -179,3 +180,32 @@ async def test_queries_cannot_leave_the_incident_window(tmp_path: Path) -> None:
     await gateway.call("query_metrics", {"promql": "up"})
     (url,) = seen
     assert (float(url.params["start"]), float(url.params["end"])) == (1000, 2000)
+
+
+async def test_list_metrics_hides_pipeline_series_and_filters(tmp_path: Path) -> None:
+    names = [
+        "otelcol_exporter_sent",
+        "up",
+        "scrape_duration_seconds",
+        "payment_charged_cents_total",
+        "checkout_order_amount_cents_total",
+        "http_server_request_duration_seconds_count",
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path.endswith("/api/v1/label/__name__/values")
+        assert float(request.url.params["start"]) == WINDOW.start  # pinned to the incident
+        return httpx.Response(200, json={"data": names})
+
+    sink: JsonlSink[Evidence] = JsonlSink(tmp_path / "evidence.jsonl")
+    gateway = ToolGateway(READ_TOOLS, _ctx(handler), sink)
+    everything = await gateway.call("list_metrics", {})
+    assert everything.evidence is not None
+    assert everything.evidence.summary["metrics"] == [
+        "checkout_order_amount_cents_total",
+        "http_server_request_duration_seconds_count",
+        "payment_charged_cents_total",
+    ]
+    cents = await gateway.call("list_metrics", {"contains": "cents"})
+    assert cents.evidence is not None
+    assert len(cents.evidence.summary["metrics"]) == 2

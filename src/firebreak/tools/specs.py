@@ -60,6 +60,24 @@ async def query_metrics(ctx: ToolContext, args: QueryMetrics) -> dict[str, Any]:
     return {"query": args.promql, **summarize_series(series, "service_name", floor=floor)}
 
 
+class ListMetrics(_Args):
+    contains: str = Field(default="", max_length=60)
+
+
+# The telemetry pipeline's own series: never where an incident is, and they crowd out the rest
+_PLUMBING = ("otel", "scrape_", "target_", "process_", "go_", "promhttp", "prometheus", "up")
+MAX_METRIC_NAMES = 80
+
+
+async def list_metrics(ctx: ToolContext, args: ListMetrics) -> dict[str, Any]:
+    names = [
+        n
+        for n in await ctx.prometheus.metric_names(ctx.window)
+        if not n.startswith(_PLUMBING) and args.contains.lower() in n.lower()
+    ]
+    return {"metrics": names[:MAX_METRIC_NAMES], "omitted": max(0, len(names) - MAX_METRIC_NAMES)}
+
+
 class QueryLogs(_Args):
     logql: str = Field(min_length=1, max_length=2000)
     limit: int = Field(default=400, ge=20, le=1000)
@@ -121,6 +139,15 @@ async def list_deploys(ctx: ToolContext, _args: ListDeploys) -> dict[str, Any]:
 
 
 READ_TOOLS: tuple[ToolSpec, ...] = (
+    ToolSpec(
+        "list_metrics",
+        "List the metrics that have data in the incident window, optionally only names "
+        "containing a substring. Use it to find business or service metrics beyond latency "
+        "and errors before querying them.",
+        ListMetrics,
+        list_metrics,
+        token_cap=800,
+    ),
     ToolSpec(
         "query_metrics",
         "Run a PromQL range query over the incident window. Returns each series' min, max, last "

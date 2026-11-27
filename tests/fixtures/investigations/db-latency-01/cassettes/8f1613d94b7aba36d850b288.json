@@ -7,10 +7,27 @@
     "messages": [
       {
         "role": "user",
-        "content": "Alert received:\n{\n \"status\": \"firing\",\n \"alerts\": [\n  {\n   \"labels\": {\n    \"alertname\": \"GatewayCheckoutSlow\",\n    \"service\": \"gateway\",\n    \"severity\": \"warning\"\n   },\n   \"annotations\": {\n    \"summary\": \"p95 latency of POST /api/checkout at the gateway is above 750 ms\",\n    \"value\": \"1.309\"\n   },\n   \"startsAt\": \"2026-11-25T20:37:28.037566Z\"\n  }\n ]\n}\nInvestigate it."
+        "content": "Alert received:\n{\n \"status\": \"firing\",\n \"alerts\": [\n  {\n   \"labels\": {\n    \"alertname\": \"GatewayCheckoutSlow\",\n    \"service\": \"gateway\",\n    \"severity\": \"warning\"\n   },\n   \"annotations\": {\n    \"summary\": \"p95 latency of POST /api/checkout at the gateway is above 750 ms\",\n    \"value\": \"1.280\"\n   },\n   \"startsAt\": \"2026-11-27T12:59:02.199219Z\"\n  }\n ]\n}\nInvestigate it."
       }
     ],
     "tools": [
+      {
+        "name": "list_metrics",
+        "description": "List the metrics that have data in the incident window, optionally only names containing a substring. Use it to find business or service metrics beyond latency and errors before querying them.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "contains": {
+              "default": "",
+              "maxLength": 60,
+              "title": "Contains",
+              "type": "string"
+            }
+          },
+          "title": "ListMetrics",
+          "type": "object"
+        }
+      },
       {
         "name": "query_metrics",
         "description": "Run a PromQL range query over the incident window. Returns each series' min, max, last value and its biggest step change (when, before, after, relative), most changed first. Group by service_name, e.g. sum by (service_name) (rate(...[1m])).",
@@ -213,16 +230,16 @@
     "fallbacks": false
   },
   "response": {
-    "id": "msg_8d6246eb57204cdda9846005",
+    "id": "msg_47d7399141b4455ca8cab940",
     "container": null,
     "content": [
       {
         "citations": null,
-        "text": "I'll start by gathering the overall picture: deploys, latency and error rates by service, and slow checkout traces.",
+        "text": "I'll start by checking latency and errors per service, recent deploys, and slow checkout traces.",
         "type": "text"
       },
       {
-        "id": "toolu_b4bd4a8198ef4e8a8f120bf1",
+        "id": "toolu_561755eb4f204c26ac5ca8f1",
         "caller": null,
         "input": {},
         "name": "list_deploys",
@@ -230,7 +247,7 @@
         "toolset_name": null
       },
       {
-        "id": "toolu_c21fe2b4457c43eb9c93c3f7",
+        "id": "toolu_4da2bb95cc82443b8e868b94",
         "caller": null,
         "input": {
           "promql": "histogram_quantile(0.95, sum by (service_name, le) (rate(http_server_request_duration_seconds_bucket[1m])))"
@@ -240,7 +257,7 @@
         "toolset_name": null
       },
       {
-        "id": "toolu_05cae144cbe847a2895d90c9",
+        "id": "toolu_0ffc191523ac4656bae8c3ad",
         "caller": null,
         "input": {
           "promql": "sum by (service_name) (rate(http_server_request_duration_seconds_count{http_response_status_code=~\"5..\"}[1m]))"
@@ -250,23 +267,21 @@
         "toolset_name": null
       },
       {
-        "id": "toolu_c28429fed4084e838cc45326",
-        "caller": null,
-        "input": {
-          "promql": "sum by (service_name) (rate(http_server_request_duration_seconds_count[1m]))"
-        },
-        "name": "query_metrics",
-        "type": "tool_use",
-        "toolset_name": null
-      },
-      {
-        "id": "toolu_92a94c5270994fce87db8d94",
+        "id": "toolu_4437c9a3f48d47caa9864d24",
         "caller": null,
         "input": {
           "traceql": "{ duration > 750ms }",
           "limit": 5
         },
         "name": "search_traces",
+        "type": "tool_use",
+        "toolset_name": null
+      },
+      {
+        "id": "toolu_fb9b5eaad978403c98b608f1",
+        "caller": null,
+        "input": {},
+        "name": "list_metrics",
         "type": "tool_use",
         "toolset_name": null
       }
@@ -284,7 +299,7 @@
       "cache_read_input_tokens": 0,
       "inference_geo": null,
       "input_tokens": 424,
-      "output_tokens": 185,
+      "output_tokens": 158,
       "output_tokens_details": null,
       "server_tool_use": null,
       "service_tier": null,

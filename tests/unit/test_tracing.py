@@ -86,6 +86,7 @@ async def test_an_investigation_traces_as_one_tree(
 
     tool_runs = [c for c in children if c["type"] == "tool"]
     assert {c["name"] for c in tool_runs} <= {
+        "list_metrics",
         "query_metrics",
         "query_logs",
         "search_traces",

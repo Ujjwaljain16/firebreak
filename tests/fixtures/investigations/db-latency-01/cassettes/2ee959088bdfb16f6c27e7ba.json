@@ -7,24 +7,24 @@
     "messages": [
       {
         "role": "user",
-        "content": "Alert received:\n{\n \"status\": \"firing\",\n \"alerts\": [\n  {\n   \"labels\": {\n    \"alertname\": \"GatewayCheckoutSlow\",\n    \"service\": \"gateway\",\n    \"severity\": \"warning\"\n   },\n   \"annotations\": {\n    \"summary\": \"p95 latency of POST /api/checkout at the gateway is above 750 ms\",\n    \"value\": \"1.309\"\n   },\n   \"startsAt\": \"2026-11-25T20:37:28.037566Z\"\n  }\n ]\n}\nInvestigate it."
+        "content": "Alert received:\n{\n \"status\": \"firing\",\n \"alerts\": [\n  {\n   \"labels\": {\n    \"alertname\": \"GatewayCheckoutSlow\",\n    \"service\": \"gateway\",\n    \"severity\": \"warning\"\n   },\n   \"annotations\": {\n    \"summary\": \"p95 latency of POST /api/checkout at the gateway is above 750 ms\",\n    \"value\": \"1.280\"\n   },\n   \"startsAt\": \"2026-11-27T12:59:02.199219Z\"\n  }\n ]\n}\nInvestigate it."
       },
       {
         "role": "assistant",
         "content": [
           {
             "type": "text",
-            "text": "I'll start by gathering the overall picture: deploys, latency and error rates by service, and slow checkout traces."
+            "text": "I'll start by checking latency and errors per service, recent deploys, and slow checkout traces."
           },
           {
             "type": "tool_use",
-            "id": "toolu_b4bd4a8198ef4e8a8f120bf1",
+            "id": "toolu_561755eb4f204c26ac5ca8f1",
             "name": "list_deploys",
             "input": {}
           },
           {
             "type": "tool_use",
-            "id": "toolu_c21fe2b4457c43eb9c93c3f7",
+            "id": "toolu_4da2bb95cc82443b8e868b94",
             "name": "query_metrics",
             "input": {
               "promql": "histogram_quantile(0.95, sum by (service_name, le) (rate(http_server_request_duration_seconds_bucket[1m])))"
@@ -32,7 +32,7 @@
           },
           {
             "type": "tool_use",
-            "id": "toolu_05cae144cbe847a2895d90c9",
+            "id": "toolu_0ffc191523ac4656bae8c3ad",
             "name": "query_metrics",
             "input": {
               "promql": "sum by (service_name) (rate(http_server_request_duration_seconds_count{http_response_status_code=~\"5..\"}[1m]))"
@@ -40,20 +40,18 @@
           },
           {
             "type": "tool_use",
-            "id": "toolu_c28429fed4084e838cc45326",
-            "name": "query_metrics",
-            "input": {
-              "promql": "sum by (service_name) (rate(http_server_request_duration_seconds_count[1m]))"
-            }
-          },
-          {
-            "type": "tool_use",
-            "id": "toolu_92a94c5270994fce87db8d94",
+            "id": "toolu_4437c9a3f48d47caa9864d24",
             "name": "search_traces",
             "input": {
               "traceql": "{ duration > 750ms }",
               "limit": 5
             }
+          },
+          {
+            "type": "tool_use",
+            "id": "toolu_fb9b5eaad978403c98b608f1",
+            "name": "list_metrics",
+            "input": {}
           }
         ]
       },
@@ -62,33 +60,50 @@
         "content": [
           {
             "type": "tool_result",
-            "tool_use_id": "toolu_b4bd4a8198ef4e8a8f120bf1",
-            "content": "{\"evidence_id\":\"ev-1bc48e1f\",\"summary\":{\"deploys\":[{\"at\":1795638965,\"service\":\"checkout\",\"version\":\"1.4.2\",\"previous_version\":\"1.4.0\"},{\"at\":1795639119,\"service\":\"checkout\",\"version\":\"1.4.0\",\"previous_version\":\"1.4.2\"}]}}"
+            "tool_use_id": "toolu_561755eb4f204c26ac5ca8f1",
+            "content": "{\"evidence_id\":\"ev-1bc48e1f\",\"summary\":{\"deploys\":[{\"at\":1795784276,\"service\":\"checkout\",\"version\":\"1.4.2\",\"previous_version\":\"1.4.0\"},{\"at\":1795784413,\"service\":\"checkout\",\"version\":\"1.4.0\",\"previous_version\":\"1.4.2\"}]}}"
           },
           {
             "type": "tool_result",
-            "tool_use_id": "toolu_c21fe2b4457c43eb9c93c3f7",
-            "content": "{\"evidence_id\":\"ev-e74e4088\",\"summary\":{\"query\":\"histogram_quantile(0.95, sum by (service_name, le) (rate(http_server_request_duration_seconds_bucket[1m])))\",\"series\":[{\"service_name\":\"payment\",\"min\":0.0222,\"max\":0.9976,\"last\":0.9938,\"change\":{\"at\":1795639018,\"before\":0.02292,\"after\":0.9863,\"relative\":42.03}},{\"service_name\":\"gateway\",\"min\":0.03498,\"max\":0.9639,\"last\":0.9639,\"change\":{\"at\":1795639033,\"before\":0.03787,\"after\":0.9508,\"relative\":24.11}},{\"service_name\":\"checkout\",\"min\":0.04596,\"max\":1.281,\"last\":1.155,\"change\":{\"at\":1795639018,\"before\":0.04705,\"after\":1.114,\"relative\":22.68}},{\"service_name\":\"cart\",\"min\":0.005152,\"max\":0.007957,\"last\":0.005314,\"change\":{\"at\":1795639063,\"before\":0.006393,\"after\":0.005251,\"relative\":-0.1787}}],\"omitted_series\":0}}"
+            "tool_use_id": "toolu_4da2bb95cc82443b8e868b94",
+            "content": "{\"evidence_id\":\"ev-e74e4088\",\"summary\":{\"query\":\"histogram_quantile(0.95, sum by (service_name, le) (rate(http_server_request_duration_seconds_bucket[1m])))\",\"series\":[{\"service_name\":\"payment\",\"min\":0.0315,\"max\":1.025,\"last\":0.9988,\"change\":{\"at\":1795784282,\"before\":0.03566,\"after\":0.9758,\"relative\":26.37}},{\"service_name\":\"checkout\",\"min\":0.05556,\"max\":1.894,\"last\":1.894,\"change\":{\"at\":1795784282,\"before\":0.06139,\"after\":1.414,\"relative\":22.03}},{\"service_name\":\"gateway\",\"min\":0.00975,\"max\":0.9832,\"last\":0.9832,\"change\":{\"at\":1795784342,\"before\":0.05341,\"after\":0.9602,\"relative\":16.98}},{\"service_name\":\"cart\",\"min\":0.00475,\"max\":0.009365,\"last\":0.007813,\"change\":{\"at\":1795784267,\"before\":0.007734,\"after\":0.008725,\"relative\":0.1281}}],\"omitted_series\":0}}"
           },
           {
             "type": "tool_result",
-            "tool_use_id": "toolu_05cae144cbe847a2895d90c9",
-            "content": "{\"evidence_id\":\"ev-9678aec1\",\"summary\":{\"query\":\"sum by (service_name) (rate(http_server_request_duration_seconds_count{http_response_status_code=~\\\"5..\\\"}[1m]))\",\"series\":[{\"service_name\":\"gateway\",\"min\":0.0,\"max\":0.1091,\"last\":0.0,\"change\":{\"at\":1795638973,\"before\":0.0,\"after\":0.04364,\"relative\":4.364}},{\"service_name\":\"cart\",\"min\":0.0,\"max\":0.0,\"last\":0.0,\"change\":{\"at\":1795638958,\"before\":0.0,\"after\":0.0,\"relative\":0.0}},{\"service_name\":\"checkout\",\"min\":0.0,\"max\":0.0,\"last\":0.0,\"change\":{\"at\":1795638958,\"before\":0.0,\"after\":0.0,\"relative\":0.0}},{\"service_name\":\"payment\",\"min\":0.0,\"max\":0.0,\"last\":0.0,\"change\":{\"at\":1795638958,\"before\":0.0,\"after\":0.0,\"relative\":0.0}}],\"omitted_series\":0}}"
+            "tool_use_id": "toolu_0ffc191523ac4656bae8c3ad",
+            "content": "{\"evidence_id\":\"ev-9678aec1\",\"summary\":{\"query\":\"sum by (service_name) (rate(http_server_request_duration_seconds_count{http_response_status_code=~\\\"5..\\\"}[1m]))\",\"series\":[{\"service_name\":\"gateway\",\"min\":0.0,\"max\":0.0,\"last\":0.0,\"change\":{\"at\":1795784327,\"before\":0.0,\"after\":0.0,\"relative\":0.0}}],\"omitted_series\":0}}"
           },
           {
             "type": "tool_result",
-            "tool_use_id": "toolu_c28429fed4084e838cc45326",
-            "content": "{\"evidence_id\":\"ev-8df74117\",\"summary\":{\"query\":\"sum by (service_name) (rate(http_server_request_duration_seconds_count[1m]))\",\"series\":[{\"service_name\":\"gateway\",\"min\":0.1458,\"max\":19.75,\"last\":19.75,\"change\":{\"at\":1795638958,\"before\":4.57,\"after\":18.96,\"relative\":3.149}},{\"service_name\":\"cart\",\"min\":0.0,\"max\":24.64,\"last\":24.57,\"change\":{\"at\":1795638958,\"before\":6.141,\"after\":23.46,\"relative\":2.82}},{\"service_name\":\"payment\",\"min\":0.0,\"max\":4.926,\"last\":4.926,\"change\":{\"at\":1795638958,\"before\":1.275,\"after\":4.626,\"relative\":2.627}},{\"service_name\":\"checkout\",\"min\":0.0,\"max\":5.007,\"last\":4.89,\"change\":{\"at\":1795638958,\"before\":1.272,\"after\":4.553,\"relative\":2.579}}],\"omitted_series\":0}}"
+            "tool_use_id": "toolu_4437c9a3f48d47caa9864d24",
+            "content": "{\"evidence_id\":\"ev-3c6b6bee\",\"summary\":{\"query\":\"{ duration > 750ms }\",\"traces\":[{\"trace_id\":\"1226d20a9c4196f415bb759811c1ef90\",\"root\":\"gateway POST /api/checkout\",\"start\":1795784380,\"duration_ms\":990.0},{\"trace_id\":\"7abd3d092138ea68ac4a08527058af6\",\"root\":\"gateway POST /api/checkout\",\"start\":1795784389,\"duration_ms\":988.0},{\"trace_id\":\"b6e228ef714c2f305cdc6ac16048472\",\"root\":\"gateway POST /api/checkout\",\"start\":1795784388,\"duration_ms\":905.0},{\"trace_id\":\"b52aa8886daf215d320a6ec0b5ec151\",\"root\":\"gateway POST /api/checkout\",\"start\":1795784378,\"duration_ms\":904.0},{\"trace_id\":\"18d337cce101e73cddec91f4901d42f\",\"root\":\"gateway POST /api/checkout\",\"start\":1795784389,\"duration_ms\":870.0}]}}"
           },
           {
             "type": "tool_result",
-            "tool_use_id": "toolu_92a94c5270994fce87db8d94",
-            "content": "{\"evidence_id\":\"ev-3c6b6bee\",\"summary\":{\"query\":\"{ duration > 750ms }\",\"traces\":[{\"trace_id\":\"1176ffdabd392a1a84a2faa82441f425\",\"root\":\"gateway POST /api/checkout\",\"start\":1795639089,\"duration_ms\":1107.0},{\"trace_id\":\"1b0b6b42c51939a63d40c264e668401f\",\"root\":\"gateway POST /api/checkout\",\"start\":1795639089,\"duration_ms\":916.0},{\"trace_id\":\"1dea9c0ff279fe316e64f972a50da976\",\"root\":\"gateway POST /api/checkout\",\"start\":1795639092,\"duration_ms\":899.0},{\"trace_id\":\"33d992d52853586f4fc30fcb0d365363\",\"root\":\"gateway POST /api/checkout\",\"start\":1795639090,\"duration_ms\":879.0},{\"trace_id\":\"25d0a359a1ffb6442cf9cf9d8c6808e1\",\"root\":\"gateway POST /api/checkout\",\"start\":1795639089,\"duration_ms\":867.0}]}}"
+            "tool_use_id": "toolu_fb9b5eaad978403c98b608f1",
+            "content": "{\"evidence_id\":\"ev-3bcd01b6\",\"summary\":{\"metrics\":[\"checkout_order_value_total\",\"db_client_connection_wait_time_seconds_bucket\",\"db_client_connection_wait_time_seconds_count\",\"db_client_connection_wait_time_seconds_sum\",\"db_client_operation_duration_seconds_bucket\",\"db_client_operation_duration_seconds_count\",\"db_client_operation_duration_seconds_sum\",\"db_client_response_returned_rows_bucket\",\"db_client_response_returned_rows_count\",\"db_client_response_returned_rows_sum\",\"http_client_request_duration_seconds_bucket\",\"http_client_request_duration_seconds_count\",\"http_client_request_duration_seconds_sum\",\"http_server_active_requests\",\"http_server_request_body_size_bytes_bucket\",\"http_server_request_body_size_bytes_count\",\"http_server_request_body_size_bytes_sum\",\"http_server_request_duration_seconds_bucket\",\"http_server_request_duration_seconds_count\",\"http_server_request_duration_seconds_sum\",\"http_server_response_body_size_bytes_bucket\",\"http_server_response_body_size_bytes_count\",\"http_server_response_body_size_bytes_sum\",\"payment_charge_amount_total\",\"traces_service_graph_request_client_seconds_bucket\",\"traces_service_graph_request_client_seconds_count\",\"traces_service_graph_request_client_seconds_sum\",\"traces_service_graph_request_failed_total\",\"traces_service_graph_request_server_seconds_bucket\",\"traces_service_graph_request_server_seconds_count\",\"traces_service_graph_request_server_seconds_sum\",\"traces_service_graph_request_total\",\"traces_spanmetrics_calls_total\",\"traces_spanmetrics_latency_bucket\",\"traces_spanmetrics_latency_count\",\"traces_spanmetrics_latency_sum\",\"traces_spanmetrics_size_total\"],\"omitted\":0}}"
           }
         ]
       }
     ],
     "tools": [
+      {
+        "name": "list_metrics",
+        "description": "List the metrics that have data in the incident window, optionally only names containing a substring. Use it to find business or service metrics beyond latency and errors before querying them.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "contains": {
+              "default": "",
+              "maxLength": 60,
+              "title": "Contains",
+              "type": "string"
+            }
+          },
+          "title": "ListMetrics",
+          "type": "object"
+        }
+      },
       {
         "name": "query_metrics",
         "description": "Run a PromQL range query over the incident window. Returns each series' min, max, last value and its biggest step change (when, before, after, relative), most changed first. Group by service_name, e.g. sum by (service_name) (rate(...[1m])).",
@@ -291,49 +306,59 @@
     "fallbacks": false
   },
   "response": {
-    "id": "msg_e3c3bcf215f94f8f9eacc7de",
+    "id": "msg_237c580479d04898b2d9e824",
     "container": null,
     "content": [
       {
         "citations": null,
-        "text": "Payment's p95 jumped 42x (23 ms to 986 ms), and checkout and gateway went up at about the same time. Traffic tripled across all services at 1795638958, about a minute before the latency change. There was also a checkout deploy (1.4.2) that was rolled back. Next I'll check where the time goes in a slow trace and what payment's logs show.",
+        "text": "Payment p95 jumped about 26x at the same moment as checkout's, 6 s after the checkout 1.4.2 deploy. Latency has stayed high even though 1.4.2 was rolled back at 1795784413. I'll look at a slow trace to see where the time goes, check payment's own dependencies (DB and outbound HTTP), and look at payment and checkout logs.",
         "type": "text"
       },
       {
-        "id": "toolu_9b763087ae4b4db4a8c9a3f0",
+        "id": "toolu_d3897fa82e3f4670be477101",
         "caller": null,
         "input": {
-          "trace_id": "1176ffdabd392a1a84a2faa82441f425"
+          "trace_id": "1226d20a9c4196f415bb759811c1ef90"
         },
         "name": "get_trace",
         "type": "tool_use",
         "toolset_name": null
       },
       {
-        "id": "toolu_deca5e78b91d48798dbf74f8",
+        "id": "toolu_37b77e59a5ba4b93a077a476",
         "caller": null,
         "input": {
-          "trace_id": "1b0b6b42c51939a63d40c264e668401f"
+          "promql": "histogram_quantile(0.95, sum by (service_name, le) (rate(db_client_operation_duration_seconds_bucket[1m])))"
         },
-        "name": "get_trace",
+        "name": "query_metrics",
         "type": "tool_use",
         "toolset_name": null
       },
       {
-        "id": "toolu_ba0c808e6f5b41a8bf12b238",
+        "id": "toolu_689b126ddc9540508f54524a",
         "caller": null,
         "input": {
-          "logql": "{service_name=\"payment\"}"
+          "promql": "histogram_quantile(0.95, sum by (service_name, le) (rate(db_client_connection_wait_time_seconds_bucket[1m])))"
         },
-        "name": "query_logs",
+        "name": "query_metrics",
         "type": "tool_use",
         "toolset_name": null
       },
       {
-        "id": "toolu_7fe32d1138924bbda4ad11ee",
+        "id": "toolu_71f861faa8b746ce8e662b16",
         "caller": null,
         "input": {
-          "logql": "{service_name=\"checkout\"}"
+          "promql": "sum by (service_name) (rate(http_server_request_duration_seconds_count[1m]))"
+        },
+        "name": "query_metrics",
+        "type": "tool_use",
+        "toolset_name": null
+      },
+      {
+        "id": "toolu_c1e2752c5c904733ad355c82",
+        "caller": null,
+        "input": {
+          "logql": "{service_name=~\"payment|checkout\"}"
         },
         "name": "query_logs",
         "type": "tool_use",
@@ -352,8 +377,8 @@
       "cache_creation_input_tokens": null,
       "cache_read_input_tokens": 0,
       "inference_geo": null,
-      "input_tokens": 1662,
-      "output_tokens": 174,
+      "input_tokens": 1757,
+      "output_tokens": 246,
       "output_tokens_details": null,
       "server_tool_use": null,
       "service_tier": null,

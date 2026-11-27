@@ -19,7 +19,7 @@ SUBMIT = "submit_findings"
 MAX_STEPS = 6  # one question, one signal: a few queries, then report
 
 SIGNAL_TOOLS: dict[Signal, tuple[str, ...]] = {
-    "metrics": ("query_metrics",),
+    "metrics": ("list_metrics", "query_metrics"),
     "logs": ("query_logs",),
     "traces": ("search_traces", "get_trace"),
     "changes": ("list_deploys",),

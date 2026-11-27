@@ -21,6 +21,8 @@ log = logging.getLogger(SERVICE)
 CART_URL = os.environ["CART_URL"]
 PAYMENT_URL = os.environ["PAYMENT_URL"]
 UPSTREAM_TIMEOUT_S = float(os.environ.get("UPSTREAM_TIMEOUT_S", "5"))
+# Cart answers in milliseconds, so checkout gives up on it far sooner than on payment
+CART_TIMEOUT_S = float(os.environ.get("CART_TIMEOUT_S", "0.5"))
 # Set per release (gym/releases.yaml). "per_item" re-reads the cart once per line item before
 # charging: an N+1 regression that only shows up as extra cart calls and latency.
 PRICE_CHECK_MODE = os.environ.get("PRICE_CHECK_MODE", "per_cart")
@@ -56,7 +58,7 @@ async def place_order(req: OrderRequest) -> dict[str, Any]:
         raise HTTPException(status_code=500, detail="order could not be placed")
 
     try:
-        cart_resp = await http.get(f"{CART_URL}/carts/{req.cart_id}")
+        cart_resp = await http.get(f"{CART_URL}/carts/{req.cart_id}", timeout=CART_TIMEOUT_S)
     except httpx.HTTPError as exc:
         log.error(
             "order failed: cart unreachable (%s)", type(exc).__name__, extra={"order_id": order_id}
@@ -73,7 +75,7 @@ async def place_order(req: OrderRequest) -> dict[str, Any]:
 
     if PRICE_CHECK_MODE == "per_item":
         for _ in cart["items"]:
-            recheck = await http.get(f"{CART_URL}/carts/{req.cart_id}")
+            recheck = await http.get(f"{CART_URL}/carts/{req.cart_id}", timeout=CART_TIMEOUT_S)
             if recheck.status_code != 200:
                 log.error("order failed: price check returned %s", recheck.status_code)
                 raise HTTPException(status_code=502, detail="cart unavailable")

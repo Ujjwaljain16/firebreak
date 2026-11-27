@@ -110,3 +110,18 @@ def test_runner_classifies_server_errors() -> None:
     assert stats.sent > 0
     assert stats.server_errors == stats.sent
     assert stats.ok == 0
+
+
+def test_a_legacy_client_leaves_the_shopper_traffic_unchanged() -> None:
+    shoppers = list(plan(rps=20, seed=5, duration_s=300))
+    mixed = list(plan(rps=20, seed=5, duration_s=300, legacy_rps=30))
+    assert [r for r in mixed if r.action != "recommendations"] == shoppers
+    legacy = [r for r in mixed if r.action == "recommendations"]
+    assert abs(len(legacy) - 9000) / 9000 < 0.05
+    assert [r.at_s for r in mixed] == sorted(r.at_s for r in mixed)
+    # A stale app asking about carts it remembers, never the shoppers' own
+    assert all(r.cart_id.startswith("app-") for r in legacy)
+
+
+def test_no_legacy_client_by_default() -> None:
+    assert all(r.action != "recommendations" for r in itertools.islice(plan(50, seed=3), 5000))

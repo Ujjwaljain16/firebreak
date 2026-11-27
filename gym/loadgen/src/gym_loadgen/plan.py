@@ -4,12 +4,13 @@ Arrival times and actions depend only on the seed, never on responses, so the sa
 the same request sequence. That keeps scenario runs comparable across commits.
 """
 
+import heapq
 import random
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Literal
 
-type Action = Literal["add_item", "view_cart", "checkout"]
+type Action = Literal["add_item", "view_cart", "checkout", "recommendations"]
 
 CATALOG: tuple[tuple[str, int], ...] = (
     ("SKU-1001", 1299),
@@ -20,6 +21,7 @@ CATALOG: tuple[tuple[str, int], ...] = (
 )
 MIX: dict[Action, float] = {"add_item": 0.5, "view_cart": 0.25, "checkout": 0.25}
 MAX_OPEN_CARTS = 50
+LEGACY_CARTS = 500  # cart ids the outdated app still remembers
 # Above the checkout share of the mix, so carts accumulate up to the cap instead of running dry
 # (an empty pool forces add_item and would skew the mix).
 NEW_CART_P = 0.6
@@ -35,8 +37,35 @@ class PlannedRequest:
     unit_price_cents: int | None = None
 
 
-def plan(rps: float, seed: int, duration_s: float | None = None) -> Iterator[PlannedRequest]:
-    """Poisson arrivals at `rps`, each a step in some shopper's cart journey."""
+def plan(
+    rps: float, seed: int, duration_s: float | None = None, legacy_rps: float = 0.0
+) -> Iterator[PlannedRequest]:
+    """Poisson arrivals at `rps`, each a step in some shopper's cart journey.
+
+    `legacy_rps` adds an outdated app that still asks for cart recommendations, a feature that
+    has been retired. It has its own random stream, so shopper traffic for a seed is the same
+    with or without it.
+    """
+    if legacy_rps <= 0:
+        return _shoppers(rps, seed, duration_s)
+    return heapq.merge(
+        _shoppers(rps, seed, duration_s),
+        _legacy_app(legacy_rps, seed, duration_s),
+        key=lambda r: r.at_s,
+    )
+
+
+def _legacy_app(rps: float, seed: int, duration_s: float | None) -> Iterator[PlannedRequest]:
+    rng = random.Random(f"legacy-{seed}")  # noqa: S311 - traffic simulation, not security
+    t = 0.0
+    while True:
+        t += rng.expovariate(rps)
+        if duration_s is not None and t >= duration_s:
+            return
+        yield PlannedRequest(t, "recommendations", f"app-{rng.randrange(LEGACY_CARTS)}")
+
+
+def _shoppers(rps: float, seed: int, duration_s: float | None) -> Iterator[PlannedRequest]:
     if rps <= 0:
         raise ValueError("rps must be positive")
     rng = random.Random(seed)  # noqa: S311 - traffic simulation, not security

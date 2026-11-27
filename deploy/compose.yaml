@@ -177,6 +177,7 @@ services:
       LOAD_RPS: ${LOAD_RPS:-10}
       LOAD_DURATION_S: ${LOAD_DURATION_S:-0}
       LOAD_SEED: ${LOAD_SEED:-1}
+      LOAD_LEGACY_RPS: ${LOAD_LEGACY_RPS:-0}
     mem_limit: 128m
     depends_on:
       gateway: { condition: service_healthy }

@@ -72,6 +72,8 @@ async def _send(client: httpx.AsyncClient, req: PlannedRequest, stats: Stats) ->
             resp = await client.post(f"/api/carts/{req.cart_id}/items", json=item)
         elif req.action == "view_cart":
             resp = await client.get(f"/api/carts/{req.cart_id}")
+        elif req.action == "recommendations":
+            resp = await client.get(f"/api/carts/{req.cart_id}/recommendations")
         else:
             resp = await client.post("/api/checkout", json={"cart_id": req.cart_id})
     except httpx.HTTPError:
@@ -91,6 +93,7 @@ async def run(
     seed: int,
     duration_s: float | None,
     max_in_flight: int = 200,
+    legacy_rps: float = 0.0,
     report_every_s: float = 10.0,
     timeout_s: float = 10.0,
     transport: httpx.AsyncBaseTransport | None = None,
@@ -114,7 +117,7 @@ async def run(
         # on it keeps the rate Prometheus sees equal to the target.
         start = time.time()
         next_report = report_every_s
-        for req in plan(rps, seed, duration_s):
+        for req in plan(rps, seed, duration_s, legacy_rps):
             if stop.is_set():
                 break
             # Waits of at most 1 s, re-checked, so a backwards clock step can't stall the schedule

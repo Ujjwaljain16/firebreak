@@ -81,6 +81,15 @@ class Prometheus:
     def __init__(self, client: httpx.AsyncClient, base_url: str) -> None:
         self._client, self._base = client, base_url.rstrip("/")
 
+    async def metric_names(self, window: Window) -> list[str]:
+        """Names of every metric with samples inside the window."""
+        data = await _get(
+            self._client,
+            f"{self._base}/api/v1/label/__name__/values",
+            {"start": window.start, "end": window.end},
+        )
+        return sorted(str(n) for n in cast(list[Any], data.get("data", [])))
+
     async def range(self, expr: str, window: Window, step_s: float = 15.0) -> list[Series]:
         data = await _get(
             self._client,

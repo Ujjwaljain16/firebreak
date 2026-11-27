@@ -71,6 +71,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | D-055 | Multi-agent moves to M3 on a gym-v1 whose scenarios must defeat two no-AI baselines; durability becomes M4 | Accepted | M3 |
 | D-056 | Graph-walk baseline (fixes the heuristic's propagation miss); G3 leak test; gym DB renamed `payments`; fresh volumes on `up` | Accepted | M3 |
 | D-057 | gym-v1 noisy-neighbour + timeout-mismatch (both rules fooled in trials); the Lead/investigators/Verifier team | Accepted | M3 |
+| D-058 | G2 passed: noisy-neighbour and timeout-mismatch, both baselines 0/5 AC@1 (AC@3 100%) | Accepted | M3 |
 | P-001 | Log template mining: drain3 vs in-house | Resolved by D-048 | M2 |
 | P-002 | Second model provider for fallback | Pending | M2/M3 |
 | P-003 | Embedding model + whether a reranker earns its place | Pending | M6 |
@@ -663,6 +664,20 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - M3.6's "a full multi-agent investigation of db-latency-01 replays from cassettes" needs one live recorded team run;
   - M3.8's experiments need an unattended model route (D-055).
 - **Revisit when:** the M3.8 pilot measures the team's real calls and tokens per incident (reset the budget defaults), or a scenario shows the Lead stalling on a board that is actually converging.
+
+## D-058: G2 verdict, both hard scenarios defeat both classical baselines
+- **Date:** 2026-11-27 · **Status:** Accepted
+- **Result** (`evals/reports/20261127T1222Z-gym-v1-comparison.md`; laptop, all runs scored, drift ≤1%; both baselines on the same 10 incidents):
+
+  | Scenario | heuristic-v1 AC@1 | graph-walk-v1 AC@1 | What they blamed |
+  |---|---|---|---|
+  | noisy-neighbour-01 | **0/5** | **0/5** | gateway / cart every time (truth: payment) |
+  | timeout-mismatch-01 | **0/5** | **0/5** | gateway / checkout every time (truth: cart) |
+
+- **Decision:** both scenarios pass G2 (bar: AC@1 ≤ 1/5). With G1 (oracle tests) and G3 (leak gate) already passing, they are gym-v1's first two hard scenarios.
+- **Nuance, recorded so it isn't overclaimed:** both baselines put the true cause in their top three every time (AC@3 100%). They notice the right service but rank it below the loud symptom. The scenarios are hard at top-1, which is what a diagnosis is judged on; they are not cases where the cause is invisible to rules.
+- **Not run yet:** the control set (gym-v0) ×5 for graph-walk was paused after starting, to free the gym for the multi-agent pilot. It's still owed for M3.2's done-when.
+- **Revisit when:** the remaining candidates are trialled; anything that passes G1–G3 joins these two before the freeze.
 
 ---
 

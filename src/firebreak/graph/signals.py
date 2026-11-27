@@ -79,6 +79,10 @@ class InvestigatorResult(BaseModel):
     findings: tuple[Finding, ...] = ()
     notes: str = ""
 
+    @property
+    def id(self) -> str:
+        return self.task_id
+
 
 def _accept(
     payload: Mapping[str, Any], task: InvestigationTask, tools: ToolGateway

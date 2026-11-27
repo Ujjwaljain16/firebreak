@@ -1,0 +1,273 @@
+# LangGraph ships without type stubs; strict checks stay on for everything else in this file
+# pyright: reportMissingTypeStubs=false, reportUnknownMemberType=false
+
+"""The multi-agent investigation: a Lead, parallel signal investigators, and a Verifier.
+
+lead -> (Send x k) investigators -> lead -> ... -> verifier -> diagnosis (report §9.1)
+
+The Lead never reads telemetry. It keeps a small board of hypotheses and, each round, asks up
+to MAX_TASKS focused questions that run in parallel. When it's confident, the Verifier tries to
+break the top hypothesis; a refuted one goes back to the Lead. Rounds, stalls and the budget
+are bounded, and any of them running out ends the run with what was found, marked inconclusive.
+"""
+
+import json
+from collections.abc import Sequence
+from typing import Annotated, Any, Literal, Required, TypedDict
+
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import Send
+from pydantic import BaseModel, ConfigDict, Field
+
+from firebreak.domain.diagnosis import Diagnosis, Hypothesis
+from firebreak.domain.investigation import Finding, InvestigationTask, Signal, Verdict
+from firebreak.graph.investigator import brief_alert
+from firebreak.graph.loop import user
+from firebreak.graph.signals import InvestigatorResult, run_investigator
+from firebreak.graph.state import owned, upsert_by_id
+from firebreak.graph.verifier import verdict_id, verify
+from firebreak.harness.budget import Budget
+from firebreak.harness.model_gateway import ModelGateway
+from firebreak.harness.tool_gateway import ToolGateway
+
+AGENT = "multi-agent-v1"
+MAX_ROUNDS = 4
+MAX_TASKS = 4
+MAX_HYPOTHESES = 5
+STALL_ROUNDS = 2
+
+LEAD_SYSTEM = """\
+You are the lead investigator of an incident investigation team for a small e-commerce system. \
+You don't query telemetry yourself: you direct specialist investigators (metrics, logs, traces, \
+changes), each answering one focused question per task, and you reason over their findings.
+
+Each round:
+- Keep a board of at most 5 hypotheses (service, fault_class, confidence, a one-line summary, \
+and the evidence_ids from findings that support it), most likely first.
+- Ask up to 4 new, specific questions that would most change your board, choosing the signal \
+that can answer each. Prefer questions that separate competing hypotheses.
+- Then choose what happens next: "investigate" (run your questions), "verify" (your top \
+hypothesis is well supported and should be tested by the verifier), "no_fault" (the evidence \
+shows the alert is not an incident: nothing users depend on is degraded), or "escalate" (you \
+can't make progress).
+
+An incident means users are being hurt or are about to be: errors, slow or failed requests, or \
+a resource running out. The loudest symptom is often not the cause: follow the evidence to \
+where the problem starts, and treat changes that don't explain the symptom as possible red \
+herrings. Cite only evidence_ids that appear in the findings.
+"""
+
+
+class _Question(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    signal: Signal
+    question: str = Field(min_length=1, max_length=500)
+    services: list[str] = Field(default_factory=list[str])
+
+
+class LeadDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    hypotheses: list[Hypothesis] = Field(default_factory=list[Hypothesis], max_length=8)
+    questions: list[_Question] = Field(default_factory=list[_Question], max_length=8)
+    next: Literal["investigate", "verify", "no_fault", "escalate"]
+    rationale: str = Field(default="", max_length=800)
+
+
+class TeamState(TypedDict, total=False):
+    alert: Required[dict[str, Any]]
+    round: int
+    hypotheses: list[Hypothesis]
+    tasks: list[InvestigationTask]  # this round's dispatch
+    asked: Annotated[list[InvestigationTask], upsert_by_id]  # every question ever dispatched
+    findings: Annotated[list[Finding], upsert_by_id]
+    results: Annotated[list[InvestigatorResult], upsert_by_id]
+    verdicts: Annotated[list[Verdict], upsert_by_id]
+    next: str
+    stalls: int
+    escalation: str
+    rationale: str
+    diagnosis: Diagnosis
+
+
+class InvestigatorInput(TypedDict):
+    task: InvestigationTask
+    context: str
+
+
+def _board(hypotheses: Sequence[Hypothesis]) -> frozenset[tuple[str, str]]:
+    return frozenset((h.service, h.fault_class) for h in hypotheses)
+
+
+def _lead_brief(state: TeamState, budget: Budget) -> str:
+    results = {r.task_id: r for r in state.get("results", [])}
+    asked = [
+        {
+            "signal": t.signal,
+            "question": t.question,
+            "status": results[t.id].status if t.id in results else "pending",
+            "findings": [
+                {"claim": f.claim, "evidence_ids": list(f.evidence_ids)}
+                for f in state.get("findings", [])
+                if f.task_id == t.id
+            ],
+            **({"notes": results[t.id].notes} if t.id in results and results[t.id].notes else {}),
+        }
+        for t in state.get("asked", [])
+    ]
+    brief = {
+        "alert": brief_alert(state["alert"]),
+        "round": state.get("round", 0) + 1,
+        "max_rounds": MAX_ROUNDS,
+        "budget": budget.status(),
+        "hypotheses": [h.model_dump(mode="json") for h in state.get("hypotheses", [])],
+        "questions_asked_so_far": asked,
+        "verdicts": [v.model_dump(mode="json") for v in state.get("verdicts", [])],
+    }
+    return "Investigation state:\n" + json.dumps(brief, indent=1)
+
+
+def _ranked(hypotheses: Sequence[Hypothesis]) -> list[Hypothesis]:
+    return sorted(hypotheses, key=lambda h: -h.confidence)[:MAX_HYPOTHESES]
+
+
+def build(
+    model: ModelGateway, tools: ToolGateway, budget: Budget
+) -> CompiledStateGraph[Any, Any, Any, Any]:
+    lead_fields = {
+        "round",
+        "hypotheses",
+        "tasks",
+        "asked",
+        "next",
+        "stalls",
+        "escalation",
+        "rationale",
+    }
+
+    @owned("lead", lead_fields)
+    async def lead(state: TeamState) -> dict[str, Any]:
+        round_ = state.get("round", 0) + 1
+        if why := budget.exhausted():
+            return {"round": round_, "next": "escalate", "escalation": why}
+        if round_ > MAX_ROUNDS:
+            return {
+                "round": round_,
+                "next": "escalate",
+                "escalation": f"no verified diagnosis within {MAX_ROUNDS} rounds",
+            }
+        decision = await model.structured(
+            tier="reasoning",
+            role="lead",
+            system=LEAD_SYSTEM,
+            messages=[user(_lead_brief(state, budget))],
+            output=LeadDecision,
+            tool_name="decide",
+            tool_description="Record this round's hypotheses, questions and next step.",
+        )
+        hypotheses = _ranked(decision.hypotheses)
+        asked = {t.id for t in state.get("asked", [])}
+        tasks = [
+            t
+            for q in decision.questions[:MAX_TASKS]
+            if (
+                t := InvestigationTask.create(
+                    signal=q.signal, question=q.question, services=tuple(q.services)
+                )
+            ).id
+            not in asked
+        ]
+        update: dict[str, Any] = {
+            "round": round_,
+            "hypotheses": hypotheses,
+            "tasks": tasks,
+            "asked": tasks,
+            "next": decision.next,
+            "rationale": decision.rationale,
+            "stalls": 0,
+        }
+        if decision.next == "investigate":
+            unchanged = _board(hypotheses) == _board(state.get("hypotheses", []))
+            stalls = state.get("stalls", 0) + 1 if (unchanged or not tasks) else 0
+            update["stalls"] = stalls
+            if stalls >= STALL_ROUNDS:
+                update |= {"next": "escalate", "escalation": "stalled: no new progress"}
+            elif not tasks:
+                update["next"] = "verify" if hypotheses else "escalate"
+        if update["next"] == "verify" and not hypotheses:
+            update |= {"next": "escalate", "escalation": "asked to verify with no hypothesis"}
+        return update
+
+    def after_lead(state: TeamState) -> list[Send] | str:
+        match state.get("next"):
+            case "investigate":
+                context = "Alert:\n" + json.dumps(brief_alert(state["alert"]), indent=1)
+                return [
+                    Send("investigator", InvestigatorInput(task=t, context=context))
+                    for t in state.get("tasks", [])
+                ]
+            case "verify":
+                return "verifier"
+            case _:
+                return "finalize"
+
+    @owned("investigator", {"findings", "results"})
+    async def investigator(state: InvestigatorInput) -> dict[str, Any]:
+        result = await run_investigator(state["task"], state["context"], model, tools)
+        return {"findings": list(result.findings), "results": [result]}
+
+    @owned("verifier", {"verdicts"})
+    async def verifier(state: TeamState) -> dict[str, Any]:
+        top = state.get("hypotheses", [])[0]  # the Lead routes here only with a hypothesis
+        cited = set(top.evidence_ids)
+        support = [f for f in state.get("findings", []) if cited & set(f.evidence_ids)]
+        return {"verdicts": [await verify(top, support, state.get("round", 0), model, tools)]}
+
+    def after_verifier(state: TeamState) -> str:
+        latest = _latest_verdict(state)
+        return "finalize" if latest is not None and latest.status == "verified" else "lead"
+
+    @owned("finalize", {"diagnosis"})
+    async def finalize(state: TeamState) -> dict[str, Any]:
+        return {"diagnosis": conclude(state, tools)}
+
+    graph = StateGraph(TeamState)
+    graph.add_node("lead", lead)
+    # Investigators receive one Send payload each, not the shared state
+    graph.add_node("investigator", investigator, input_schema=InvestigatorInput)
+    graph.add_node("verifier", verifier)
+    graph.add_node("finalize", finalize)
+    graph.add_edge(START, "lead")
+    graph.add_conditional_edges("lead", after_lead, ["investigator", "verifier", "finalize"])
+    graph.add_edge("investigator", "lead")
+    graph.add_conditional_edges("verifier", after_verifier, ["finalize", "lead"])
+    graph.add_edge("finalize", END)
+    return graph.compile(checkpointer=InMemorySaver())
+
+
+def _latest_verdict(state: TeamState) -> Verdict | None:
+    verdicts = state.get("verdicts", [])
+    hypotheses = state.get("hypotheses", [])
+    if not verdicts or not hypotheses:
+        return None
+    top = hypotheses[0]
+    wanted = verdict_id(top, state.get("round", 0))
+    return next((v for v in verdicts if v.id == wanted), None)
+
+
+def conclude(state: TeamState, tools: ToolGateway) -> Diagnosis:
+    """The final diagnosis. Only hypotheses whose citations all exist survive (D-013)."""
+    cited = [
+        h
+        for h in state.get("hypotheses", [])
+        if h.evidence_ids and all(tools.has_evidence(e) for e in h.evidence_ids)
+    ]
+    if state.get("next") == "no_fault" and not state.get("escalation"):
+        return Diagnosis(agent=AGENT, status="no_fault")
+    latest = _latest_verdict(state)
+    if latest is not None and latest.status == "verified" and cited:
+        return Diagnosis(agent=AGENT, status="diagnosed", hypotheses=tuple(_ranked(cited)))
+    return Diagnosis(agent=AGENT, status="inconclusive", hypotheses=tuple(_ranked(cited)))

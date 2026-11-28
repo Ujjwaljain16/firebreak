@@ -10,6 +10,7 @@ import asyncio
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Literal, NotRequired, TypedDict
 
 from sqlalchemy import Engine, insert, or_, select, text, update
@@ -32,6 +33,7 @@ class Run:
     lease_owner: str | None
     terminal_reason: str | None
     diagnosis: dict[str, Any] | None
+    created_at: datetime
 
 
 def _run(row: Any) -> Run:
@@ -44,6 +46,7 @@ def _run(row: Any) -> Run:
         lease_owner=row.lease_owner,
         terminal_reason=row.terminal_reason,
         diagnosis=row.diagnosis,
+        created_at=row.created_at,
     )
 
 

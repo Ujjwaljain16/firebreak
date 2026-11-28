@@ -54,16 +54,19 @@ class ToolGateway:
         *,
         timeout_s: float = 20.0,
         recorded: Sequence[Evidence] | None = None,
+        prior: Sequence[Evidence] = (),
     ) -> None:
         """With `recorded`, no backend is ever called: each call is answered from the recorded
-        evidence with the same fingerprint, and a call with none raises EvidenceMiss."""
+        evidence with the same fingerprint, and a call with none raises EvidenceMiss.
+
+        `prior` is the evidence a resumed run already has: known, and not written again."""
         self._specs = {s.name: s for s in specs}
         self._ctx = ctx
         self._sink = sink
         self._timeout_s = timeout_s
         self._recorded = None if recorded is None else {e.fingerprint: e for e in recorded}
-        self._by_fingerprint: dict[str, Evidence] = {}
-        self._ids: set[str] = set()
+        self._by_fingerprint: dict[str, Evidence] = {e.fingerprint: e for e in prior}
+        self._ids: set[str] = {e.id for e in prior}
 
     def tool_params(self) -> list[dict[str, Any]]:
         """Tool definitions in the shape the Messages API takes."""

@@ -17,6 +17,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Annotated, Any, Literal, Required, TypedDict, cast
 
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
@@ -139,7 +140,10 @@ def _ranked(hypotheses: Sequence[Hypothesis]) -> list[Hypothesis]:
 
 
 def build(
-    model: ModelGateway, tools: ToolGateway, budget: Budget
+    model: ModelGateway,
+    tools: ToolGateway,
+    budget: Budget,
+    checkpointer: BaseCheckpointSaver[Any] | None = None,
 ) -> CompiledStateGraph[Any, Any, Any, Any]:
     lead_fields = {
         "round",
@@ -252,7 +256,7 @@ def build(
     graph.add_edge("investigator", "lead")
     graph.add_conditional_edges("verifier", after_verifier, ["finalize", "lead"])
     graph.add_edge("finalize", END)
-    return graph.compile(checkpointer=InMemorySaver())
+    return graph.compile(checkpointer=checkpointer or InMemorySaver())
 
 
 def _latest_verdict(state: TeamState) -> Verdict | None:

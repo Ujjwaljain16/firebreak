@@ -1,13 +1,16 @@
 """Firebreak's own database: the schema and how to connect (decisions.md D-011, D-061).
 
 The tables are SQLAlchemy Core, and Alembic migrations (`migrations/`) create them. Records are
-stored whole as JSONB beside the few columns queries need, so the Pydantic models stay the
-single definition of a record and a new field needs no migration.
+stored whole beside the few columns queries need, so the Pydantic models stay the single
+definition of a record and a new field needs no migration. The type is JSON, not JSONB: JSONB
+re-orders object keys, and a record must read back exactly as written, because alerts and
+evidence summaries are rendered into prompts and a replayed prompt has to match byte for byte.
 """
 
 import os
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Column,
     DateTime,
@@ -22,8 +25,8 @@ from sqlalchemy import (
     Text,
     create_engine,
     func,
+    make_url,
 )
-from sqlalchemy.dialects.postgresql import JSONB
 
 DEFAULT_URL = "postgresql+psycopg://firebreak:firebreak@127.0.0.1:5433/firebreak"
 
@@ -35,10 +38,10 @@ runs = Table(
     Column("id", Text, primary_key=True),
     Column("status", Text, nullable=False),
     Column("agent", Text, nullable=False),
-    Column("alert", JSONB, nullable=False),
+    Column("alert", JSON, nullable=False),
     Column("attempts", Integer, nullable=False, server_default="0"),
     Column("terminal_reason", Text),
-    Column("diagnosis", JSONB),
+    Column("diagnosis", JSON),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("finished_at", DateTime(timezone=True)),
     Column("lease_owner", Text),
@@ -54,7 +57,10 @@ evidence = Table(
     Column("id", Text, nullable=False),
     Column("seq", BigInteger, Identity(), nullable=False),
     Column("tool", Text, nullable=False),
-    Column("record", JSONB, nullable=False),
+    Column("record", JSON, nullable=False),
+    # Which graph step and task produced the row: a resumed run trusts only finished work
+    Column("step", Integer),
+    Column("task", Text),
     # Ids are content-addressed, so a re-run tool call is the same row, not a second one
     PrimaryKeyConstraint("run_id", "id"),
     Index("evidence_by_run", "run_id", "seq"),
@@ -66,13 +72,20 @@ llm_calls = Table(
     Column("run_id", Text, ForeignKey("runs.id"), nullable=False),
     Column("seq", BigInteger, Identity(), primary_key=True),
     Column("role", Text, nullable=False),
-    Column("record", JSONB, nullable=False),
+    Column("record", JSON, nullable=False),
+    Column("step", Integer),
+    Column("task", Text),
     Index("llm_calls_by_run", "run_id", "seq"),
 )
 
 
 def url() -> str:
     return os.environ.get("FIREBREAK_DB_URL", DEFAULT_URL)
+
+
+def libpq_url(database_url: str | None = None) -> str:
+    """The same database as a plain libpq URL, for clients that aren't SQLAlchemy."""
+    return make_url(database_url or url()).set(drivername="postgresql").render_as_string(False)
 
 
 def connect(database_url: str | None = None) -> Engine:

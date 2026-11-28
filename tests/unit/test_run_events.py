@@ -1,0 +1,124 @@
+"""Run events and cancellation, on replayed runs against real Postgres."""
+
+from collections import Counter
+
+import pytest
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from sqlalchemy import Engine, text, update
+
+from firebreak.api.worker import RunExecutor
+from firebreak.domain.records import LlmCall
+from firebreak.harness import db, scheduler
+from firebreak.harness.run_events import Event, RunEvents
+from tests.unit.durable import (
+    Crash,
+    CrashingCassettes,
+    alert,
+    expected,
+    recorded,
+    recorded_calls,
+    replay,
+    start,
+)
+
+pytestmark = pytest.mark.db
+TEAM = "multi-agent"
+
+
+def _seqs(events: list[Event]) -> list[int]:
+    return [e.seq for e in events]
+
+
+def _first_call(role: str) -> int:
+    roles = [c.role for c in recorded(TEAM, "llm_calls.jsonl", LlmCall)]
+    return next(i + 1 for i, r in enumerate(roles) if r.startswith(role))
+
+
+async def test_a_run_logs_every_node_start_and_finish_in_order(
+    queue: Engine, checkpointer: AsyncPostgresSaver
+) -> None:
+    run = await start(queue, TEAM)
+    outcome = await RunExecutor(queue, checkpointer, replay(TEAM))(run)
+    events = RunEvents(queue, run.id).read()
+    assert _seqs(events) == list(range(1, len(events) + 1))
+    assert (events[0].kind, events[-1].kind) == ("run.started", "run.finished")
+    assert events[-1].payload["status"] == outcome["status"]
+    per_task = Counter((e.task, e.kind) for e in events if e.task)
+    assert set(per_task.values()) == {1}
+    started = {e.task for e in events if e.kind == "node.started"}
+    assert started == {e.task for e in events if e.kind == "node.finished"}
+    assert {"lead", "investigator", "verifier", "finalize"} <= {e.node for e in events}
+
+
+async def test_a_resumed_run_does_not_log_the_same_node_twice(
+    queue: Engine, checkpointer: AsyncPostgresSaver
+) -> None:
+    whole = await start(queue, TEAM)
+    await RunExecutor(queue, checkpointer, replay(TEAM))(whole)
+    baseline = RunEvents(queue, whole.id).read()
+
+    run = await start(queue, TEAM, worker="w2")
+    with pytest.raises(Crash):  # dies inside the first fan-out
+        await RunExecutor(queue, checkpointer, replay(TEAM, _first_call("investigator") + 1))(run)
+    await RunExecutor(queue, checkpointer, replay(TEAM))(run)
+    events = RunEvents(queue, run.id).read()
+
+    assert _seqs(events) == list(range(1, len(events) + 1))
+    assert "run.resumed" in [e.kind for e in events]
+    finished = [e for e in events if e.kind == "node.finished"]
+    assert len(finished) == len([e for e in baseline if e.kind == "node.finished"])
+
+
+def test_a_queued_run_cancelled_never_starts(queue: Engine) -> None:
+    run_id = scheduler.enqueue(queue, alert(TEAM), TEAM)
+    assert scheduler.request_cancel(queue, run_id)
+    assert scheduler.claim(queue, "w1") is None
+    assert scheduler.get(queue, run_id).status == "cancelled"
+    assert not scheduler.request_cancel(queue, run_id)  # it has already ended
+
+
+@pytest.mark.parametrize("role", ["investigator", "verifier"], ids=["mid-fan-out", "at-verify"])
+async def test_a_running_run_cancelled_stops_within_a_node_and_keeps_its_findings(
+    queue: Engine, checkpointer: AsyncPostgresSaver, role: str
+) -> None:
+    run = await start(queue, TEAM)
+    at = _first_call(role)
+
+    def cancel_at(n: int) -> None:
+        if n == at:
+            assert scheduler.request_cancel(queue, run.id)
+
+    served: list[CrashingCassettes] = []
+    outcome = await RunExecutor(
+        queue, checkpointer, replay(TEAM, served=served, on_call=cancel_at)
+    )(run)
+    assert (outcome["status"], outcome.get("terminal_reason")) == ("cancelled", "cancelled")
+    assert served[0].served < recorded_calls(TEAM)  # it stopped early
+    assert outcome.get("diagnosis") != expected(TEAM)
+    if role == "verifier":
+        assert outcome.get("diagnosis", {})["hypotheses"]  # the board so far is kept
+    assert RunEvents(queue, run.id).read()[-1].payload["status"] == "cancelled"
+
+
+async def test_a_worker_that_lost_its_lease_stops_at_the_next_node(
+    queue: Engine, checkpointer: AsyncPostgresSaver
+) -> None:
+    run = await start(queue, TEAM)
+    at = _first_call("investigator")
+
+    def steal_at(n: int) -> None:
+        if n == at:
+            with queue.begin() as conn:
+                conn.execute(
+                    update(db.runs)
+                    .where(db.runs.c.id == run.id)
+                    .values(lease_expires_at=text("now() - interval '1 second'"))
+                )
+            assert scheduler.claim(queue, "thief") is not None
+
+    served: list[CrashingCassettes] = []
+    outcome = await RunExecutor(queue, checkpointer, replay(TEAM, served=served, on_call=steal_at))(
+        run
+    )
+    assert (outcome["status"], outcome.get("terminal_reason")) == ("failed", "lease lost")
+    assert served[0].served < recorded_calls(TEAM)

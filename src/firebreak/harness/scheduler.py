@@ -134,6 +134,45 @@ def finish(
         return conn.execute(statement).rowcount == 1
 
 
+def request_cancel(engine: Engine, run_id: str) -> bool:
+    """Ask a run to stop. A queued run is cancelled at once; a running one stops at its next
+    node. False if the run has already ended."""
+    runs = db.runs
+    with engine.begin() as conn:
+        queued = conn.execute(
+            update(runs)
+            .where(runs.c.id == run_id, runs.c.status == "queued")
+            .values(
+                status="cancelled",
+                terminal_reason="cancelled before it started",
+                cancel_requested=True,
+                finished_at=text("now()"),
+            )
+        ).rowcount
+        if queued:
+            return True
+        return (
+            conn.execute(
+                update(runs)
+                .where(runs.c.id == run_id, runs.c.status == "running")
+                .values(cancel_requested=True)
+            ).rowcount
+            == 1
+        )
+
+
+def stop_reason(engine: Engine, run: Run) -> str | None:
+    """Why the worker holding `run` must stop now: cancelled, or its lease went to another."""
+    query = select(db.runs.c.cancel_requested, db.runs.c.lease_owner).where(db.runs.c.id == run.id)
+    with engine.connect() as conn:
+        cancelled, owner = conn.execute(query).one()
+    if cancelled:
+        return "cancelled"
+    if owner != run.lease_owner:
+        return "lease lost"
+    return None
+
+
 def get(engine: Engine, run_id: str) -> Run:
     with engine.connect() as conn:
         row = conn.execute(select(db.runs).where(db.runs.c.id == run_id)).one()

@@ -17,14 +17,6 @@ pytestmark = pytest.mark.db
 ALERT = {"alerts": [{"labels": {"alertname": "CheckoutSlow"}, "startsAt": "2026-11-28T06:00:00Z"}]}
 
 
-@pytest.fixture
-def queue(pg: Engine) -> Engine:
-    with pg.begin() as conn:
-        for table in (db.llm_calls, db.evidence, db.runs):
-            conn.execute(delete(table))
-    return pg
-
-
 def _expire(engine: Engine, run_id: str) -> None:
     with engine.begin() as conn:
         conn.execute(

@@ -4,7 +4,7 @@ from collections.abc import Callable, Mapping
 
 import pytest
 
-pytest_plugins = ["tests.pg"]
+pytest_plugins = ["tests.pg", "tests.unit.durable"]
 
 
 def pytest_asyncio_loop_factories(

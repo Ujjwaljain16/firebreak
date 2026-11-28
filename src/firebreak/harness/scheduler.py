@@ -1,0 +1,203 @@
+"""The run queue: claim a run under a lease, keep it alive, and record how it ended.
+
+Claiming is one statement, so two workers can never take the same run. `FOR UPDATE SKIP LOCKED`
+makes them pass over each other's rows instead of waiting. A run whose lease has expired (its
+worker died or stalled) can be claimed again, and from then on the old owner's renewals and
+results are refused: every write after a claim checks `lease_owner`.
+"""
+
+import asyncio
+import uuid
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
+from typing import Any, Literal, NotRequired, TypedDict
+
+from sqlalchemy import Engine, insert, or_, select, text, update
+
+from firebreak.harness import db
+
+LEASE_S = 60.0
+HEARTBEAT_S = 20.0
+
+type Terminal = Literal["completed", "escalated", "cancelled", "failed"]
+
+
+@dataclass(frozen=True)
+class Run:
+    id: str
+    status: str
+    agent: str
+    alert: dict[str, Any]
+    attempts: int
+    lease_owner: str | None
+    terminal_reason: str | None
+    diagnosis: dict[str, Any] | None
+
+
+def _run(row: Any) -> Run:
+    return Run(
+        id=row.id,
+        status=row.status,
+        agent=row.agent,
+        alert=row.alert,
+        attempts=row.attempts,
+        lease_owner=row.lease_owner,
+        terminal_reason=row.terminal_reason,
+        diagnosis=row.diagnosis,
+    )
+
+
+def _lease(seconds: float) -> Any:
+    return text(f"now() + make_interval(secs => {float(seconds)})")
+
+
+def enqueue(engine: Engine, alert: Mapping[str, Any], agent: str) -> str:
+    run_id = f"run-{uuid.uuid4().hex[:16]}"
+    with engine.begin() as conn:
+        conn.execute(insert(db.runs).values(id=run_id, status="queued", agent=agent, alert=alert))
+    return run_id
+
+
+def claim(engine: Engine, worker: str, *, lease_s: float = LEASE_S) -> Run | None:
+    runs = db.runs
+    claimable = (
+        select(runs.c.id)
+        .where(
+            or_(
+                runs.c.status == "queued",
+                (runs.c.status == "running") & (runs.c.lease_expires_at < text("now()")),
+            )
+        )
+        .order_by(runs.c.created_at)
+        .limit(1)
+        .with_for_update(skip_locked=True)
+        .scalar_subquery()
+    )
+    statement = (
+        update(runs)
+        .where(runs.c.id == claimable)
+        .values(
+            status="running",
+            lease_owner=worker,
+            lease_expires_at=_lease(lease_s),
+            attempts=runs.c.attempts + 1,
+        )
+        .returning(*runs.c)
+    )
+    with engine.begin() as conn:
+        row = conn.execute(statement).first()
+    return None if row is None else _run(row)
+
+
+def _owned(run_id: str, worker: str) -> Any:
+    runs = db.runs
+    return (runs.c.id == run_id) & (runs.c.lease_owner == worker) & (runs.c.status == "running")
+
+
+def renew(engine: Engine, run_id: str, worker: str, *, lease_s: float = LEASE_S) -> bool:
+    """Extend the lease. False means this worker no longer owns the run and must stop."""
+    statement = (
+        update(db.runs).where(_owned(run_id, worker)).values(lease_expires_at=_lease(lease_s))
+    )
+    with engine.begin() as conn:
+        return conn.execute(statement).rowcount == 1
+
+
+def finish(
+    engine: Engine,
+    run_id: str,
+    worker: str,
+    status: Terminal,
+    *,
+    diagnosis: Mapping[str, Any] | None = None,
+    terminal_reason: str | None = None,
+) -> bool:
+    """Record the end of a run. Refused (False) unless `worker` still holds the lease."""
+    statement = (
+        update(db.runs)
+        .where(_owned(run_id, worker))
+        .values(
+            status=status,
+            diagnosis=diagnosis,
+            terminal_reason=terminal_reason,
+            lease_owner=None,
+            lease_expires_at=None,
+            finished_at=text("now()"),
+        )
+    )
+    with engine.begin() as conn:
+        return conn.execute(statement).rowcount == 1
+
+
+def get(engine: Engine, run_id: str) -> Run:
+    with engine.connect() as conn:
+        row = conn.execute(select(db.runs).where(db.runs.c.id == run_id)).one()
+    return _run(row)
+
+
+class Outcome(TypedDict):
+    status: Terminal
+    diagnosis: NotRequired[dict[str, Any]]
+    terminal_reason: NotRequired[str]
+
+
+type Execute = Callable[[Run], Awaitable[Outcome]]
+
+
+class Worker:
+    """Claims runs one at a time and executes each under a heartbeated lease.
+
+    An exception from `execute` ends the run as `failed`, with the error as its reason.
+    """
+
+    def __init__(
+        self,
+        engine: Engine,
+        name: str,
+        execute: Execute,
+        *,
+        lease_s: float = LEASE_S,
+        heartbeat_s: float = HEARTBEAT_S,
+        idle_s: float = 1.0,
+    ) -> None:
+        self._engine = engine
+        self.name = name
+        self._execute = execute
+        self._lease_s = lease_s
+        self._heartbeat_s = heartbeat_s
+        self._idle_s = idle_s
+
+    async def _heartbeat(self, run_id: str, lost: asyncio.Event) -> None:
+        while not lost.is_set():
+            await asyncio.sleep(self._heartbeat_s)
+            if not renew(self._engine, run_id, self.name, lease_s=self._lease_s):
+                lost.set()
+
+    async def run_one(self, run: Run) -> None:
+        lost = asyncio.Event()
+        heartbeat = asyncio.create_task(self._heartbeat(run.id, lost))
+        try:
+            outcome = await self._execute(run)
+        except Exception as exc:
+            outcome = Outcome(status="failed", terminal_reason=f"{type(exc).__name__}: {exc}")
+        finally:
+            heartbeat.cancel()
+        # A run whose lease was lost belongs to another worker now; `finish` refuses it
+        finish(
+            self._engine,
+            run.id,
+            self.name,
+            outcome["status"],
+            diagnosis=outcome.get("diagnosis"),
+            terminal_reason=outcome.get("terminal_reason"),
+        )
+
+    async def run(self, *, until_empty: bool = False) -> None:
+        while True:
+            run = claim(self._engine, self.name, lease_s=self._lease_s)
+            if run is None:
+                if until_empty:
+                    return
+                await asyncio.sleep(self._idle_s)
+                continue
+            await self.run_one(run)

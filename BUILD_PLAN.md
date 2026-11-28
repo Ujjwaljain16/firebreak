@@ -245,7 +245,7 @@ Effort figures are rough guesses for focused part-time work, used only to spot o
 ### M4: Durable harness and API (~2 weeks; was M3, moved by D-055; detailed 2026-11-28, D-061)
 **Goal:** an alert in, a diagnosis out, through a queue, and a crash anywhere in between doesn't lose or duplicate anything. M4 wraps the real graphs (single agent and team) and changes no prompt, so every M3 replay still holds.
 
-- [ ] **M4.1 Firebreak's Postgres and the store interfaces.** A `firebreak-postgres` service (pg17, host port **5433**, compose profile `core`; never 5432 or 6379, D-019), SQLAlchemy Core + Alembic + psycopg 3 (D-011). Tables:
+- [x] **M4.1 Firebreak's Postgres and the store interfaces.** A `firebreak-postgres` service (pg17, host port **5433**, compose profile `core`; never 5432 or 6379, D-019), SQLAlchemy Core + Alembic + psycopg 3 (D-011). Tables:
   - `runs` (status, alert, agent, lease, cancel flag, attempts, terminal reason, diagnosis, timestamps);
   - `run_events` (`run_id`, `seq`, kind, node, payload);
   - `evidence` (PK `run_id, id`) and `llm_calls`. These are Postgres implementations of the M2 store interfaces (D-045), so the JSONL files stay for offline replay and CI artifacts.
@@ -253,6 +253,7 @@ Effort figures are rough guesses for focused part-time work, used only to spot o
   No tenants, users or incidents tables yet. One local tenant until M9 adds auth.
   *Tests first:* one contract test suite run against both the JSONL and Postgres stores; migrations up and down on a throwaway database.
   *Done when:* `poe test-int` runs the contract suite on Postgres, and an investigation can record to either store.
+  - Met (D-062): `poe test-db` (and a CI `db` job) runs the store contract on Postgres in a throwaway database; the recorded M2 investigation replays into Postgres with identical evidence ids. *Deviation:* the contract runs under the new `db` marker instead of `test-int`, so the gym isn't needed for it.
 - [ ] **M4.2 Run scheduler: claim, lease, heartbeat, takeover.** `claim()` is one `UPDATE … WHERE id = (SELECT … FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING` over `queued`, `resumable` and `running`-with-an-expired-lease rows. Leases last 60 s, with a heartbeat every 20 s. A worker that loses its lease stops at the next node boundary.
   *Tests first:* N concurrent workers on real Postgres never claim one run twice (property test over N and timing); an expired lease is taken over; a renewed lease is not.
   *Done when:* `firebreak worker` drains a queue of runs with 2+ workers and no double execution.

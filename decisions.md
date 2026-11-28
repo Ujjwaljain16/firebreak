@@ -72,6 +72,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | D-056 | Graph-walk baseline (fixes the heuristic's propagation miss); G3 leak test; gym DB renamed `payments`; fresh volumes on `up` | Accepted | M3 |
 | D-057 | gym-v1 noisy-neighbour + timeout-mismatch (both rules fooled in trials); the Lead/investigators/Verifier team | Accepted | M3 |
 | D-058 | G2 passed: noisy-neighbour and timeout-mismatch, both baselines 0/5 AC@1 (AC@3 100%) | Accepted | M3 |
+| D-059 | gym-v1 frozen: 3 hard scenarios, both rules 0/5 each in scored CI (deviates from ≥4) | Accepted | M3 |
 | P-001 | Log template mining: drain3 vs in-house | Resolved by D-048 | M2 |
 | P-002 | Second model provider for fallback | Pending | M2/M3 |
 | P-003 | Embedding model + whether a reranker earns its place | Pending | M6 |
@@ -678,6 +679,15 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Nuance, recorded so it isn't overclaimed:** both baselines put the true cause in their top three every time (AC@3 100%). They notice the right service but rank it below the loud symptom. The scenarios are hard at top-1, which is what a diagnosis is judged on; they are not cases where the cause is invisible to rules.
 - **Not run yet:** the control set (gym-v0) ×5 for graph-walk was paused after starting, to free the gym for the multi-agent pilot. It's still owed for M3.2's done-when.
 - **Revisit when:** the remaining candidates are trialled; anything that passes G1–G3 joins these two before the freeze.
+
+## D-059: gym-v1 is frozen with three hard scenarios
+- **Date:** 2026-11-28 · **Status:** Accepted (deviates from M3.1's "at least 4")
+- **Evidence:** scored CI run 46009602040 (Linux, k=5, both baselines on the same runs; reports `evals/reports/ci-*-gym-v1-*.md`): heuristic-v1 and graph-walk-v1 both score **AC@1 0/5 on every hard scenario**, 30 of 30 wrong. AC@3 is 73%: they rank the true cause lower down on noisy-neighbour and timeout-mismatch, and see nothing at all on silent-failure.
+- **Decision:** `gym/scenarios/gym-v1/` is frozen as `noisy-neighbour-01`, `timeout-mismatch-01` and `silent-failure-01`, each passing G1 (oracle test), G2 (both rules ≤1/5, scored in CI) and G3 (leak gate). gym-v0's five remain the control set. Changes now go to a new suite version.
+  - Candidates that didn't make it: `flapping-dep-01` was dropped because payment's pool absorbed the resets, so no request failed and it wasn't an incident. `inject-logs-01` moves to M9's adversarial suite, where prompt-injection robustness is the subject. No weaker fourth scenario was rushed in to hit the number.
+  - silent-failure-01 needed two fixes before it worked: compose didn't pass the release's `CHARGE_AMOUNT_UNIT`, now guarded by `gym/tests/test_releases.py`, and the alert's metric names were checked live.
+- **Consequences:** the M3.8 experiments run on three hard scenarios. With so few scenarios, CIs will be wide, and the report must say so.
+- **Revisit when:** gym-v2 is planned (add multi-fault and injection scenarios).
 
 ---
 

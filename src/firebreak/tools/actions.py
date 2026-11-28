@@ -1,0 +1,61 @@
+"""Adapters for the systems a remediation acts on. Only the action ledger calls these (D-014).
+
+The gym is driven through its own CLI (`gym_control`), as the eval suite does: Firebreak can't
+import gym code (D-037). A real deployment would put a CD system's rollback API here instead.
+"""
+
+import json
+import shutil
+import subprocess
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Any, Protocol
+
+
+class ActionError(Exception):
+    """The target system refused or failed the change."""
+
+
+class Deployer(Protocol):
+    def running_version(self, service: str) -> str: ...
+
+    def deploy(self, service: str, version: str) -> None: ...
+
+
+type Runner = Callable[[Sequence[str]], str]
+
+
+def _run(argv: Sequence[str]) -> str:
+    done = subprocess.run(argv, capture_output=True, text=True, check=False)  # noqa: S603
+    if done.returncode != 0:
+        raise ActionError(f"{' '.join(argv[-3:])} failed: {done.stderr.strip()[-500:]}")
+    return done.stdout
+
+
+class GymDeployer:
+    def __init__(self, gym_dir: Path, runner: Runner = _run) -> None:
+        uv = shutil.which("uv") or "uv"
+        self._base = [uv, "run", "--directory", str(gym_dir), "--frozen", "--all-packages"]
+        self._base += ["python", "-m", "gym_control"]
+        self._runner = runner
+
+    def _call(self, *args: str) -> dict[str, Any]:
+        out = self._runner([*self._base, *args])
+        try:
+            parsed: dict[str, Any] = json.loads(out)
+        except json.JSONDecodeError as exc:
+            raise ActionError(f"gym_control {args[0]} printed no JSON: {out[-300:]!r}") from exc
+        return parsed
+
+    def running_version(self, service: str) -> str:
+        versions: dict[str, str] = self._call("status")["versions"]
+        if service not in versions:
+            raise ActionError(f"the gym has no service {service!r}")
+        return versions[service]
+
+    def deploy(self, service: str, version: str) -> None:
+        versions: dict[str, str] = self._call("deploy", service, version)["versions"]
+        if versions.get(service) != version:
+            raise ActionError(
+                f"{service} is on {versions.get(service)!r} after deploying {version}"
+            )

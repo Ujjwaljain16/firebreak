@@ -851,6 +851,12 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - The two runs before the fixes had diverged on 4 of 100, then 1 of 100.
 - **Budget exhaustion with partial findings** (the other half of M4's done-when) is covered by D-064's mid-fan-out test.
 - **CI** runs 15 kill points on every PR in the `db` job. The 100-point run is recorded here.
+- **Live model through the API** (the gap D-068 left):
+  - **How it ran:** on the laptop, `poe eval --suite gym-v0 --scenario db-latency-01 --agent single-agent --agent multi-agent -k 1 --via-api`, with the Companion route served and a live `firebreak worker`.
+  - **Both agents ranked the true cause first** (payment / dependency_latency):
+    - the single agent in 41 s with 3 model calls, `diagnosed`;
+    - the team in 298 s with 37 calls, ending `escalated` because the Verifier didn't confirm its top hypothesis (D-060's behaviour; the recalibration is parked).
+  - **Unscored:** the gym container's clock drifted −5.6% (bar 1%, D-036), so the runner marked the run unscored (`evals/reports/20261128T1517Z-gym-v0-*.md`). The path is proven live; scored numbers come from CI.
 - **Consequences:** a re-running task's re-sent calls aren't charged against the run's budget a second time. In replay they cost nothing; live, it under-counts real spend by at most one task's calls per crash. The `llm_calls` ledger still has every row for cost reporting, and the 3-attempt cap bounds it.
 
 ---

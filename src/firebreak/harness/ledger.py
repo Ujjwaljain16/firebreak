@@ -89,6 +89,11 @@ def approve_automatically(engine: Engine, run_id: str, action_id: str) -> None:
     _set(engine, run_id, action_id, "approved")
 
 
+def reject(engine: Engine, run_id: str, action_id: str) -> None:
+    """Refused by policy, or its approval ran out: it will never run."""
+    _set(engine, run_id, action_id, "rejected")
+
+
 def request_approval(
     engine: Engine, run_id: str, action_id: str, *, ttl: timedelta = APPROVAL_TTL
 ) -> str:

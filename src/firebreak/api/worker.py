@@ -29,9 +29,10 @@ from firebreak.harness import scheduler
 from firebreak.harness.budget import Budget, Limits
 from firebreak.harness.model_gateway import CallSink, ModelGateway
 from firebreak.harness.pg_records import PgCalls, PgEvidence
+from firebreak.harness.remediation import Remediation, remediate
 from firebreak.harness.run_events import RunEvents
 from firebreak.harness.scheduler import Outcome, Run
-from firebreak.harness.tool_gateway import EvidenceSink, ToolGateway
+from firebreak.harness.tool_gateway import EvidenceMiss, EvidenceSink, ToolGateway
 
 AGENTS = ("single-agent", "multi-agent", "heuristic", "graph-walk")
 BASELINES = {"heuristic": heuristic.diagnose, "graph-walk": graph_walk.diagnose}
@@ -80,6 +81,7 @@ class RunExecutor:
         limits: Limits | None = None,
         prometheus_url: str = "http://127.0.0.1:9090",
         events: Callable[[Engine, str], RunEvents] = RunEvents,
+        remediation: Remediation | None = None,
     ) -> None:
         self._engine = engine
         self._checkpointer = checkpointer
@@ -87,6 +89,7 @@ class RunExecutor:
         self._limits = limits
         self._prometheus_url = prometheus_url
         self._events = events
+        self._remediation = remediation
 
     async def __call__(self, run: Run) -> Outcome:
         events = self._events(self._engine, run.id)
@@ -140,12 +143,15 @@ class RunExecutor:
             final: dict[str, Any] = (await graph.aget_state(config)).values
             if stopped is not None:
                 return _stopped(run, stopped, final, tools)
+            deploys = await _deploys(evidence, tools) if self._remediation else []
 
         diagnosis: Diagnosis = final["diagnosis"]
         rendered = diagnosis.model_dump(mode="json")
         if escalation := final.get("escalation"):
             return Outcome(status="escalated", diagnosis=rendered, terminal_reason=escalation)
-        return Outcome(status="completed", diagnosis=rendered)
+        if self._remediation is None:
+            return Outcome(status="completed", diagnosis=rendered)
+        return await remediate(self._engine, run, diagnosis, deploys, self._remediation, events)
 
     def _baseline(self, run: Run) -> Outcome:
         # A deterministic rule over live metrics: nothing to checkpoint or resume
@@ -155,6 +161,19 @@ class RunExecutor:
         finally:
             prometheus.close()
         return Outcome(status="completed", diagnosis=diagnosis.model_dump(mode="json"))
+
+
+async def _deploys(evidence: PgEvidence, tools: ToolGateway) -> list[dict[str, Any]]:
+    """The change history the Planner reads: what the investigation saw, or a fresh look."""
+    seen = [e for e in evidence.read(Evidence) if e.tool == "list_deploys"]
+    if seen:
+        found: list[dict[str, Any]] = seen[-1].summary.get("deploys", [])
+        return found
+    try:
+        result = await tools.call("list_deploys", {})
+    except EvidenceMiss:  # a replayed run that never looked at changes
+        return []
+    return [] if result.evidence is None else result.evidence.summary.get("deploys", [])
 
 
 def _stopped(run: Run, why: str, state: dict[str, Any], tools: ToolGateway) -> Outcome:

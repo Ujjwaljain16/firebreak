@@ -25,6 +25,9 @@ class FakeDeployer:
         self.deploys = 0
         self.crash = crash
 
+    def services(self) -> list[str]:
+        return ["checkout"]
+
     def running_version(self, service: str) -> str:
         return self.version
 

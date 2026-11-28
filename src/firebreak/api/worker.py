@@ -15,6 +15,7 @@ from contextlib import AbstractAsyncContextManager
 from typing import Any, cast
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.config import get_config
 from sqlalchemy import Engine
 
@@ -31,6 +32,22 @@ from firebreak.harness.scheduler import Outcome, Run
 from firebreak.harness.tool_gateway import EvidenceSink, ToolGateway
 
 AGENTS = ("single-agent", "multi-agent")
+
+# Our types in graph state, which a checkpoint may load back. LangGraph refuses (or will soon)
+# to deserialize types it wasn't told about, so each one is listed
+CHECKPOINT_TYPES = (
+    ("firebreak.domain.diagnosis", "Diagnosis"),
+    ("firebreak.domain.diagnosis", "Hypothesis"),
+    ("firebreak.domain.investigation", "Finding"),
+    ("firebreak.domain.investigation", "InvestigationTask"),
+    ("firebreak.domain.investigation", "Verdict"),
+    ("firebreak.graph.signals", "InvestigatorResult"),
+)
+
+
+def checkpoint_serde() -> JsonPlusSerializer:
+    return JsonPlusSerializer(allowed_msgpack_modules=CHECKPOINT_TYPES)
+
 
 # Pending writes on these channels mean the task did not finish
 _UNFINISHED = {"__error__", "__interrupt__"}

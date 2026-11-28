@@ -19,9 +19,11 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import uvicorn
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
-from firebreak.api.worker import RunExecutor
+from firebreak.api.app import create_app
+from firebreak.api.worker import Gateways, RunExecutor, checkpoint_serde
 from firebreak.domain.diagnosis import Diagnosis
 from firebreak.domain.records import Evidence, LlmCall
 from firebreak.graph import team
@@ -126,17 +128,59 @@ async def live_gateways(
             await model.aclose()
 
 
-async def serve(name: str, *, once: bool) -> None:
+def replay_gateways(recording: Path) -> Gateways:
+    """Gateways that answer from a recorded investigation (its cassettes and evidence) instead
+    of a model and telemetry. Every run then replays that recording: for demos without a live
+    model, and for the kill test, which needs a real worker process with a known answer."""
+    evidence_recorded = JsonlSink[Evidence](recording / "evidence.jsonl").read(Evidence)
+    offline = ToolContext(None, None, None, Window(0, 1), 0)  # type: ignore[arg-type]
+
+    @asynccontextmanager
+    async def gateways(
+        run: Run, evidence: EvidenceSink, calls: CallSink, prior: Sequence[Evidence]
+    ) -> AsyncGenerator[tuple[ModelGateway, ToolGateway]]:
+        model = ModelGateway(
+            load_profile(CONFIG / "model_routes.toml", "companion-session"),
+            calls,
+            Cassettes(recording / "cassettes", "replay"),
+            Prices.load(CONFIG / "prices.toml"),
+        )
+        tools = ToolGateway(READ_TOOLS, offline, evidence, recorded=evidence_recorded, prior=prior)
+        try:
+            yield model, tools
+        finally:
+            await model.aclose()
+
+    return gateways
+
+
+async def serve(name: str, *, once: bool, replay: Path | None = None) -> None:
     engine = db.connect()
-    async with AsyncPostgresSaver.from_conn_string(db.libpq_url()) as checkpointer:
+    gateways = live_gateways if replay is None else replay_gateways(replay)
+    saver = AsyncPostgresSaver.from_conn_string(db.libpq_url(), serde=checkpoint_serde())
+    async with saver as checkpointer:
         await checkpointer.setup()
-        executor = RunExecutor(engine, checkpointer, live_gateways)
+        executor = RunExecutor(engine, checkpointer, gateways)
         await Worker(engine, name, executor).run(until_empty=once)
 
 
 def _loop() -> asyncio.AbstractEventLoop:
     # psycopg's async mode can't run on Windows' default proactor loop
     return asyncio.SelectorEventLoop() if sys.platform == "win32" else asyncio.new_event_loop()
+
+
+def _serve_api(port: int) -> int:
+    secret = os.environ.get("FIREBREAK_WEBHOOK_SECRET")
+    token = os.environ.get("FIREBREAK_API_TOKEN")
+    if not secret or not token:
+        sys.stderr.write(
+            "set FIREBREAK_WEBHOOK_SECRET and FIREBREAK_API_TOKEN (see .env.example)\n"
+        )
+        return 2
+    app = create_app(db.connect(), webhook_secret=secret, api_token=token)
+    # Local only until M9 brings real auth
+    uvicorn.run(app, host="127.0.0.1", port=port, log_level="info")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -152,10 +196,17 @@ def main(argv: list[str] | None = None) -> int:
     wk = sub.add_parser("worker", help="Run queued investigations from Firebreak's database")
     wk.add_argument("--name", default=f"{socket.gethostname()}-{os.getpid()}")
     wk.add_argument("--once", action="store_true", help="exit when the queue is empty")
+    wk.add_argument(
+        "--replay", type=Path, help="answer every run from this recorded investigation (no model)"
+    )
+    srv = sub.add_parser("api", help="Serve the HTTP API (webhook, runs, events)")
+    srv.add_argument("--port", type=int, default=8780)
     args = parser.parse_args(argv)
     if args.command == "worker":
-        asyncio.run(serve(args.name, once=args.once), loop_factory=_loop)
+        asyncio.run(serve(args.name, once=args.once, replay=args.replay), loop_factory=_loop)
         return 0
+    if args.command == "api":
+        return _serve_api(args.port)
 
     out: Path = args.out or args.alert.parent
     out.mkdir(parents=True, exist_ok=True)

@@ -28,6 +28,7 @@ from sqlalchemy import (
     create_engine,
     func,
     make_url,
+    text,
 )
 
 DEFAULT_URL = "postgresql+psycopg://firebreak:firebreak@127.0.0.1:5433/firebreak"
@@ -49,8 +50,16 @@ runs = Table(
     Column("lease_owner", Text),
     Column("lease_expires_at", DateTime(timezone=True)),
     Column("cancel_requested", Boolean, nullable=False, server_default="false"),
+    # Alerts of one Alertmanager group share a key; at most one run per group is open at a time
+    Column("group_key", Text),
     # The claim query scans by status in arrival order
     Index("runs_claimable", "status", "created_at"),
+    Index(
+        "runs_one_open_per_group",
+        "group_key",
+        unique=True,
+        postgresql_where=text("status IN ('queued', 'running')"),
+    ),
 )
 
 evidence = Table(

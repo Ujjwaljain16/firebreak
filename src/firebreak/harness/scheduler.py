@@ -24,6 +24,8 @@ HEARTBEAT_S = 20.0
 MAX_ATTEMPTS = 3
 
 type Terminal = Literal["completed", "escalated", "cancelled", "failed"]
+# Parked: no worker holds it until someone decides, or until `wake_at`
+PARKED = ("waiting_approval", "resumable")
 
 
 @dataclass(frozen=True)
@@ -97,8 +99,9 @@ def claim(engine: Engine, worker: str, *, lease_s: float = LEASE_S) -> Run | Non
         select(runs.c.id)
         .where(
             or_(
-                runs.c.status == "queued",
+                runs.c.status.in_(["queued", "resumable"]),
                 (runs.c.status == "running") & (runs.c.lease_expires_at < text("now()")),
+                (runs.c.status == "waiting_approval") & (runs.c.wake_at < text("now()")),
             )
         )
         .order_by(runs.c.created_at)
@@ -162,17 +165,36 @@ def finish(
         return conn.execute(statement).rowcount == 1
 
 
+def park(engine: Engine, run_id: str, worker: str, *, wake_at: datetime) -> bool:
+    """Set a run aside to wait for a person: the worker lets go, and the run is claimed again
+    once someone decides (`resumable`) or when `wake_at` passes. Waiting isn't a crash, so
+    the attempt count starts over."""
+    statement = (
+        update(db.runs)
+        .where(_owned(run_id, worker))
+        .values(
+            status="waiting_approval",
+            wake_at=wake_at,
+            lease_owner=None,
+            lease_expires_at=None,
+            attempts=0,
+        )
+    )
+    with engine.begin() as conn:
+        return conn.execute(statement).rowcount == 1
+
+
 def request_cancel(engine: Engine, run_id: str) -> bool:
-    """Ask a run to stop. A queued run is cancelled at once; a running one stops at its next
-    node. False if the run has already ended."""
+    """Ask a run to stop. A queued or parked run is cancelled at once; a running one stops at
+    its next node. False if the run has already ended."""
     runs = db.runs
     with engine.begin() as conn:
         queued = conn.execute(
             update(runs)
-            .where(runs.c.id == run_id, runs.c.status == "queued")
+            .where(runs.c.id == run_id, runs.c.status.in_(["queued", *PARKED]))
             .values(
                 status="cancelled",
-                terminal_reason="cancelled before it started",
+                terminal_reason="cancelled while no worker held it",
                 cancel_requested=True,
                 finished_at=text("now()"),
             )
@@ -208,9 +230,10 @@ def get(engine: Engine, run_id: str) -> Run:
 
 
 class Outcome(TypedDict):
-    status: Terminal
+    status: Terminal | Literal["waiting_approval"]
     diagnosis: NotRequired[dict[str, Any]]
     terminal_reason: NotRequired[str]
+    wake_at: NotRequired[datetime]
 
 
 type Execute = Callable[[Run], Awaitable[Outcome]]
@@ -260,12 +283,19 @@ class Worker:
             outcome = Outcome(status="failed", terminal_reason=f"{type(exc).__name__}: {exc}")
         finally:
             heartbeat.cancel()
-        # A run whose lease was lost belongs to another worker now; `finish` refuses it
+        # A run whose lease was lost belongs to another worker now; both writes refuse it
+        status = outcome["status"]
+        if status == "waiting_approval":
+            wake_at = outcome.get("wake_at")
+            if wake_at is None:
+                raise ValueError("a run waiting for approval needs a wake_at")
+            park(self._engine, run.id, self.name, wake_at=wake_at)
+            return
         finish(
             self._engine,
             run.id,
             self.name,
-            outcome["status"],
+            status,
             diagnosis=outcome.get("diagnosis"),
             terminal_reason=outcome.get("terminal_reason"),
         )

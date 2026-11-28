@@ -52,6 +52,8 @@ runs = Table(
     Column("cancel_requested", Boolean, nullable=False, server_default="false"),
     # Alerts of one Alertmanager group share a key; at most one run per group is open at a time
     Column("group_key", Text),
+    # When a parked run (waiting for an approval) must be looked at again, decided or not
+    Column("wake_at", DateTime(timezone=True)),
     # The claim query scans by status in arrival order
     Index("runs_claimable", "status", "created_at"),
     Index(
@@ -105,6 +107,37 @@ run_events = Table(
     Column("at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     PrimaryKeyConstraint("run_id", "seq"),
     UniqueConstraint("run_id", "task", "kind", name="run_events_once_per_task"),
+)
+
+
+# The action ledger: what a run decided to change, and how far it got. The idempotency key makes
+# one row per (run, action, params), and only the ledger calls a system that changes things
+actions = Table(
+    "actions",
+    metadata,
+    Column("run_id", Text, ForeignKey("runs.id"), nullable=False),
+    Column("action_id", Text, nullable=False),
+    Column("idempotency_key", Text, nullable=False, unique=True),
+    Column("status", Text, nullable=False),
+    Column("record", JSON, nullable=False),
+    Column("error", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("started_at", DateTime(timezone=True)),
+    Column("finished_at", DateTime(timezone=True)),
+    PrimaryKeyConstraint("run_id", "action_id"),
+)
+
+approvals = Table(
+    "approvals",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("run_id", Text, ForeignKey("runs.id"), nullable=False),
+    Column("action_id", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("decided_by", Text),
+    Column("decided_at", DateTime(timezone=True)),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
 )
 
 

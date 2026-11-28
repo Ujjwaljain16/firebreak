@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from firebreak.domain.records import Tier
-from firebreak.harness.model_gateway import MessageParam, ModelGateway, ToolParam
+from firebreak.harness.model_gateway import BudgetExceeded, MessageParam, ModelGateway, ToolParam
 from firebreak.harness.tool_gateway import ToolGateway
 
 
@@ -61,14 +61,17 @@ async def tool_loop[T](
     nudged = rejected = False
 
     for step in range(max_steps):
-        reply = await model.create(
-            tier=tier,
-            role=role,
-            system=system,
-            messages=messages,
-            tools=tool_params,
-            max_tokens=4000,
-        )
+        try:
+            reply = await model.create(
+                tier=tier,
+                role=role,
+                system=system,
+                messages=messages,
+                tools=tool_params,
+                max_tokens=4000,
+            )
+        except BudgetExceeded as exc:
+            raise InvestigationError(str(exc)) from exc
         content: list[dict[str, Any]] = []
         uses: list[tuple[str, str, dict[str, Any]]] = []
         for block in reply.content:

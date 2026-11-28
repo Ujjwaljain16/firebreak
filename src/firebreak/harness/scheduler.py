@@ -19,6 +19,8 @@ from firebreak.harness import db
 
 LEASE_S = 60.0
 HEARTBEAT_S = 20.0
+# A run whose worker keeps dying is given up: retrying it forever would spend without end
+MAX_ATTEMPTS = 3
 
 type Terminal = Literal["completed", "escalated", "cancelled", "failed"]
 
@@ -162,6 +164,7 @@ class Worker:
         lease_s: float = LEASE_S,
         heartbeat_s: float = HEARTBEAT_S,
         idle_s: float = 1.0,
+        max_attempts: int = MAX_ATTEMPTS,
     ) -> None:
         self._engine = engine
         self.name = name
@@ -169,6 +172,7 @@ class Worker:
         self._lease_s = lease_s
         self._heartbeat_s = heartbeat_s
         self._idle_s = idle_s
+        self._max_attempts = max_attempts
 
     async def _heartbeat(self, run_id: str, lost: asyncio.Event) -> None:
         while not lost.is_set():
@@ -177,6 +181,10 @@ class Worker:
                 lost.set()
 
     async def run_one(self, run: Run) -> None:
+        if run.attempts > self._max_attempts:
+            reason = f"gave up after {self._max_attempts} attempts"
+            finish(self._engine, run.id, self.name, "failed", terminal_reason=reason)
+            return
         lost = asyncio.Event()
         heartbeat = asyncio.create_task(self._heartbeat(run.id, lost))
         try:

@@ -724,6 +724,17 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Consequences:** M4 brings in SQLAlchemy, Alembic and psycopg (M4.1), `langgraph-checkpoint-postgres` (M4.3), and FastAPI with uvicorn (M4.7), each at its task.
 - **Revisit when:** a task shows that the graphs themselves must change for durability (for example a node with a side effect that can't be made idempotent).
 
+## D-062: Firebreak's database, records stored whole
+- **Date:** 2026-11-28 · **Status:** Accepted
+- **Decision:**
+  1. **`firebreak-postgres`** runs under compose profile `core`, on `127.0.0.1:5433`, with a named volume so runs survive `down`. It uses the same pinned `postgres:17-alpine` image as the gym. pgvector waits for M6, which needs it.
+  2. **A record is one JSONB column** (`record`) beside the few columns queries need (`run_id`, `id`, `tool`, `role`, `seq`). The Pydantic models stay the one definition of evidence and model calls, so a new field needs no migration.
+  3. **Evidence is keyed `(run_id, id)` with `ON CONFLICT DO NOTHING`.** Ids are content-addressed (D-050), so a node re-run after a crash writes nothing new. Model calls are append-only: a re-run call really happened, and the budget should count it.
+  4. **Stores are synchronous.** The gateways call `append` from async code. A pooled single-row insert takes a millisecond or two, which is cheaper than making both gateways' sinks async. Revisit if the per-call overhead shows up in the M4.9 timings.
+  5. **Database tests are marked `db`.** They run in a throwaway database per session, migrated with Alembic, via `poe test-db` locally and a CI job with a Postgres service. `poe test` stays Docker-free.
+  6. **Alembic is configured in `pyproject.toml`.** There's no `alembic.ini`, and the URL comes from `FIREBREAK_DB_URL` (default: the local 5433 instance).
+- **Evidence:** one contract suite runs on both stores (round trip in order, run isolation, an empty run). The recorded M2 investigation replays into Postgres with the same evidence ids and call count as its files. Migrations go down to base and back up.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

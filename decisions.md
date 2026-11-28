@@ -817,6 +817,18 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - Live on the laptop: `firebreak api` plus `firebreak worker --once --replay tests/fixtures/investigations/db-latency-01-team`. The team fixture's alert was posted with `curl`, signed. The SSE stream carried 30 events (run start, 14 node starts and finishes, run end), and `GET` showed `completed` with 38 model calls and the recorded diagnosis.
 - **Also found:** a flaky durable-run test. Parallel investigators can be served calls after the crashing one before the crash cancels them, so "calls before the crash" isn't `k − 1`. The assertion now counts what the first attempt was really served. The resumed diagnosis matched in every case, flaky or not.
 
+## D-068: Evals can run through the API
+- **Date:** 2026-11-28 · **Status:** Accepted (deviates from M4.8's "the scenario runner posts")
+- **Decision:**
+  1. **`poe eval … --via-api URL`** hands each fired alert to the webhook, signed as Alertmanager would send it. It polls the run until it ends and scores its diagnosis exactly as before, recording the run id in `agents/<name>/api_run.json`.
+     - The suite posts, not the gym runner. The suite already holds the alert, and the gym stays free of Firebreak's secrets and API (D-037). The webhook sees the same payload either way.
+     - A run that ends without a diagnosis is a miss, scored with its reason.
+  2. **The worker runs the no-AI baselines too** (`heuristic`, `graph-walk`). They're deterministic over live metrics, with nothing to checkpoint. So the whole path (webhook → queue → worker → diagnosis → score) can be exercised without a model.
+- **Evidence:**
+  - 2 unit tests: the post is signed over its exact bytes and names the agent, and a run with no diagnosis becomes a miss with its reason.
+  - Live on the laptop, with the gym, `firebreak api` and a live `firebreak worker`: `poe eval --suite gym-v0 --scenario db-latency-01 --agent heuristic -k 1 --via-api http://127.0.0.1:8780`. The run was scored (`evals/reports/20261128T0715Z-gym-v0-heuristic.md`, AC@1 1/1), and the worker answered within 2.1 s of the alert.
+- **Still to see:** a model-backed agent through the API. That needs a live model session and changes nothing in the path.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

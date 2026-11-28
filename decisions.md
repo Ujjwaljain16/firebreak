@@ -750,6 +750,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   5. **On Windows, the worker and the tests use the selector event loop,** since psycopg's async mode can't run on the proactor loop. Tests set it with pytest-asyncio's `pytest_asyncio_loop_factories` hook.
 - **Evidence:** 37 crash points, each a `BaseException` on the k-th model call, so it escapes every `except Exception` as a dying process would. They cover the single agent (3) and the recorded team run (34), including every call made inside a fan-out. Every one resumes to the recorded diagnosis, with no duplicate evidence or findings. The resumed attempt re-serves fewer calls than the whole run, so it really resumed rather than restarting. `firebreak worker --once` ran against the local database and recorded an unknown agent as `failed`.
 - **Revisit when:** the M4.9 real-kill test disagrees with these in-process crashes, or a node gains a side effect beyond evidence and model calls.
+- **Superseded in part by D-069:** seeding from finished work alone (point 1) raced with the checkpointer; resumed runs now seed from every record and recognise a task's own earlier attempt.
 
 ## D-064: Budget ledger v1, reserve before a call
 - **Date:** 2026-11-28 · **Status:** Accepted
@@ -828,6 +829,29 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - 2 unit tests: the post is signed over its exact bytes and names the agent, and a run with no diagnosis becomes a miss with its reason.
   - Live on the laptop, with the gym, `firebreak api` and a live `firebreak worker`: `poe eval --suite gym-v0 --scenario db-latency-01 --agent heuristic -k 1 --via-api http://127.0.0.1:8780`. The run was scored (`evals/reports/20261128T0715Z-gym-v0-heuristic.md`, AC@1 1/1), and the worker answered within 2.1 s of the alert.
 - **Still to see:** a model-backed agent through the API. That needs a live model session and changes nothing in the path.
+
+## D-069: The kill test, and what it found
+- **Date:** 2026-11-28 · **Status:** Accepted (supersedes D-063 point 1)
+- **The test** (`tests/integration/test_chaos.py`, `poe test-chaos`):
+  - **Setup:** a real `firebreak worker --replay` process runs a recorded investigation against a throwaway database.
+  - **The kill:** a seeded generator picks the kill point: after the n-th run event, plus 0–400 ms, so it lands on node boundaries, inside nodes and inside fan-outs. The worker is hard-killed (`TerminateProcess` on Windows, `SIGKILL` on Linux: no cleanup runs).
+  - **The rescue:** once its 1.5 s lease expires, a fresh worker finishes the run.
+  - **The check:** each run is compared with an uninterrupted run through the same process path: status, diagnosis, evidence (no duplicates), findings (no double-append), and the set of node events (gap-free, none repeated, none missing).
+  - **The record:** every kill point and its outcome goes to `evals/chaos/`.
+- **What it found** (all three were invisible to the in-process crash tests):
+  1. **Lost events.** A task's result is saved before its `node.finished` is written. A worker killed in between leaves a node that won't run again and was never logged. *Fix:* on resume, and again when the run ends, the executor logs any finished task from the checkpoint history that's missing an event, marked `recovered`. The pass at the end is needed because during a resume the history doesn't always carry the result yet. A regression test makes the event write itself crash.
+  2. **A race in resuming.** D-063 seeded the gateways from "finished work only", read from the checkpoint's pending writes. The Postgres saver stores a finished task's writes in the background, so what the executor read could differ from what LangGraph's own resume read a moment later. *Fix:* seed from every record, each tagged with the task that made it.
+     - The tool gateway hands a task its own dead attempt's evidence as a first fetch, not a repeat.
+     - The budget counts a call a re-running task re-sends only once.
+     - No checkpoint read is needed, so there's no race.
+  3. **A re-running task saw its own dead attempt's spend.** The Lead's brief is written before its call. A Lead killed after its call was recorded, but before its result was saved, re-ran with "used 1/60" where the original said "used 0/60", so the request changed and the run failed. *Fix:* until a task has re-sent its dead attempt's calls, they're hidden from that task's view of the budget. A regression test kills right after a call is recorded, and fails without the fix.
+- **Result** (`evals/chaos/20261128T0821Z-kills-seed20261128.jsonl`, seed 20261128):
+  - **100 kill points, 0 divergences.** All 100 kills landed mid-run: 77 on the team (all 29 event positions, every fan-out included) and 23 on the single agent.
+  - Every run ended `completed` with the uninterrupted run's diagnosis, evidence and findings. Median 12 s per point, 20 minutes in all.
+  - The two runs before the fixes had diverged on 4 of 100, then 1 of 100.
+- **Budget exhaustion with partial findings** (the other half of M4's done-when) is covered by D-064's mid-fan-out test.
+- **CI** runs 15 kill points on every PR in the `db` job. The 100-point run is recorded here.
+- **Consequences:** a re-running task's re-sent calls aren't charged against the run's budget a second time. In replay they cost nothing; live, it under-counts real spend by at most one task's calls per crash. The `llm_calls` ledger still has every row for cost reporting, and the 3-attempt cap bounds it.
 
 ---
 

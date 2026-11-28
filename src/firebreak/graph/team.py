@@ -314,7 +314,8 @@ def build(
 
     def after_verifier(state: TeamState) -> str:
         latest = _latest_verdict(state)
-        return "finalize" if latest is not None and latest.status == "verified" else "lead"
+        # Only a refutation reopens the board; "can't confirm" is reported as unverified
+        return "finalize" if latest is not None and latest.status != "refuted" else "lead"
 
     @owned("finalize", {"diagnosis"})
     async def finalize(state: TeamState) -> dict[str, Any]:
@@ -375,8 +376,13 @@ def _conclude(state: TeamState, tools: ToolGateway) -> Diagnosis:
     if state.get("next") == "no_fault" and not state.get("escalation"):
         return Diagnosis(agent=AGENT, status="no_fault")
     latest = _latest_verdict(state)
-    if latest is not None and latest.status == "verified" and cited:
-        return Diagnosis(agent=AGENT, status="diagnosed", hypotheses=tuple(_ranked(cited)))
+    if latest is not None and latest.status != "refuted" and cited:
+        return Diagnosis(
+            agent=AGENT,
+            status="diagnosed",
+            hypotheses=tuple(_ranked(cited)),
+            verification=latest.status,
+        )
     return Diagnosis(agent=AGENT, status="inconclusive", hypotheses=tuple(_ranked(cited)))
 
 

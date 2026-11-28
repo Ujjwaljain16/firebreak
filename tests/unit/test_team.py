@@ -127,8 +127,19 @@ def _investigate(tool: str) -> list[Turn]:
     return [calls(tool_use(tool, {"promql": tool})), report]
 
 
-def _verdict(status: str) -> dict[str, Any]:
-    return calls(tool_use("submit_verdict", {"status": status, "reasons": ["scripted"]}))
+def _verdict(status: str, contradicting: list[str] | None = None) -> dict[str, Any]:
+    payload = {"status": status, "reasons": ["scripted"]}
+    if contradicting is not None:
+        payload["contradicting_evidence_ids"] = contradicting
+    return calls(tool_use("submit_verdict", payload))
+
+
+def _refute_with_a_new_observation() -> list[Turn]:
+    # A falsification query of its own, then a refutation that cites what it returned
+    return [
+        calls(tool_use("query_metrics", {"promql": "falsify"})),
+        lambda b: _verdict("refuted", evidence_ids(b)),
+    ]
 
 
 QUESTIONS = [
@@ -160,6 +171,7 @@ async def test_the_team_investigates_in_parallel_then_verifies(tmp_path: Path) -
     final, tools = await _run(server, tmp_path)
     diagnosis = final["diagnosis"]
     assert (diagnosis.agent, diagnosis.status) == ("multi-agent-v1", "diagnosed")
+    assert diagnosis.verification == "verified"
     assert diagnosis.top_services(1) == ["payment"]
     assert all(tools.has_evidence(e) for h in diagnosis.hypotheses for e in h.evidence_ids)
     assert sorted(server.roles()) == sorted(
@@ -188,7 +200,7 @@ async def test_a_refuted_hypothesis_goes_back_to_the_lead(tmp_path: Path) -> Non
         ],
         metrics=_investigate("query_metrics"),
         logs=_investigate("query_logs"),
-        verifier=[_verdict("refuted"), _verdict("verified")],
+        verifier=[*_refute_with_a_new_observation(), _verdict("verified")],
     )
     final, _ = await _run(server, tmp_path)
     assert final["diagnosis"].top_services(1) == ["payment"]
@@ -342,7 +354,7 @@ async def test_the_board_at_the_first_verify_is_kept_as_the_no_verifier_answer(
         ],
         metrics=_investigate("query_metrics"),
         logs=_investigate("query_logs"),
-        verifier=[_verdict("refuted"), _verdict("verified")],
+        verifier=[*_refute_with_a_new_observation(), _verdict("verified")],
     )
     final, _ = await _run(server, tmp_path)
     assert [h.service for h in final["proposed"]] == ["gateway"]  # without a Verifier: wrong
@@ -411,3 +423,66 @@ async def test_with_loki_down_the_team_finishes_on_the_other_signals(tmp_path: P
     statuses = {r.signal: r.status for r in final["results"]}
     assert statuses == {"metrics": "answered", "logs": "inconclusive"}
     assert final["diagnosis"].top_services(1) == ["payment"]
+
+
+async def test_an_insufficient_verdict_lets_the_answer_stand_unverified(tmp_path: Path) -> None:
+    # "Can't confirm" is not "wrong": the answer is reported, marked unverified, with no churn
+    server = RoleServer(
+        lead=[
+            _decide("investigate", questions=QUESTIONS),
+            lambda b: _decide(
+                "verify", [_hyp("payment", "dependency_latency", 0.8, _cited(b, "metrics"))]
+            ),
+        ],
+        metrics=_investigate("query_metrics"),
+        logs=_investigate("query_logs"),
+        verifier=[_verdict("insufficient")],
+    )
+    final, _ = await _run(server, tmp_path)
+    diagnosis = final["diagnosis"]
+    assert (diagnosis.status, diagnosis.verification) == ("diagnosed", "insufficient")
+    assert diagnosis.top_services(1) == ["payment"]
+    assert server.roles()[-1] == "verifier"  # straight to the answer, not back to the Lead
+
+
+async def _verify_with(tmp_path: Path, turns: list[Turn]) -> tuple[Any, str]:
+    from firebreak.domain.diagnosis import Hypothesis
+    from firebreak.graph.verifier import verify
+
+    tools = _tools(tmp_path)
+    evidence = (await tools.call("query_metrics", {"promql": "p95"})).evidence
+    assert evidence is not None
+    h = Hypothesis(
+        service="payment",
+        fault_class="dependency_latency",
+        confidence=0.9,
+        evidence_ids=(evidence.id,),
+    )
+    return await verify(h, [], 1, gateway(RoleServer(verifier=turns), tmp_path), tools), evidence.id
+
+
+async def test_a_refutation_that_only_rereads_the_cited_evidence_is_set_aside(
+    tmp_path: Path,
+) -> None:
+    def reread(body: dict[str, Any]) -> dict[str, Any]:
+        opening = body["messages"][0]["content"]
+        hypothesis = json.loads(opening.split("\n\nSupporting findings")[0].split(":\n", 1)[1])
+        return _verdict("refuted", hypothesis["evidence_ids"])
+
+    verdict, _ = await _verify_with(tmp_path, [reread])
+    assert verdict.status == "insufficient"
+    assert "no new evidence" in verdict.reasons[-1]
+
+
+async def test_a_refutation_with_no_evidence_or_made_up_evidence_is_set_aside(
+    tmp_path: Path,
+) -> None:
+    verdict, _ = await _verify_with(tmp_path, [_verdict("refuted", ["ev-0000000000"])])
+    assert verdict.status == "insufficient"
+    verdict, _ = await _verify_with(tmp_path, [_verdict("refuted")])
+    assert verdict.status == "insufficient"
+
+
+async def test_a_refutation_backed_by_a_new_observation_stands(tmp_path: Path) -> None:
+    verdict, _ = await _verify_with(tmp_path, _refute_with_a_new_observation())
+    assert verdict.status == "refuted"

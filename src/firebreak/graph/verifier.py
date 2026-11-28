@@ -9,7 +9,7 @@ hypothesis with a few queries of its own. It can veto a diagnosis but never adds
 
 import hashlib
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -34,8 +34,10 @@ explains less than it seems)? Look for it.
 
 Verdict:
 - "verified": the evidence supports the hypothesis and your falsification attempts failed.
-- "refuted": the evidence contradicts it, or something else explains the symptoms better.
-- "insufficient": the evidence is too thin to decide either way.
+- "refuted": one of your own falsification queries returned something that contradicts the \
+hypothesis or that another cause explains better. List those evidence_ids in \
+contradicting_evidence_ids. Reading the already-cited evidence differently is not a refutation.
+- "insufficient": you can't confirm it, but you found nothing that contradicts it.
 
 Give short, specific reasons citing evidence_ids. Finish by calling submit_verdict exactly once.
 """
@@ -46,6 +48,7 @@ class _Submission(BaseModel):
 
     status: Literal["verified", "refuted", "insufficient"]
     reasons: list[str] = Field(default_factory=list[str], max_length=5)
+    contradicting_evidence_ids: list[str] = Field(default_factory=list[str], max_length=5)
 
 
 SUBMIT_TOOL: dict[str, Any] = {
@@ -75,11 +78,24 @@ def _verdict(
     )
 
 
-def _accept(payload: Mapping[str, Any], h: Hypothesis, round_: int) -> Verdict | str:
+def _accept(
+    payload: Mapping[str, Any],
+    h: Hypothesis,
+    round_: int,
+    cited: Collection[str],
+    exists: Callable[[str], bool],
+) -> Verdict | str:
     try:
         submission = _Submission.model_validate(payload)
     except ValidationError as exc:
         return f"invalid verdict: {exc.errors(include_url=False)}"
+    if submission.status == "refuted":
+        # A veto overrules investigators who read the same evidence, so it has to rest on
+        # something they didn't see: a real observation from the verifier's own queries
+        new = [e for e in submission.contradicting_evidence_ids if e not in cited and exists(e)]
+        if not new:
+            reasons = [*submission.reasons, "refutation set aside: it cites no new evidence"]
+            return _verdict(h, round_, "insufficient", reasons)
     return _verdict(h, round_, submission.status, submission.reasons)
 
 
@@ -124,7 +140,10 @@ async def verify(
             role="verifier",
             system=SYSTEM,
             opening=opening,
-            submit=Submit(SUBMIT_TOOL, lambda payload: _accept(payload, hypothesis, round_)),
+            submit=Submit(
+                SUBMIT_TOOL,
+                lambda payload: _accept(payload, hypothesis, round_, cited, tools.has_evidence),
+            ),
             max_steps=max_steps,
             tier="reasoning",
         )

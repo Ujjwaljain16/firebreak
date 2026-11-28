@@ -12,6 +12,7 @@ import os
 from sqlalchemy import (
     JSON,
     BigInteger,
+    Boolean,
     Column,
     DateTime,
     Engine,
@@ -23,6 +24,7 @@ from sqlalchemy import (
     PrimaryKeyConstraint,
     Table,
     Text,
+    UniqueConstraint,
     create_engine,
     func,
     make_url,
@@ -46,6 +48,7 @@ runs = Table(
     Column("finished_at", DateTime(timezone=True)),
     Column("lease_owner", Text),
     Column("lease_expires_at", DateTime(timezone=True)),
+    Column("cancel_requested", Boolean, nullable=False, server_default="false"),
     # The claim query scans by status in arrival order
     Index("runs_claimable", "status", "created_at"),
 )
@@ -76,6 +79,23 @@ llm_calls = Table(
     Column("step", Integer),
     Column("task", Text),
     Index("llm_calls_by_run", "run_id", "seq"),
+)
+
+
+# What a run did, in order: the API streams these. `seq` counts from 1 with no gaps per run, and
+# (task, kind) is unique, so a node that a resumed run re-runs doesn't log itself twice
+run_events = Table(
+    "run_events",
+    metadata,
+    Column("run_id", Text, ForeignKey("runs.id"), nullable=False),
+    Column("seq", Integer, nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("node", Text),
+    Column("task", Text),
+    Column("payload", JSON, nullable=False),
+    Column("at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    PrimaryKeyConstraint("run_id", "seq"),
+    UniqueConstraint("run_id", "task", "kind", name="run_events_once_per_task"),
 )
 
 

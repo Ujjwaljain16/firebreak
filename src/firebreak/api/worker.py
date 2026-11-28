@@ -12,7 +12,7 @@ runs again sends the same requests it sent the first time.
 
 from collections.abc import Callable, Sequence
 from contextlib import AbstractAsyncContextManager
-from typing import Any
+from typing import Any, cast
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.config import get_config
@@ -22,9 +22,11 @@ from firebreak.domain.diagnosis import Diagnosis
 from firebreak.domain.records import Evidence, LlmCall
 from firebreak.graph import single, team
 from firebreak.graph.loop import InvestigationError
+from firebreak.harness import scheduler
 from firebreak.harness.budget import Budget, Limits
 from firebreak.harness.model_gateway import CallSink, ModelGateway
 from firebreak.harness.pg_records import PgCalls, PgEvidence
+from firebreak.harness.run_events import RunEvents
 from firebreak.harness.scheduler import Outcome, Run
 from firebreak.harness.tool_gateway import EvidenceSink, ToolGateway
 
@@ -66,8 +68,16 @@ class RunExecutor:
         self._limits = limits
 
     async def __call__(self, run: Run) -> Outcome:
+        events = RunEvents(self._engine, run.id)
+        outcome = await self._execute(run, events)
+        events.add("run.finished", payload={k: v for k, v in outcome.items() if k != "diagnosis"})
+        return outcome
+
+    async def _execute(self, run: Run, events: RunEvents) -> Outcome:
         if run.agent not in AGENTS:
             return Outcome(status="failed", terminal_reason=f"unknown agent {run.agent!r}")
+        if scheduler.stop_reason(self._engine, run) == "cancelled":
+            return Outcome(status="cancelled", terminal_reason="cancelled")
         config: Any = {"configurable": {"thread_id": run.id}}
         evidence = PgEvidence(self._engine, run.id, tag=graph_tag)
         calls = PgCalls(self._engine, run.id, tag=graph_tag)
@@ -83,6 +93,7 @@ class RunExecutor:
             done = {t for t, channel, _ in saved.pending_writes or [] if channel not in _UNFINISHED}
             prior_evidence = evidence.read_done(Evidence, interrupted, done)
             prior_calls = calls.read_done(LlmCall, interrupted, done)
+        events.add("run.resumed" if saved else "run.started", payload={"attempt": run.attempts})
 
         budget = Budget(calls, self._limits, prior=prior_calls)
         async with self._gateways(run, evidence, budget, prior_evidence) as (model, tools):
@@ -90,14 +101,51 @@ class RunExecutor:
                 graph = team.build(model, tools, budget, self._checkpointer)
             else:
                 graph = single.build(model, tools, self._checkpointer)
+            stopped: str | None = None
             try:
-                final = await graph.ainvoke(payload, config, durability="sync")
+                async for task in graph.astream(
+                    payload, config, stream_mode="tasks", durability="sync"
+                ):
+                    _log(events, task)
+                    # Checked at every node start and finish: a cancel or a lost lease stops
+                    # the run within one node, and the checkpoint keeps what it had found
+                    if stopped := scheduler.stop_reason(self._engine, run):
+                        break
             except InvestigationError as exc:
                 # The single agent has no Lead to escalate for it: budget spent, or no answer
                 return Outcome(status="escalated", terminal_reason=str(exc))
+            final: dict[str, Any] = (await graph.aget_state(config)).values
+            if stopped is not None:
+                return _stopped(run, stopped, final, tools)
 
         diagnosis: Diagnosis = final["diagnosis"]
         rendered = diagnosis.model_dump(mode="json")
         if escalation := final.get("escalation"):
             return Outcome(status="escalated", diagnosis=rendered, terminal_reason=escalation)
         return Outcome(status="completed", diagnosis=rendered)
+
+
+def _stopped(run: Run, why: str, state: dict[str, Any], tools: ToolGateway) -> Outcome:
+    if why != "cancelled":
+        # Another worker holds the run now; this outcome is refused by `finish` anyway
+        return Outcome(status="failed", terminal_reason=why)
+    if run.agent == "multi-agent":
+        partial = team.conclude(cast(team.TeamState, state), tools).model_dump(mode="json")
+        return Outcome(status="cancelled", diagnosis=partial, terminal_reason="cancelled")
+    return Outcome(status="cancelled", terminal_reason="cancelled")
+
+
+def _log(events: RunEvents, task: dict[str, Any]) -> None:
+    finished = "result" in task or "error" in task
+    payload: dict[str, Any] = {}
+    if finished:
+        result: dict[str, Any] = task.get("result") or {}
+        payload = {"updated": sorted(result)}
+        if task.get("error") is not None:
+            payload["error"] = f"{type(task['error']).__name__}: {task['error']}"
+    events.add(
+        "node.finished" if finished else "node.started",
+        node=str(task["name"]),
+        task=str(task["id"]),
+        payload=payload,
+    )

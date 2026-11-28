@@ -751,6 +751,25 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Evidence:** 37 crash points, each a `BaseException` on the k-th model call, so it escapes every `except Exception` as a dying process would. They cover the single agent (3) and the recorded team run (34), including every call made inside a fan-out. Every one resumes to the recorded diagnosis, with no duplicate evidence or findings. The resumed attempt re-serves fewer calls than the whole run, so it really resumed rather than restarting. `firebreak worker --once` ran against the local database and recorded an unknown agent as `failed`.
 - **Revisit when:** the M4.9 real-kill test disagrees with these in-process crashes, or a node gains a side effect beyond evidence and model calls.
 
+## D-064: Budget ledger v1, reserve before a call
+- **Date:** 2026-11-28 · **Status:** Accepted
+- **Decision:**
+  1. **The model gateway reserves room before sending.** The estimate is the request's characters ÷ 4, plus `max_tokens`. The actual usage is committed when the record is written, and the reservation released either way. A refused reservation raises `BudgetExceeded` before anything is sent. Parallel investigators therefore can't each see "room for one more" and together overshoot.
+  2. **Running out isn't a crash.**
+     - An agent in a tool loop ends `inconclusive`, with the reason in its notes.
+     - The Lead escalates, keeping the findings of investigators that finished.
+     - A single agent's run is recorded as `escalated`, not `failed`.
+  3. **The Lead is told when the budget is low:** at 80% of calls or tokens, the budget line in its brief adds "budget low: converge or escalate". Recorded runs stay under 80%, so their prompts and cassettes are unchanged.
+  4. **The ledger is the `llm_calls` table.** A resumed run starts from what its finished work spent (D-063). Calls made by an attempt that died are still rows, so cost reporting sees them.
+  5. **A run is given up after 3 attempts,** as `failed: gave up after 3 attempts`. A run that keeps killing its worker would otherwise be retried and charged forever.
+- **Not yet:** per-tenant daily caps (M9, with tenants), and USD limits (only meaningful with metered billing; the Companion route reports `subscription`).
+- **Evidence:**
+  - a property test: random reserve/commit/release sequences never let calls or tokens, including in-flight ones, pass the limits;
+  - a team test where the budget runs out in the middle of a fan-out: one investigator answers, the other is refused, and the run escalates with the first one's findings;
+  - prior spend survives a resume;
+  - a single agent out of budget is escalated;
+  - a run killed 3 times is given up without executing again.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

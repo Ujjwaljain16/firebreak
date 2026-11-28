@@ -3,14 +3,19 @@
 A call is validated before any backend sees it, bounded by a timeout and a token cap, and
 fingerprinted: the same call twice returns the evidence already gathered instead of querying
 again. Failures come back as errors the model can read and act on, never as evidence.
-Policy, retries and circuit breakers arrive in M3.
+
+A backend that is down or slow is retried (timeouts and 5xx only, full-jitter backoff), and
+each backend has a circuit breaker: once it's failing consistently, calls to it fail at once
+and tell the agent to try another signal, instead of every investigator waiting out its own
+timeouts. A tool that isn't read-only is refused: changes go through the action ledger.
 """
 
 import asyncio
 import hashlib
 import json
+import random
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
@@ -32,11 +37,44 @@ class EvidenceMiss(Exception):
     """Replaying a recorded run, a call asked for evidence the recording doesn't have."""
 
 
+type ErrorKind = Literal[
+    "unknown_tool", "invalid_args", "policy", "timeout", "unavailable", "bad_query", "too_large"
+]
+RETRYABLE: frozenset[ErrorKind] = frozenset({"timeout", "unavailable"})
+
+
 @dataclass(frozen=True)
 class ToolResult:
     evidence: Evidence | None = None
     error: str | None = None
     duplicate: bool = False
+    kind: ErrorKind | None = None
+
+
+class Breaker:
+    """Closed until FAILURES attempts in a row fail; then open for COOLDOWN_S, after which one
+    probe is let through (half-open): success closes it, failure opens it again."""
+
+    FAILURES = 5
+    COOLDOWN_S = 30.0
+
+    def __init__(self, clock: Callable[[], float]) -> None:
+        self._clock = clock
+        self._failures = 0
+        self._opened_at: float | None = None
+
+    def allows(self) -> bool:
+        if self._opened_at is None:
+            return True
+        return self._clock() - self._opened_at >= self.COOLDOWN_S
+
+    def record(self, ok: bool) -> None:
+        if ok:
+            self._failures, self._opened_at = 0, None
+            return
+        self._failures += 1
+        if self._failures >= self.FAILURES or self._opened_at is not None:
+            self._opened_at = self._clock()
 
 
 def _describe(exc: ValidationError) -> str:
@@ -55,6 +93,10 @@ class ToolGateway:
         timeout_s: float = 20.0,
         recorded: Sequence[Evidence] | None = None,
         prior: Sequence[Evidence] = (),
+        attempts: int = 3,
+        backoff_s: float = 0.2,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         """With `recorded`, no backend is ever called: each call is answered from the recorded
         evidence with the same fingerprint, and a call with none raises EvidenceMiss.
@@ -67,6 +109,10 @@ class ToolGateway:
         self._recorded = None if recorded is None else {e.fingerprint: e for e in recorded}
         self._by_fingerprint: dict[str, Evidence] = {e.fingerprint: e for e in prior}
         self._ids: set[str] = {e.id for e in prior}
+        self._attempts = attempts
+        self._backoff_s = backoff_s
+        self._sleep = sleep
+        self._breakers = {s.backend: Breaker(clock) for s in specs}
 
     def tool_params(self) -> list[dict[str, Any]]:
         """Tool definitions in the shape the Messages API takes."""
@@ -122,11 +168,18 @@ class ToolGateway:
     async def _call(self, name: str, args: Mapping[str, Any]) -> ToolResult:
         spec = self._specs.get(name)
         if spec is None:
-            return ToolResult(error=f"unknown tool {name!r}; available: {', '.join(self._specs)}")
+            known = ", ".join(self._specs)
+            return ToolResult(
+                error=f"unknown tool {name!r}; available: {known}", kind="unknown_tool"
+            )
+        if not spec.read_only:
+            return ToolResult(error=f"{name} changes a system; agents can only read", kind="policy")
         try:
             parsed = spec.args.model_validate(dict(args))
         except ValidationError as exc:
-            return ToolResult(error=f"invalid arguments for {name}: {_describe(exc)}")
+            return ToolResult(
+                error=f"invalid arguments for {name}: {_describe(exc)}", kind="invalid_args"
+            )
 
         canonical = parsed.model_dump(mode="json")
         fingerprint = hashlib.sha256(
@@ -141,19 +194,17 @@ class ToolGateway:
             return self._keep(evidence)
 
         started = time.perf_counter()
-        try:
-            async with asyncio.timeout(self._timeout_s):
-                summary = await spec.run(self._ctx, parsed)
-        except TimeoutError:
-            return ToolResult(error=f"{name} timed out after {self._timeout_s:g} s")
-        except TelemetryError as exc:
-            return ToolResult(error=f"{name} failed: {exc}")
+        outcome = await self._run(spec, parsed)
+        if isinstance(outcome, ToolResult):
+            return outcome
+        summary = outcome
 
         tokens = approx_tokens(summary)
         if tokens > spec.token_cap:
             return ToolResult(
                 error=f"{name} returned ~{tokens} tokens, over its {spec.token_cap} cap; "
-                "narrow the query (fewer series, a more specific selector)"
+                "narrow the query (fewer series, a more specific selector)",
+                kind="too_large",
             )
         evidence = Evidence(
             id=f"ev-{fingerprint[:8]}",
@@ -166,6 +217,37 @@ class ToolGateway:
             summary=summary,
         )
         return self._keep(evidence)
+
+    async def _run(self, spec: ToolSpec, parsed: Any) -> dict[str, Any] | ToolResult:
+        """The backend call, retried while it fails in a way that can pass."""
+        breaker = self._breakers[spec.backend]
+        failure = ToolResult(error=f"{spec.name} was not attempted", kind="unavailable")
+        for attempt in range(self._attempts):
+            if not breaker.allows():
+                return ToolResult(
+                    error=f"{spec.backend or spec.name} is unavailable (failing repeatedly); "
+                    "try another signal",
+                    kind="unavailable",
+                )
+            try:
+                async with asyncio.timeout(self._timeout_s):
+                    summary = await spec.run(self._ctx, parsed)
+            except TimeoutError:
+                failure = ToolResult(
+                    error=f"{spec.name} timed out after {self._timeout_s:g} s", kind="timeout"
+                )
+            except TelemetryError as exc:
+                failure = ToolResult(error=f"{spec.name} failed: {exc}", kind=exc.kind)
+            else:
+                breaker.record(ok=True)
+                return summary
+            if failure.kind not in RETRYABLE:
+                return failure  # the query is wrong; asking again won't help
+            breaker.record(ok=False)
+            if attempt + 1 < self._attempts:
+                # Full jitter: anywhere up to the exponential step, so retries don't line up
+                await self._sleep(random.uniform(0, self._backoff_s * 2**attempt))  # noqa: S311
+        return failure
 
     def _keep(self, evidence: Evidence) -> ToolResult:
         self._sink.append(evidence)

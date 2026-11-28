@@ -372,3 +372,42 @@ async def test_a_budget_spent_mid_fan_out_escalates_with_the_findings_so_far(
     assert final["findings"]  # the finished investigator's findings survive
     assert "model-call budget spent" in final["escalation"]
     assert final["diagnosis"].status == "inconclusive"
+
+
+async def test_with_loki_down_the_team_finishes_on_the_other_signals(tmp_path: Path) -> None:
+    from firebreak.tools.telemetry import TelemetryError
+
+    async def loki_down(ctx: ToolContext, args: _Args) -> dict[str, Any]:
+        raise TelemetryError("http://loki:3100 unreachable: ConnectError", kind="unavailable")
+
+    async def no_wait(seconds: float) -> None:
+        return None
+
+    specs = [
+        ToolSpec("query_metrics", "Metrics.", _Args, _metrics, 200, backend="prometheus"),
+        ToolSpec("query_logs", "Logs.", _Args, loki_down, 200, backend="loki"),
+    ]
+    ctx = ToolContext(None, None, None, Window(1000, 2000), 1500)  # type: ignore[arg-type]
+    tools = ToolGateway(specs, ctx, JsonlSink[Evidence](tmp_path / "e.jsonl"), sleep=no_wait)
+    give_up = calls(tool_use("submit_findings", {"status": "inconclusive", "findings": []}))
+    server = RoleServer(
+        lead=[
+            _decide("investigate", questions=QUESTIONS),
+            lambda b: _decide(
+                "verify", [_hyp("payment", "dependency_latency", 0.8, _cited(b, "metrics"))]
+            ),
+        ],
+        metrics=_investigate("query_metrics"),
+        logs=[calls(tool_use("query_logs", {"promql": "errors"})), give_up],
+        verifier=[_verdict("verified")],
+    )
+    budget = Budget(Sink())
+    graph = team.build(gateway(server, tmp_path, sink=budget), tools, budget)
+    final = await graph.ainvoke({"alert": ALERT}, {"configurable": {"thread_id": "t"}})
+
+    # The logs investigator was told Loki is down, rather than left waiting on it
+    told = [b for r, b in server.bodies if r == "logs"][1]["messages"][-1]["content"]
+    assert any("unreachable" in block.get("content", "") for block in told)
+    statuses = {r.signal: r.status for r in final["results"]}
+    assert statuses == {"metrics": "answered", "logs": "inconclusive"}
+    assert final["diagnosis"].top_services(1) == ["payment"]

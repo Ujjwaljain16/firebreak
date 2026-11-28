@@ -42,7 +42,7 @@ async def _lookup(ctx: ToolContext, args: LookupArgs) -> dict[str, Any]:
     if args.service == "down":
         from firebreak.tools.telemetry import TelemetryError
 
-        raise TelemetryError("backend unreachable")
+        raise TelemetryError("backend unreachable", kind="unavailable")
     return {"service": args.service, "p95_s": 1.2}
 
 

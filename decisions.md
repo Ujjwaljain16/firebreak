@@ -689,6 +689,30 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Consequences:** the M3.8 experiments run on three hard scenarios. With so few scenarios, CIs will be wide, and the report must say so.
 - **Revisit when:** gym-v2 is planned (add multi-fault and injection scenarios).
 
+## D-060: M3 result, the team doesn't beat one agent, and the Verifier hurts
+- **Date:** 2026-11-28 · **Status:** Accepted (deviates from M3.8's ×5: k=3)
+- **Evidence** (`evals/reports/20261128T0511Z-m3.md`; gym-v1, 9 laptop runs, all scored, drift ≤0.35%; every agent on the same runs):
+  - **Experiment 1:**
+
+    | | single agent | team |
+    |---|---|---|
+    | AC@1 | 89% | 89% (paired +0 pts [−33, +33]) |
+    | Fault class | 67% | 78% (+11 [−33, +67]) |
+    | Calls per incident (p50) | 4 | 37 |
+    | Tokens per incident (p50) | 8.7k | 86k |
+    | Wall time per incident (p50) | 61 s | 382 s |
+
+  - **Experiment 2:** the Verifier changes AC@1 by −11 pts [−33, +0] and pass^k from 100% to 67%. It refuted the correct answer once (silent-failure run 3, misreading aggregate timing across two live checkout versions). It confirmed the top hypothesis in only 2 of 9 runs, although the top was right in 8.
+  - **Both classical baselines:** 0/15 on gym-v1 in CI. On the control set (CI run 46005939666, k=5) graph-walk-v1 has AC@1 72% and heuristic-v1 48%, a paired +24 pts [−8, +64].
+- **Decision:** no improvement is claimed, since every CI includes zero.
+  - The single agent stays the default investigator.
+  - The team graph is kept: it's the M4 durability target and the subject of further experiments.
+  - The Verifier stays in the graph but must be recalibrated before it's trusted. `insufficient` should report without demoting, and rate metrics need a per-version split.
+- **Why k=3:** the team costs about 40 calls per incident, so ×5 on three scenarios with all three arms would need about 650 calls in one attended serving window. k=3 fit (about 400 calls). With three scenarios the CI is dominated by the scenario count, not k.
+- **Contract gap, noted:** the single agent's one miss named `payment-db` (payment's database) as the service. It's scored strictly as a miss. A `component` field in the Diagnosis would let "right service, named its dependency" be scored separately. It's a follow-up, not changed here.
+- **Budget ledger v0:** the defaults (60 calls, 400k tokens, 900 s) held. p95 was 59 calls, 146k tokens and 563 s, so the call limit is the tight one. They're kept for now.
+- **Revisit when:** the Verifier is recalibrated (re-run experiment 2), or gym-v2 has scenarios the single agent fails (re-run experiment 1).
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

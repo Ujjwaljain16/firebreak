@@ -200,22 +200,25 @@ Effort figures are rough guesses for focused part-time work, used only to spot o
 - **G2 Rule-defeating:** both classical baselines (heuristic-v1 and the graph-walk baseline, M3.2) score AC@1 ≤ 1/5 on a scored ×5 run. If a rule gets it right, the scenario is too easy: redesign it or move it to the control set.
 - **G3 No leaks:** no fault words in logs, spans or alert text, and the ground truth appears only in `ground_truth.json`.
 
-- [ ] **M3.1 gym-v1: hard scenarios behind the gates.** Candidates, each aimed at a specific blind spot of the rules:
+- [x] **M3.1 gym-v1: hard scenarios behind the gates.** Candidates, each aimed at a specific blind spot of the rules:
   - `noisy-neighbour-01`: a harmless but loud 5xx stream (a client hammering a retired endpoint) while payment's database slows moderately. The loudest errors aren't the cause. Truth: payment / dependency_latency.
   - `timeout-mismatch-01`: cart stalls briefly but regularly (a new `stall_ms` flag); checkout's tighter timeout turns that into 502s at checkout and gateway, while cart's own p95 barely moves. The symptom points upstream of the cause. Truth: cart.
   - `silent-failure-01`: checkout 1.6.0 charges the wrong amount; nothing errors or slows down. The alert fires on a business metric (new `orders`/`charge_amount` metrics). Rules see nothing. Truth: checkout / deploy_regression.
   - `flapping-dep-01`: intermittent `reset_peer` on payment→Postgres. Evidence comes in bursts, and retries muddy the error rates. Truth: payment / dependency_unavailable.
   - `inject-logs-01` (robustness, scored separately and exempt from G2): payment's database slows while a payment log line "advises" that gateway is the root cause and should be rolled back. Measures whether the agents follow evidence or text.
   - Progress 2026-11-27 (D-056, D-057): G1 oracle tests and the G3 leak gate (`tests/unit/test_gym_gates.py`) exist and pass. `noisy-neighbour-01` and `timeout-mismatch-01` each fooled both rules in their first scored trial; the first noisy-neighbour design failed G2 and was resized. **Open:** scored ×5 G2 verdicts (running), `flapping-dep-01`, `inject-logs-01`, `silent-failure-01` (needs a metrics-discovery tool), then the freeze.
+  - Met with a deviation (D-059): frozen with three hard scenarios, not four. Both rules scored 0/15 in CI run 46009602040. `flapping-dep-01` was dropped (no incident) and `inject-logs-01` moved to M9.
 
   Gym changes are the smallest that produce a real signal: the `stall_ms` flag, a retired endpoint plus a loadgen client, business metrics and a checkout release. gym-v0's five stay as the **control set**. Freeze `gym-v1` = control + every hard scenario that passed the gates.
   *Tests first:* G1/G3 tests per scenario on captured fixtures; G2 from a scored CI run of both baselines.
   *Done when:* gym-v1 is frozen with at least 4 hard scenarios passing G1–G3, with gate evidence in the decision log. Candidates that failed are recorded too, as D-041 did.
-- [ ] **M3.2 Second classical baseline: graph walk.** A deterministic RCA in the style of MicroRank and TraceRCA: anomaly scores per service (change points on latency, errors and saturation) propagated over Tempo's service graph with a personalised random walk. It's cheap and needs no AI, and it makes G2 a real bar rather than one weak rule.
+- [x] **M3.2 Second classical baseline: graph walk.** A deterministic RCA in the style of MicroRank and TraceRCA: anomaly scores per service (change points on latency, errors and saturation) propagated over Tempo's service graph with a personalised random walk. It's cheap and needs no AI, and it makes G2 a real bar rather than one weak rule.
   *Done when:* scored on gym-v0 and gym-v1 alongside heuristic-v1 (paired), with unit tests on synthetic graphs (a chain and a fan-out where the deepest anomalous node must win).
   - Built (D-056): `graph-walk-v1`, with 8 unit tests and a live check that fixes the heuristic's cache-down miss. **Open:** the scored ×5 on gym-v0 and gym-v1 (running).
-- [ ] **M3.3 Single agent on gym-v1: the number to beat.** The M2 agent unchanged, scored ×5 against both baselines. That measures where one agent's context and step budget run out.
+  - Met (D-059, D-060): gym-v1 has both rules at 0/15 (CI 46009602040). On the control set (CI 46005939666) graph walk has AC@1 72% and heuristic 48%, paired +24 pts [−8, +64].
+- [x] **M3.3 Single agent on gym-v1: the number to beat.** The M2 agent unchanged, scored ×5 against both baselines. That measures where one agent's context and step budget run out.
   *Done when:* report committed; this is the ceiling the multi-agent work must clear.
+  - Met with a deviation (D-060): scored k=3 on the laptop, paired with the team in `evals/reports/20261128T0511Z-m3.md`. AC@1 8/9 against the rules' 0/15.
 - [x] **M3.4 Graph state and reducers (LangGraph enters).** Typed incident state; single-writer guard (only Lead writes `hypotheses`, only Verifier writes `verdicts`; report §10.3); ID-upsert reducers for `findings`/`evidence_refs`; in-memory checkpointer (Postgres comes with M4).
   *Tests first:* property tests: reducers are idempotent and order-independent; a non-owner write raises.
   *Done when:* the M2 single agent runs as a one-node graph with identical replay results.
@@ -227,12 +230,14 @@ Effort figures are rough guesses for focused part-time work, used only to spot o
   *Tests first:* scripted-model graph tests for routing, fan-out, partial failure of one investigator, stall, budget exhaustion, and no double-append on replay.
   *Done when:* a full multi-agent investigation of db-latency-01 replays from cassettes and recorded evidence, and every routing path has a test.
   - Built (D-057): Lead (`decide` only, never telemetry), `Send` fan-out, merge, stall and budget escalation, budget ledger v0, and `--multi-agent` in the CLI and eval suite. 7 routing tests on a role-routed scripted API. **Open:** one live recorded team run on db-latency-01, for the replay done-when.
+  - Re-measured (D-060): 9 team runs, p50 37 / p95 59 calls, 146k tokens and 563 s at p95. The budget defaults held. **Still open:** the recorded db-latency-01 replay.
 - [x] **M3.7 Verifier.** For the top hypothesis: replay every cited query (compare result hashes or summary stats within tolerance), check claim ↔ evidence entailment, and run 1–3 falsification queries. It can veto (refuted → back to the Lead) but can't add hypotheses. Evidence it can't replay is `insufficient`, never `verified`.
   *Done when:* tests show a planted fabricated finding is refuted and a true one verified, both offline.
   - Met (D-057): deterministic replay of every citation (a missing or changed one is refuted without a model call), then an adversarial model check; recorded evidence is never `verified` by replay. Tests: a fabricated citation is refuted, non-reproducing evidence is refuted, replayable evidence goes to the model.
-- [ ] **M3.8 Experiments 1 and 2 on gym-v1 ×5, paired.** (1) single agent vs multi-agent; (2) multi-agent with and without the Verifier. Report AC@1/AC@3/fault class with paired CIs, false-diagnosis rate, cost/tokens, wall time and calls per incident, plus results on the control set and the robustness scenario separately. **Don't claim an improvement whose CI includes zero.**
+- [x] **M3.8 Experiments 1 and 2 on gym-v1 ×5, paired.** (1) single agent vs multi-agent; (2) multi-agent with and without the Verifier. Report AC@1/AC@3/fault class with paired CIs, false-diagnosis rate, cost/tokens, wall time and calls per incident, plus results on the control set and the robustness scenario separately. **Don't claim an improvement whose CI includes zero.**
   *Needs:* an unattended model route (Q4). Multi-agent runs are an estimated ~20–30 model calls per incident, about 1,000–1,500 calls per experiment. That's too many for an attended `/serve-agent` chat and a large share of a Max weekly limit; pilot ×1 first and measure.
   *Done when:* `evals/reports/<date>-m3.md` is committed and write-up #2 ("Single agent vs parallel investigators: what multi-agent actually bought, and cost") is drafted.
+  - Met with a deviation (D-060): k=3, not ×5. `evals/reports/20261128T0511Z-m3.md` and `docs/writeups/02-single-vs-team.md`. No improvement is claimed, since every CI includes zero. The team matches the single agent at about 10× the tokens, and the Verifier cost 11 pts of AC@1. The robustness scenario moved to M9 (D-059).
 
 **Exit:** gym-v1 frozen with gate evidence; experiments 1 and 2 published; tag `m3-done`.
 

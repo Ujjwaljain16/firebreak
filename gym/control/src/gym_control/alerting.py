@@ -9,6 +9,7 @@ import hashlib
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlencode
 
 from gym_control.scenarios import AlertRule
 
@@ -67,7 +68,8 @@ def alertmanager_payload(
                 "annotations": annotations,
                 "startsAt": _iso(starts_at),
                 "endsAt": "0001-01-01T00:00:00Z",
-                "generatorURL": f"{external_url}/graph?g0.expr={rule.name}",
+                # As Prometheus does: a receiver can re-evaluate the condition to see recovery
+                "generatorURL": f"{external_url}/graph?{urlencode({'g0.expr': rule.expr})}",
                 "fingerprint": fingerprint,
             }
         ],

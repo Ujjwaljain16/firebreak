@@ -131,3 +131,52 @@ def test_the_event_stream_replays_from_last_event_id_and_ends_with_the_run(
 
     rest = api.get(f"/v1/runs/{run_id}/events", headers={**AUTH, "Last-Event-ID": "2"})
     assert [f["id"] for f in _frames(rest.text)] == ["3", "4"]
+
+
+def _waiting_run(api: TestClient, queue: Engine) -> tuple[str, str]:
+    from firebreak.domain.remediation import ProposedAction
+    from firebreak.harness import ledger
+
+    run_id = _post_alert(api, alert("single-agent")).json()["run_id"]
+    action = ProposedAction.create(
+        "rollback_deploy", "checkout", {"from_version": "1.5.0", "to_version": "1.4.0"}, "up > 0"
+    )
+    ledger.propose(queue, run_id, action)
+    return run_id, ledger.request_approval(queue, run_id, action.id)
+
+
+def test_a_run_shows_its_proposed_action_and_the_approval_it_waits_for(
+    api: TestClient, queue: Engine
+) -> None:
+    run_id, approval = _waiting_run(api, queue)
+    shown = api.get(f"/v1/runs/{run_id}", headers=AUTH).json()
+    (action,) = shown["actions"]
+    assert (action["action_type"], action["target_service"], action["status"]) == (
+        "rollback_deploy",
+        "checkout",
+        "proposed",
+    )
+    assert action["params"] == {"from_version": "1.5.0", "to_version": "1.4.0"}
+    assert (shown["approval"]["id"], shown["approval"]["status"]) == (approval, "pending")
+
+
+def test_an_approval_is_decided_once_by_someone_named(api: TestClient, queue: Engine) -> None:
+    run_id, approval = _waiting_run(api, queue)
+    url = f"/v1/approvals/{approval}/decision"
+    assert api.post(url, json={"approve": True, "by": "alice"}).status_code == 401  # no token
+    assert api.post(url, json={"approve": "yes"}, headers=AUTH).status_code == 422
+    decided = api.post(url, json={"approve": True, "by": "alice"}, headers=AUTH)
+    assert decided.status_code == 200
+    assert decided.json() == {"run_id": run_id, "status": "approved"}
+    again = api.post(url, json={"approve": False, "by": "bob"}, headers=AUTH)
+    assert again.status_code == 409
+    assert (
+        api.post(
+            "/v1/approvals/apr-nope/decision", json={"approve": True, "by": "a"}, headers=AUTH
+        ).status_code
+        == 404
+    )
+    shown = api.get(f"/v1/runs/{run_id}", headers=AUTH).json()
+    assert shown["actions"][0]["status"] == "approved"
+    kinds = [e.kind for e in RunEvents(queue, run_id).read()]
+    assert "approval.decided" in kinds

@@ -3,8 +3,10 @@
 - `POST /v1/alerts/alertmanager`: an Alertmanager webhook, signed with HMAC-SHA256 over the raw
   body (`X-Firebreak-Signature: sha256=<hex>`). Alerts of one group (`groupKey`) share a run
   while it is open, so Alertmanager's repeat notifications don't start new investigations.
-- `GET /v1/runs/{id}`, `POST /v1/runs/{id}/cancel`, and `GET /v1/runs/{id}/events`: a
-  server-sent event stream that resumes from `Last-Event-ID` and ends when the run does.
+- `GET /v1/runs/{id}` (with its actions and approval), `POST /v1/runs/{id}/cancel`, and
+  `GET /v1/runs/{id}/events`: a server-sent event stream that resumes from `Last-Event-ID`
+  and ends when the run does.
+- `POST /v1/approvals/{id}/decision`: approve or reject a proposed fix, naming who decided.
 
 Run endpoints take a bearer token: one local dev token until M9 brings real auth.
 """
@@ -18,14 +20,22 @@ from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import Engine, func, select
 from sqlalchemy.exc import NoResultFound
 
 from firebreak.api.worker import AGENTS
-from firebreak.harness import db, scheduler
+from firebreak.harness import db, ledger, scheduler
 from firebreak.harness.run_events import RunEvents
 
 POLL_S = 0.5
+
+
+class Decision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    approve: StrictBool
+    by: str = Field(min_length=1, max_length=200)
 
 
 def _group(alert: dict[str, Any]) -> str:
@@ -101,7 +111,29 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
             "terminal_reason": run.terminal_reason,
             "diagnosis": run.diagnosis,
             "usage": {"model_calls": calls, "tokens": int(tokens)},
+            "actions": [
+                {**e.action.model_dump(mode="json"), "status": e.status, "error": e.error}
+                for e in ledger.actions(engine, run_id)
+            ],
+            "approval": ledger.latest_approval(engine, run_id),
         }
+
+    @app.post("/v1/approvals/{approval_id}/decision", dependencies=[Depends(token)])
+    def decide(approval_id: str, decision: Decision) -> dict[str, Any]:
+        found = ledger.approval(engine, approval_id)
+        if found is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"no approval {approval_id}")
+        try:
+            run_id = ledger.decide(engine, approval_id, approve=decision.approve, by=decision.by)
+        except ledger.ApprovalClosed as exc:
+            raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
+        verdict = "approved" if decision.approve else "rejected"
+        RunEvents(engine, run_id).add(
+            "approval.decided",
+            task=f"{found['action_id']}:decision",
+            payload={"approval_id": approval_id, "decision": verdict, "by": decision.by},
+        )
+        return {"run_id": run_id, "status": verdict}
 
     @app.post(
         "/v1/runs/{run_id}/cancel",

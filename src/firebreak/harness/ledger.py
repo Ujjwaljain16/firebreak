@@ -139,7 +139,28 @@ def approval_status(engine: Engine, approval_id: str) -> str:
         return conn.execute(select(a.c.status).where(a.c.id == approval_id)).scalar_one()
 
 
-def pending_approval(engine: Engine, run_id: str) -> str | None:
+def approval(engine: Engine, approval_id: str) -> dict[str, Any] | None:
+    a = db.approvals
+    with engine.connect() as conn:
+        row = conn.execute(select(a).where(a.c.id == approval_id)).first()
+    if row is None:
+        return None
+    return {
+        "id": row.id,
+        "run_id": row.run_id,
+        "action_id": row.action_id,
+        "status": row.status,
+        "expires_at": row.expires_at.isoformat(),
+        "decided_by": row.decided_by,
+    }
+
+
+def latest_approval(engine: Engine, run_id: str) -> dict[str, Any] | None:
+    found = latest_approval_id(engine, run_id)
+    return None if found is None else approval(engine, found)
+
+
+def latest_approval_id(engine: Engine, run_id: str) -> str | None:
     a = db.approvals
     with engine.connect() as conn:
         found = conn.execute(

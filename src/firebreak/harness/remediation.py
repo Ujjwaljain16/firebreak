@@ -112,7 +112,7 @@ async def remediate(
     entry = entries[0]
     action = entry.action
 
-    if entry.status == "proposed" and ledger.pending_approval(engine, run.id) is None:
+    if entry.status == "proposed" and ledger.latest_approval_id(engine, run.id) is None:
         decision = policy.decide(
             action_type=action.action_type,
             target_service=action.target_service,
@@ -137,7 +137,7 @@ async def remediate(
         entry = ledger.actions(engine, run.id)[0]
 
     if entry.status == "proposed":  # a person has been asked
-        approval = ledger.pending_approval(engine, run.id)
+        approval = ledger.latest_approval_id(engine, run.id)
         if approval is None:
             raise RuntimeError(f"{action.id} is proposed with no approval requested")
         status = ledger.approval_status(engine, approval)

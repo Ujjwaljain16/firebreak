@@ -43,6 +43,11 @@ class ToolSpec:
     args: type[BaseModel]
     run: ToolRun
     token_cap: int
+    # The backend it reads from: retries and the circuit breaker are per backend
+    backend: str = ""
+    # Firebreak's agents only read; anything that changes a system goes through the action
+    # ledger, so the tool gateway refuses a spec that isn't marked read-only
+    read_only: bool = True
 
 
 class _Args(BaseModel):
@@ -147,6 +152,7 @@ READ_TOOLS: tuple[ToolSpec, ...] = (
         ListMetrics,
         list_metrics,
         token_cap=800,
+        backend="prometheus",
     ),
     ToolSpec(
         "query_metrics",
@@ -156,6 +162,7 @@ READ_TOOLS: tuple[ToolSpec, ...] = (
         QueryMetrics,
         query_metrics,
         token_cap=800,
+        backend="prometheus",
     ),
     ToolSpec(
         "query_logs",
@@ -165,6 +172,7 @@ READ_TOOLS: tuple[ToolSpec, ...] = (
         QueryLogs,
         query_logs,
         token_cap=4000,
+        backend="loki",
     ),
     ToolSpec(
         "search_traces",
@@ -173,6 +181,7 @@ READ_TOOLS: tuple[ToolSpec, ...] = (
         SearchTraces,
         search_traces,
         token_cap=1000,
+        backend="tempo",
     ),
     ToolSpec(
         "get_trace",
@@ -181,6 +190,7 @@ READ_TOOLS: tuple[ToolSpec, ...] = (
         GetTrace,
         get_trace,
         token_cap=1500,
+        backend="tempo",
     ),
     ToolSpec(
         "list_deploys",
@@ -188,5 +198,6 @@ READ_TOOLS: tuple[ToolSpec, ...] = (
         ListDeploys,
         list_deploys,
         token_cap=500,
+        backend="loki",
     ),
 )

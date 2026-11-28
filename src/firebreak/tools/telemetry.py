@@ -7,7 +7,7 @@ investigation must stay inside the incident window (D-039).
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import httpx
 
@@ -64,16 +64,24 @@ class TraceHit:
 
 
 class TelemetryError(Exception):
-    pass
+    """A backend call failed. `unavailable` (unreachable, or a 5xx) may pass if retried;
+    `bad_query` (a 4xx: the query itself is wrong) won't."""
+
+    def __init__(self, message: str, *, kind: Literal["unavailable", "bad_query"]) -> None:
+        super().__init__(message)
+        self.kind: Literal["unavailable", "bad_query"] = kind
 
 
 async def _get(client: httpx.AsyncClient, url: str, params: dict[str, Any]) -> Any:
     try:
         resp = await client.get(url, params=params)
     except httpx.HTTPError as exc:
-        raise TelemetryError(f"{url} unreachable: {type(exc).__name__}") from exc
+        raise TelemetryError(
+            f"{url} unreachable: {type(exc).__name__}", kind="unavailable"
+        ) from exc
     if resp.status_code != 200:
-        raise TelemetryError(f"{url} returned {resp.status_code}: {resp.text[:300]}")
+        kind = "unavailable" if resp.status_code >= 500 else "bad_query"
+        raise TelemetryError(f"{url} returned {resp.status_code}: {resp.text[:300]}", kind=kind)
     return resp.json()
 
 

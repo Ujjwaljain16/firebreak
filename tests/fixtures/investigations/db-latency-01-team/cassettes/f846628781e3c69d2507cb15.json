@@ -1,0 +1,171 @@
+{
+  "kind": "message",
+  "request": {
+    "model": "claude-session",
+    "max_tokens": 4000,
+    "system": "You are a traces investigator in an incident investigation team. You answer one question from the lead investigator using only traces tools. Find slow or failing requests and follow them down: which span takes the time itself, which one fails first, and what its status message says.\n\nReport what the evidence shows, not what you suspect: every finding is one factual claim (services, numbers, times) citing the evidence_ids that support it. Cite only ids your tool calls returned. If the evidence doesn't answer the question, say so with status \"inconclusive\" and report what you did find.\n\nFinish by calling submit_findings exactly once.\n",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Alert:\n{\n \"status\": \"firing\",\n \"alerts\": [\n  {\n   \"labels\": {\n    \"alertname\": \"GatewayCheckoutSlow\",\n    \"service\": \"gateway\",\n    \"severity\": \"warning\"\n   },\n   \"annotations\": {\n    \"summary\": \"p95 latency of POST /api/checkout at the gateway is above 750 ms\",\n    \"value\": \"1.989\"\n   },\n   \"startsAt\": \"2026-11-28T05:22:47.111945Z\"\n  }\n ]\n}\n\nYour question: Bucket the payment-db INSERT INTO payments span duration and the number of payment /charges calls per checkout trace into three windows: before 05:21:24Z, 05:21:24Z-05:23:58Z (checkout 1.4.2), and after 05:23:58Z. Did checkout 1.4.2 call payment more often per order, or send different payloads? Focus on: payment, checkout."
+      }
+    ],
+    "tools": [
+      {
+        "name": "search_traces",
+        "description": "Find traces in the incident window with a TraceQL query, e.g. { status = error } or { duration > 500ms }. Returns trace ids with root span and duration, slowest first.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "traceql": {
+              "maxLength": 1000,
+              "minLength": 1,
+              "title": "Traceql",
+              "type": "string"
+            },
+            "limit": {
+              "default": 10,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "traceql"
+          ],
+          "title": "SearchTraces",
+          "type": "object"
+        }
+      },
+      {
+        "name": "get_trace",
+        "description": "Summarise one trace: its services, the slowest path from the root (with each span's self time) and the erroring spans with their status messages.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "trace_id": {
+              "pattern": "^[0-9a-fA-F]{16,32}$",
+              "title": "Trace Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "trace_id"
+          ],
+          "title": "GetTrace",
+          "type": "object"
+        }
+      },
+      {
+        "name": "submit_findings",
+        "description": "Report your findings for the question. Call once, after investigating.",
+        "input_schema": {
+          "$defs": {
+            "_Claim": {
+              "additionalProperties": false,
+              "properties": {
+                "claim": {
+                  "maxLength": 600,
+                  "minLength": 1,
+                  "title": "Claim",
+                  "type": "string"
+                },
+                "evidence_ids": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Evidence Ids",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "claim",
+                "evidence_ids"
+              ],
+              "title": "_Claim",
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "enum": [
+                "answered",
+                "inconclusive"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "findings": {
+              "items": {
+                "$ref": "#/$defs/_Claim"
+              },
+              "maxItems": 8,
+              "title": "Findings",
+              "type": "array"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "title": "_Submission",
+          "type": "object"
+        }
+      }
+    ],
+    "fallbacks": false
+  },
+  "response": {
+    "id": "msg_d02dace4a4cf43ff87063b80",
+    "container": null,
+    "content": [
+      {
+        "citations": null,
+        "text": "I'll start by finding checkout traces that reach payment-db, then inspect examples from each window.",
+        "type": "text"
+      },
+      {
+        "id": "toolu_4599ff9357094183a82e2926",
+        "caller": null,
+        "input": {
+          "traceql": "{ resource.service.name = \"payment-db\" && name =~ \"INSERT INTO payments.*\" }",
+          "limit": 20
+        },
+        "name": "search_traces",
+        "type": "tool_use",
+        "toolset_name": null
+      },
+      {
+        "id": "toolu_6f2fb3920e3e4258b1efe76d",
+        "caller": null,
+        "input": {
+          "traceql": "{ resource.service.name = \"payment\" && name =~ \".*/charges.*\" }",
+          "limit": 20
+        },
+        "name": "search_traces",
+        "type": "tool_use",
+        "toolset_name": null
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-session",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": null,
+      "cache_creation_input_tokens": null,
+      "cache_read_input_tokens": 0,
+      "inference_geo": null,
+      "input_tokens": 354,
+      "output_tokens": 104,
+      "output_tokens_details": null,
+      "server_tool_use": null,
+      "service_tier": null,
+      "speed": null
+    }
+  }
+}

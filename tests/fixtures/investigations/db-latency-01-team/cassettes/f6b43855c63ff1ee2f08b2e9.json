@@ -1,0 +1,268 @@
+{
+  "kind": "message",
+  "request": {
+    "model": "claude-session",
+    "max_tokens": 16000,
+    "system": "You are the lead investigator of an incident investigation team for a small e-commerce system. You don't query telemetry yourself: you direct specialist investigators (metrics, logs, traces, changes), each answering one focused question per task, and you reason over their findings.\n\nEach round:\n- Keep a board of at most 5 hypotheses (service, fault_class, confidence, a one-line summary, and the evidence_ids from findings that support it), most likely first.\n- Ask up to 4 new, specific questions that would most change your board, choosing the signal that can answer each. Prefer questions that separate competing hypotheses.\n- Then choose what happens next: \"investigate\" (run your questions), \"verify\" (your top hypothesis is well supported and should be tested by the verifier), \"no_fault\" (the evidence shows the alert is not an incident: nothing users depend on is degraded), or \"escalate\" (you can't make progress).\n\nAn incident means users are being hurt or are about to be: errors, slow or failed requests, or a resource running out. The loudest symptom is often not the cause: follow the evidence to where the problem starts, and treat changes that don't explain the symptom as possible red herrings. Cite only evidence_ids that appear in the findings.\n\n\nWhen you have your answer, call the `decide` tool exactly once.",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Investigation state:\n{\n \"alert\": {\n  \"status\": \"firing\",\n  \"alerts\": [\n   {\n    \"labels\": {\n     \"alertname\": \"GatewayCheckoutSlow\",\n     \"service\": \"gateway\",\n     \"severity\": \"warning\"\n    },\n    \"annotations\": {\n     \"summary\": \"p95 latency of POST /api/checkout at the gateway is above 750 ms\",\n     \"value\": \"1.989\"\n    },\n    \"startsAt\": \"2026-11-28T05:22:47.111945Z\"\n   }\n  ]\n },\n \"round\": 2,\n \"max_rounds\": 4,\n \"budget\": \"used 14/60 model calls, 18,902/400,000 tokens\",\n \"hypotheses\": [\n  {\n   \"service\": \"checkout\",\n   \"fault_class\": \"dependency_latency\",\n   \"confidence\": 0.3,\n   \"summary\": \"A downstream dependency of checkout (payments, inventory or database) became slow, so gateway checkout p95 went up.\",\n   \"evidence_ids\": []\n  },\n  {\n   \"service\": \"checkout\",\n   \"fault_class\": \"deploy_regression\",\n   \"confidence\": 0.25,\n   \"summary\": \"A recent deploy or config change to checkout or a service it calls made checkout requests slower.\",\n   \"evidence_ids\": []\n  },\n  {\n   \"service\": \"checkout\",\n   \"fault_class\": \"resource_exhaustion\",\n   \"confidence\": 0.15,\n   \"summary\": \"Checkout or its database is running out of something (connection pool, CPU, memory), so requests queue up.\",\n   \"evidence_ids\": []\n  },\n  {\n   \"service\": \"gateway\",\n   \"fault_class\": \"traffic_spike\",\n   \"confidence\": 0.1,\n   \"summary\": \"A jump in incoming checkout traffic is pushing the gateway or checkout past capacity.\",\n   \"evidence_ids\": []\n  },\n  {\n   \"service\": \"gateway\",\n   \"fault_class\": \"config_error\",\n   \"confidence\": 0.1,\n   \"summary\": \"A gateway-side change (timeouts, retries, routing) is adding latency only at the gateway.\",\n   \"evidence_ids\": []\n  }\n ],\n \"questions_asked_so_far\": [\n  {\n   \"signal\": \"metrics\",\n   \"question\": \"Since 05:00Z, how have p95 latency, error rate and request rate changed for gateway, checkout and each service checkout calls (payments, inventory, database)? Also report saturation (CPU, memory, connection pool) for those services.\",\n   \"status\": \"answered\",\n   \"findings\": [\n    {\n     \"claim\": \"Payment's DB connection-pool wait p95 went from 0.00095s to 0.093s (max 0.2095s) at ~05:22:17Z. Payment's DB operation p95 stayed constant at 4.75s, the same before and during, so it does not change in this window. No other service reports DB client metrics.\",\n     \"evidence_ids\": [\n      \"ev-2549ac5f\",\n      \"ev-d7b94fd6\"\n     ]\n    },\n    {\n     \"claim\": \"Gaps: there are no CPU or memory metrics in the incident window, so CPU and memory saturation can't be assessed. No inventory series appears in the server, client or DB metrics, so inventory can't be reported. The 'database' is visible only through payment's DB client metrics.\",\n     \"evidence_ids\": [\n      \"ev-3bcd01b6\",\n      \"ev-6db558ef\",\n      \"ev-cbbe194c\"\n     ]\n    },\n    {\n     \"claim\": \"Request rate rose by a similar share across every service at ~05:22:17Z: gateway 12.52 -> 19.32 rps (+54%), checkout 3.04 -> 4.61 rps (+52%), payment 2.98 -> 4.70 rps (+58%), cart 15.55 -> 24.03 rps (+55%). Cart's latency stayed flat under the same traffic increase.\",\n     \"evidence_ids\": [\n      \"ev-cbbe194c\",\n      \"ev-6db558ef\"\n     ]\n    },\n    {\n     \"claim\": \"Error rates did not rise meaningfully. Only gateway returned any 5xx responses, peaking at 0.64% (0.006381) and back to 0 at the last sample. No 5xx series exist for checkout, payment or cart.\",\n     \"evidence_ids\": [\n      \"ev-06f3643d\"\n     ]\n    },\n    {\n     \"claim\": \"In-flight (active) requests went up: payment 0 -> 4 (max 5), checkout 0.33 -> 4 (max 5), gateway 0.33 -> 3.5 (max 5). Cart stayed at 0.\",\n     \"evidence_ids\": [\n      \"ev-072eb4e4\"\n     ]\n    },\n    {\n     \"claim\": \"Server-side p95 latency stepped up at ~05:22:17Z (ts 1795843337): payment 0.023s -> 1.214s (max 1.704s), checkout 0.047s -> 1.598s (max 1.942s), gateway 0.042s -> 0.969s at ~05:22:47Z (max 0.9725s). Cart stayed flat at ~0.007s.\",\n     \"evidence_ids\": [\n      \"ev-6db558ef\"\n     ]\n    },\n    {\n     \"claim\": \"Client-side p95 shows that checkout's slow downstream call went from 0.024s to 1.307s (max 1.8s), which matches payment's server p95. Checkout's other downstream call stayed at ~0.008s. Gateway's slow downstream call went from 0.048s to 1.598s (max 1.96s), which matches checkout's server p95. Gateway's other call stayed at ~0.01s.\",\n     \"evidence_ids\": [\n      \"ev-064ce1c0\",\n      \"ev-6db558ef\"\n     ]\n    }\n   ]\n  },\n  {\n   \"signal\": \"changes\",\n   \"question\": \"What deploys, config changes or feature flag changes happened to any service between 04:30Z and 05:25Z, with exact times?\",\n   \"status\": \"answered\",\n   \"findings\": [\n    {\n     \"claim\": \"checkout was deployed from version 1.4.0 to 1.4.2 at 05:21:24Z (epoch 1795843284). That is about 83 seconds before the GatewayCheckoutSlow alert started at 05:22:47Z.\",\n     \"evidence_ids\": [\n      \"ev-1bc48e1f\"\n     ]\n    },\n    {\n     \"claim\": \"checkout was rolled back from 1.4.2 to 1.4.0 at 05:23:58Z (epoch 1795843438). That is about 71 seconds after the alert started and 154 seconds after the 1.4.2 deploy.\",\n     \"evidence_ids\": [\n      \"ev-1bc48e1f\"\n     ]\n    },\n    {\n     \"claim\": \"Only these two deploys were returned for the incident window, and both were for checkout. No deploys to gateway or any other service were listed.\",\n     \"evidence_ids\": [\n      \"ev-1bc48e1f\"\n     ]\n    },\n    {\n     \"claim\": \"Config and feature flag changes could not be checked. The only changes tool available is list_deploys, so the absence of config or flag changes is unverified.\",\n     \"evidence_ids\": [\n      \"ev-1bc48e1f\"\n     ]\n    }\n   ]\n  },\n  {\n   \"signal\": \"logs\",\n   \"question\": \"Since 05:00Z, which services log timeouts, retries, connection-pool or upstream errors on the checkout path, and when did the first such entry appear?\",\n   \"status\": \"answered\",\n   \"findings\": [\n    {\n     \"claim\": \"checkout and inventory log no timeout, retry, connection-pool, upstream or 5xx lines for the error filter (timeout|retry|pool|exhausted|upstream|connection refused|deadline|error|exception|50x). No inventory log lines appear in any query. checkout's downstream calls in the window all succeed: POST payment-svc /charges 201, GET cart-svc 200 and DELETE cart-svc 204.\",\n     \"evidence_ids\": [\n      \"ev-a1b2eabb\",\n      \"ev-92456cfc\"\n     ]\n    },\n    {\n     \"claim\": \"Apart from the 8 ReadErrors, gateway's calls to checkout succeed: 'POST http://checkout-svc:18001/orders HTTP/1.1 201 Created' appears 49 times between 05:20:44Z and 05:23:48Z in the 400-line sample.\",\n     \"evidence_ids\": [\n      \"ev-92456cfc\"\n     ]\n    },\n    {\n     \"claim\": \"The only checkout-path upstream error in the logs is from gateway: 'upstream checkout unreachable (ReadError)', severity error, 8 lines between 05:21:18Z and 05:21:20Z (epoch 1795843278-1795843280). The template is flagged as new during the incident, and it appears about 1.5 minutes before the alert started at 05:22:47Z.\",\n     \"evidence_ids\": [\n      \"ev-a1b2eabb\",\n      \"ev-ed6fcf13\"\n     ]\n    },\n    {\n     \"claim\": \"Logs use the stream label service_name, and the payments service is named 'payment'. Queries using service, app or job returned 0 lines.\",\n     \"evidence_ids\": [\n      \"ev-d95d3ec3\",\n      \"ev-ea82f7ad\",\n      \"ev-1a9fcefd\",\n      \"ev-3d9b9ed7\",\n      \"ev-92456cfc\"\n     ]\n    },\n    {\n     \"claim\": \"deploy-pipeline logged 'deployed checkout 1.4.0 (previous 1.4.2)' once at 05:23:58Z (epoch 1795843438). This is after the gateway ReadErrors and after the alert started, and the template is flagged as new during the incident.\",\n     \"evidence_ids\": [\n      \"ev-92456cfc\"\n     ]\n    },\n    {\n     \"claim\": \"The earliest timeout/retry/connection-style entries are from payment, from 05:20:19Z to 05:20:21Z: 6 warn lines, 2 each for logs, metrics and traces. They read 'Transient error HTTPConnectionPool(host='otel-lgtm', port=4318): Max retries exceeded ... Connection refused ... retrying'. These are telemetry exporter failures to otel-lgtm, not calls on the checkout path, and the template is not flagged as new during the incident.\",\n     \"evidence_ids\": [\n      \"ev-a1b2eabb\",\n      \"ev-ed6fcf13\"\n     ]\n    }\n   ]\n  },\n  {\n   \"signal\": \"traces\",\n   \"question\": \"For slow POST /api/checkout traces since about 05:10Z, which downstream service and span accounts for most of the extra latency compared with fast traces from before then?\",\n   \"status\": \"answered\",\n   \"findings\": [\n    {\n     \"claim\": \"The payment POST /charges span's own self time also grew, from 19.04 ms (fast) to 314.2 ms (slow), adding about 295 ms. Between them, the payment service's DB INSERT and the handler's self time account for essentially all of the extra latency.\",\n     \"evidence_ids\": [\n      \"ev-4987dccd\",\n      \"ev-55683d7e\"\n     ]\n    },\n    {\n     \"claim\": \"No span in either the slow or the fast trace reported an error status, so this is a slowdown, not failures.\",\n     \"evidence_ids\": [\n      \"ev-4987dccd\",\n      \"ev-55683d7e\"\n     ]\n    },\n    {\n     \"claim\": \"The 5 slowest gateway POST /api/checkout traces in the window took 903-988 ms. The 5 fast traces sampled from earlier start times took 21-50 ms. All returned 201 and none showed errors.\",\n     \"evidence_ids\": [\n      \"ev-4348281e\",\n      \"ev-b8ad7d6f\"\n     ]\n    },\n    {\n     \"claim\": \"In slow trace 78a30e330a09b1772859b73fe10500 (988.3 ms), the slowest path is gateway POST /api/checkout -> checkout POST /orders (984.1 ms) -> checkout POST payment-svc /charges (973.2 ms) -> payment POST /charges (969.9 ms) -> payment INSERT on payment-db (655.7 ms). Gateway and checkout self times are small (1.96-4.4 ms), so checkout is waiting on payment and adds little latency of its own.\",\n     \"evidence_ids\": [\n      \"ev-4987dccd\"\n     ]\n    },\n    {\n     \"claim\": \"Caveat: the span-level breakdown comes from one slow and one fast trace. The other 4 slow traces have similar durations (903-973 ms) but were not broken down span by span.\",\n     \"evidence_ids\": [\n      \"ev-4348281e\"\n     ]\n    },\n    {\n     \"claim\": \"The largest single contributor is the payment span INSERT on postgresql payment-db, 'INSERT INTO payments (order_id, amount_cents, currency) ... RETURNING id': 655.7 ms of self time in the slow trace vs 1.618 ms in fast trace 5f6eddd21a5d8f9b8d561ceb7b08326. That is about 654 ms of the roughly 937 ms difference.\",\n     \"evidence_ids\": [\n      \"ev-4987dccd\",\n      \"ev-55683d7e\"\n     ]\n    }\n   ]\n  }\n ],\n \"verdicts\": []\n}"
+      }
+    ],
+    "tools": [
+      {
+        "name": "decide",
+        "description": "Record this round's hypotheses, questions and next step.",
+        "input_schema": {
+          "$defs": {
+            "FaultClass": {
+              "enum": [
+                "deploy_regression",
+                "dependency_latency",
+                "dependency_unavailable",
+                "resource_exhaustion",
+                "config_error",
+                "traffic_spike",
+                "no_fault"
+              ],
+              "type": "string"
+            },
+            "Hypothesis": {
+              "additionalProperties": false,
+              "properties": {
+                "service": {
+                  "minLength": 1,
+                  "title": "Service",
+                  "type": "string"
+                },
+                "fault_class": {
+                  "$ref": "#/$defs/FaultClass"
+                },
+                "confidence": {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "title": "Confidence",
+                  "type": "number"
+                },
+                "summary": {
+                  "default": "",
+                  "maxLength": 500,
+                  "title": "Summary",
+                  "type": "string"
+                },
+                "evidence_ids": {
+                  "default": [],
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Evidence Ids",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "service",
+                "fault_class",
+                "confidence"
+              ],
+              "title": "Hypothesis",
+              "type": "object"
+            },
+            "Signal": {
+              "enum": [
+                "metrics",
+                "logs",
+                "traces",
+                "changes"
+              ],
+              "type": "string"
+            },
+            "_Question": {
+              "additionalProperties": false,
+              "properties": {
+                "signal": {
+                  "$ref": "#/$defs/Signal"
+                },
+                "question": {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "title": "Question",
+                  "type": "string"
+                },
+                "services": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Services",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "signal",
+                "question"
+              ],
+              "title": "_Question",
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "properties": {
+            "hypotheses": {
+              "items": {
+                "$ref": "#/$defs/Hypothesis"
+              },
+              "maxItems": 8,
+              "title": "Hypotheses",
+              "type": "array"
+            },
+            "questions": {
+              "items": {
+                "$ref": "#/$defs/_Question"
+              },
+              "maxItems": 8,
+              "title": "Questions",
+              "type": "array"
+            },
+            "next": {
+              "enum": [
+                "investigate",
+                "verify",
+                "no_fault",
+                "escalate"
+              ],
+              "title": "Next",
+              "type": "string"
+            },
+            "rationale": {
+              "default": "",
+              "maxLength": 800,
+              "title": "Rationale",
+              "type": "string"
+            }
+          },
+          "required": [
+            "next"
+          ],
+          "title": "LeadDecision",
+          "type": "object"
+        }
+      }
+    ],
+    "fallbacks": false
+  },
+  "response": {
+    "id": "msg_e0c4b4bdd3384b349efd5b0f",
+    "container": null,
+    "content": [
+      {
+        "id": "toolu_97ac12e9793449bc906b519c",
+        "caller": null,
+        "input": {
+          "hypotheses": [
+            {
+              "service": "payment",
+              "fault_class": "dependency_latency",
+              "confidence": 0.5,
+              "summary": "payment-db became slow on the payments INSERT (655 ms vs 1.6 ms), which slows payment POST /charges and propagates through checkout to gateway. Checkout and gateway are only waiting.",
+              "evidence_ids": [
+                "ev-4987dccd",
+                "ev-55683d7e",
+                "ev-064ce1c0",
+                "ev-6db558ef"
+              ]
+            },
+            {
+              "service": "checkout",
+              "fault_class": "deploy_regression",
+              "confidence": 0.2,
+              "summary": "checkout 1.4.2 (deployed 05:21:24Z, ~53 s before the latency step) changed how it calls payment (more or heavier /charges calls), loading payment-db. The rollback at 05:23:58Z should then bring latency back down.",
+              "evidence_ids": [
+                "ev-1bc48e1f",
+                "ev-a1b2eabb"
+              ]
+            },
+            {
+              "service": "gateway",
+              "fault_class": "traffic_spike",
+              "confidence": 0.15,
+              "summary": "A ~55% traffic increase on every service at 05:22:17Z pushed payment-db past its capacity on INSERTs. Cart absorbed the same increase with flat latency, so only the DB-bound path suffers.",
+              "evidence_ids": [
+                "ev-cbbe194c",
+                "ev-6db558ef",
+                "ev-072eb4e4"
+              ]
+            },
+            {
+              "service": "payment",
+              "fault_class": "resource_exhaustion",
+              "confidence": 0.1,
+              "summary": "payment's DB connection pool is saturating (wait p95 0.001 s to 0.093 s), so requests queue. However, the pool wait is too small to explain ~650 ms INSERTs on its own.",
+              "evidence_ids": [
+                "ev-2549ac5f",
+                "ev-d7b94fd6"
+              ]
+            }
+          ],
+          "questions": [
+            {
+              "signal": "metrics",
+              "question": "After checkout was rolled back to 1.4.0 at 05:23:58Z, did p95 latency for payment, checkout and gateway, and payment's DB pool wait, return to baseline, or are they still high? Did request rate also return to its pre-05:22:17Z level, and when?",
+              "services": [
+                "payment",
+                "checkout",
+                "gateway"
+              ]
+            },
+            {
+              "signal": "traces",
+              "question": "Bucket the payment-db INSERT INTO payments span duration and the number of payment /charges calls per checkout trace into three windows: before 05:21:24Z, 05:21:24Z-05:23:58Z (checkout 1.4.2), and after 05:23:58Z. Did checkout 1.4.2 call payment more often per order, or send different payloads?",
+              "services": [
+                "payment",
+                "checkout"
+              ]
+            },
+            {
+              "signal": "logs",
+              "question": "Since 05:15Z, do payment or payment-db logs show lock waits, deadlocks, slow-query or long-transaction entries, or messages about the payments table (for example migration, index or vacuum)? When did the first one appear?",
+              "services": [
+                "payment",
+                "payment-db"
+              ]
+            },
+            {
+              "signal": "traces",
+              "question": "Between 05:22Z and now, are payment-db INSERT durations high across all slow traces, or only in some? Do slow INSERTs overlap in time with other long-running payment-db spans (for example UPDATE/SELECT FOR UPDATE on payments) that could be holding locks?",
+              "services": [
+                "payment"
+              ]
+            }
+          ],
+          "next": "investigate",
+          "rationale": "Traces and client metrics show the extra latency starts in payment's INSERT on payment-db, and checkout and gateway are only waiting on it. What is still open is why payment-db slowed down. Three causes are possible: checkout's 1.4.2 deploy (which should recover after the 05:23:58Z rollback), the ~55% traffic jump across all services, or a problem inside payment-db such as locks. Pool wait (max 0.2 s) is too small to explain 650 ms INSERTs. Checking the behaviour after the rollback, per-version call patterns and DB lock evidence will tell these causes apart."
+        },
+        "name": "decide",
+        "type": "tool_use",
+        "toolset_name": null
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-session",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": null,
+      "cache_creation_input_tokens": null,
+      "cache_read_input_tokens": 0,
+      "inference_geo": null,
+      "input_tokens": 3103,
+      "output_tokens": 844,
+      "output_tokens_details": null,
+      "server_tool_use": null,
+      "service_tier": null,
+      "speed": null
+    }
+  }
+}

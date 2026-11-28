@@ -1,0 +1,207 @@
+{
+  "kind": "message",
+  "request": {
+    "model": "claude-session",
+    "max_tokens": 4000,
+    "system": "You are a traces investigator in an incident investigation team. You answer one question from the lead investigator using only traces tools. Find slow or failing requests and follow them down: which span takes the time itself, which one fails first, and what its status message says.\n\nReport what the evidence shows, not what you suspect: every finding is one factual claim (services, numbers, times) citing the evidence_ids that support it. Cite only ids your tool calls returned. If the evidence doesn't answer the question, say so with status \"inconclusive\" and report what you did find.\n\nFinish by calling submit_findings exactly once.\n",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Alert:\n{\n \"status\": \"firing\",\n \"alerts\": [\n  {\n   \"labels\": {\n    \"alertname\": \"GatewayCheckoutSlow\",\n    \"service\": \"gateway\",\n    \"severity\": \"warning\"\n   },\n   \"annotations\": {\n    \"summary\": \"p95 latency of POST /api/checkout at the gateway is above 750 ms\",\n    \"value\": \"1.989\"\n   },\n   \"startsAt\": \"2026-11-28T05:22:47.111945Z\"\n  }\n ]\n}\n\nYour question: For slow POST /api/checkout traces since about 05:10Z, which downstream service and span accounts for most of the extra latency compared with fast traces from before then? Focus on: gateway, checkout."
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_f8b27bedde074914837cf5df",
+            "name": "search_traces",
+            "input": {
+              "traceql": "{ resource.service.name = \"gateway\" && name =~ \".*POST /api/checkout.*\" && duration > 750ms }",
+              "limit": 5
+            }
+          },
+          {
+            "type": "tool_use",
+            "id": "toolu_556aa4004b0c40e1858d1dbc",
+            "name": "search_traces",
+            "input": {
+              "traceql": "{ resource.service.name = \"gateway\" && name =~ \".*POST /api/checkout.*\" && duration < 300ms }",
+              "limit": 5
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "tool_result",
+            "tool_use_id": "toolu_f8b27bedde074914837cf5df",
+            "content": "{\"evidence_id\":\"ev-4348281e\",\"summary\":{\"query\":\"{ resource.service.name = \\\"gateway\\\" && name =~ \\\".*POST /api/checkout.*\\\" && duration > 750ms }\",\"traces\":[{\"trace_id\":\"78a30e330a09b1772859b73fe10500\",\"root\":\"gateway POST /api/checkout\",\"start\":1795843417,\"duration_ms\":988.0},{\"trace_id\":\"2a9b5138049fdd3faa501014cd669c5\",\"root\":\"gateway POST /api/checkout\",\"start\":1795843425,\"duration_ms\":973.0},{\"trace_id\":\"9a352a9c9e473448e8875267a3c3b4e\",\"root\":\"gateway POST /api/checkout\",\"start\":1795843411,\"duration_ms\":948.0},{\"trace_id\":\"4c85c1fc334ffeede83eb1da47ae83b\",\"root\":\"gateway POST /api/checkout\",\"start\":1795843414,\"duration_ms\":943.0},{\"trace_id\":\"7d7339fa0b4350801ca20145821c310\",\"root\":\"gateway POST /api/checkout\",\"start\":1795843414,\"duration_ms\":903.0}]}}"
+          },
+          {
+            "type": "tool_result",
+            "tool_use_id": "toolu_556aa4004b0c40e1858d1dbc",
+            "content": "{\"evidence_id\":\"ev-b8ad7d6f\",\"summary\":{\"query\":\"{ resource.service.name = \\\"gateway\\\" && name =~ \\\".*POST /api/checkout.*\\\" && duration < 300ms }\",\"traces\":[{\"trace_id\":\"5f6eddd21a5d8f9b8d561ceb7b08326\",\"root\":\"gateway POST /api/checkout\",\"start\":1795843238,\"duration_ms\":50.0},{\"trace_id\":\"25b666cffded23789744e0502c825de\",\"root\":\"gateway POST /api/checkout\",\"start\":1795843236,\"duration_ms\":44.0},{\"trace_id\":\"17d2a3ccb2148cb86a9b9ed62fa584f6\",\"root\":\"gateway POST /api/checkout\",\"start\":1795843241,\"duration_ms\":41.0},{\"trace_id\":\"12e6eb27e3f670e71bf2acf36e033df1\",\"root\":\"gateway POST /api/checkout\",\"start\":1795843239,\"duration_ms\":27.0},{\"trace_id\":\"1f73d4dd5e191481ce9633a394abb85\",\"root\":\"gateway POST /api/checkout\",\"start\":1795843242,\"duration_ms\":21.0}]}}"
+          }
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "search_traces",
+        "description": "Find traces in the incident window with a TraceQL query, e.g. { status = error } or { duration > 500ms }. Returns trace ids with root span and duration, slowest first.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "traceql": {
+              "maxLength": 1000,
+              "minLength": 1,
+              "title": "Traceql",
+              "type": "string"
+            },
+            "limit": {
+              "default": 10,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "traceql"
+          ],
+          "title": "SearchTraces",
+          "type": "object"
+        }
+      },
+      {
+        "name": "get_trace",
+        "description": "Summarise one trace: its services, the slowest path from the root (with each span's self time) and the erroring spans with their status messages.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "trace_id": {
+              "pattern": "^[0-9a-fA-F]{16,32}$",
+              "title": "Trace Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "trace_id"
+          ],
+          "title": "GetTrace",
+          "type": "object"
+        }
+      },
+      {
+        "name": "submit_findings",
+        "description": "Report your findings for the question. Call once, after investigating.",
+        "input_schema": {
+          "$defs": {
+            "_Claim": {
+              "additionalProperties": false,
+              "properties": {
+                "claim": {
+                  "maxLength": 600,
+                  "minLength": 1,
+                  "title": "Claim",
+                  "type": "string"
+                },
+                "evidence_ids": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Evidence Ids",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "claim",
+                "evidence_ids"
+              ],
+              "title": "_Claim",
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "enum": [
+                "answered",
+                "inconclusive"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "findings": {
+              "items": {
+                "$ref": "#/$defs/_Claim"
+              },
+              "maxItems": 8,
+              "title": "Findings",
+              "type": "array"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "title": "_Submission",
+          "type": "object"
+        }
+      }
+    ],
+    "fallbacks": false
+  },
+  "response": {
+    "id": "msg_60807d4df49e41e686ab3d67",
+    "container": null,
+    "content": [
+      {
+        "citations": null,
+        "text": "Comparing the slowest trace with a fast baseline trace to see where the extra time goes.",
+        "type": "text"
+      },
+      {
+        "id": "toolu_3df5d7f75a4a499b85363bb9",
+        "caller": null,
+        "input": {
+          "trace_id": "78a30e330a09b1772859b73fe10500"
+        },
+        "name": "get_trace",
+        "type": "tool_use",
+        "toolset_name": null
+      },
+      {
+        "id": "toolu_90ae7dd74ace4832ba4ac0ff",
+        "caller": null,
+        "input": {
+          "trace_id": "5f6eddd21a5d8f9b8d561ceb7b08326"
+        },
+        "name": "get_trace",
+        "type": "tool_use",
+        "toolset_name": null
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-session",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": null,
+      "cache_creation_input_tokens": null,
+      "cache_read_input_tokens": 0,
+      "inference_geo": null,
+      "input_tokens": 915,
+      "output_tokens": 72,
+      "output_tokens_details": null,
+      "server_tool_use": null,
+      "service_tier": null,
+      "speed": null
+    }
+  }
+}

@@ -1,6 +1,7 @@
 """Run events and cancellation, on replayed runs against real Postgres."""
 
 from collections import Counter
+from typing import Any
 
 import pytest
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
@@ -122,3 +123,27 @@ async def test_a_worker_that_lost_its_lease_stops_at_the_next_node(
     )
     assert (outcome["status"], outcome.get("terminal_reason")) == ("failed", "lease lost")
     assert served[0].served < recorded_calls(TEAM)
+
+
+async def test_a_node_finished_but_not_logged_before_a_crash_is_logged_on_resume(
+    queue: Engine, checkpointer: AsyncPostgresSaver
+) -> None:
+    # The worker dies between saving an investigator's result and logging that it finished.
+    # The node won't run again, so only recovery from the checkpoint can log it
+    class DiesLoggingAFinish(RunEvents):
+        def add(self, kind: str, **kwargs: Any) -> None:
+            if kind == "node.finished" and kwargs.get("node") == "investigator":
+                raise Crash("killed before the event was written")
+            super().add(kind, **kwargs)
+
+    whole = await start(queue, TEAM)
+    await RunExecutor(queue, checkpointer, replay(TEAM))(whole)
+    want = [e for e in RunEvents(queue, whole.id).read() if e.kind == "node.finished"]
+
+    run = await start(queue, TEAM, worker="w2")
+    with pytest.raises(Crash):
+        await RunExecutor(queue, checkpointer, replay(TEAM), events=DiesLoggingAFinish)(run)
+    await RunExecutor(queue, checkpointer, replay(TEAM))(run)
+    got = [e for e in RunEvents(queue, run.id).read() if e.kind == "node.finished"]
+    assert len(got) == len(want)
+    assert any(e.payload.get("recovered") for e in got)

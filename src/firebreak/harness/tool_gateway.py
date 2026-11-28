@@ -23,6 +23,7 @@ from typing import Any, Literal, Protocol
 from pydantic import ValidationError
 
 from firebreak.domain.records import Evidence
+from firebreak.harness.records import Tag, untagged
 from firebreak.telemetry.tracing import span
 from firebreak.tools.normalize import approx_tokens
 from firebreak.tools.specs import ToolContext, ToolSpec
@@ -92,7 +93,8 @@ class ToolGateway:
         *,
         timeout_s: float = 20.0,
         recorded: Sequence[Evidence] | None = None,
-        prior: Sequence[Evidence] = (),
+        prior: Sequence[tuple[Evidence, str | None]] = (),
+        tag: Tag = untagged,
         attempts: int = 3,
         backoff_s: float = 0.2,
         clock: Callable[[], float] = time.monotonic,
@@ -101,14 +103,19 @@ class ToolGateway:
         """With `recorded`, no backend is ever called: each call is answered from the recorded
         evidence with the same fingerprint, and a call with none raises EvidenceMiss.
 
-        `prior` is the evidence a resumed run already has: known, and not written again."""
+        `prior` is the evidence a resumed run already has, each with the task that fetched it:
+        known, and not written again. A task re-running after a crash gets its own earlier
+        fetches as if for the first time, as it did on its first attempt, so it sends the same
+        requests; for every other task they are calls already made (D-069)."""
         self._specs = {s.name: s for s in specs}
         self._ctx = ctx
         self._sink = sink
         self._timeout_s = timeout_s
         self._recorded = None if recorded is None else {e.fingerprint: e for e in recorded}
-        self._by_fingerprint: dict[str, Evidence] = {e.fingerprint: e for e in prior}
-        self._ids: set[str] = {e.id for e in prior}
+        self._by_fingerprint: dict[str, Evidence] = {e.fingerprint: e for e, _ in prior}
+        self._ids: set[str] = {e.id for e, _ in prior}
+        self._earlier_attempt = {e.fingerprint: task for e, task in prior if task is not None}
+        self._tag = tag
         self._attempts = attempts
         self._backoff_s = backoff_s
         self._sleep = sleep
@@ -186,6 +193,10 @@ class ToolGateway:
             json.dumps({"tool": name, "args": canonical}, sort_keys=True).encode()
         ).hexdigest()
         if (prior := self._by_fingerprint.get(fingerprint)) is not None:
+            fetched_by = self._earlier_attempt.get(fingerprint)
+            if fetched_by is not None and fetched_by == self._tag()[1]:
+                del self._earlier_attempt[fingerprint]  # from now on it is a repeat, as before
+                return ToolResult(evidence=prior)
             return ToolResult(evidence=prior, duplicate=True)
         if self._recorded is not None:
             evidence = self._recorded.get(fingerprint)

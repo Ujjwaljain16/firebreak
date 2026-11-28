@@ -16,7 +16,7 @@ import pytest
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from sqlalchemy import Engine, delete, make_url
 
-from firebreak.api.worker import checkpoint_serde
+from firebreak.api.worker import checkpoint_serde, graph_tag
 from firebreak.domain.diagnosis import Diagnosis
 from firebreak.domain.records import Evidence, LlmCall
 from firebreak.harness import db, scheduler
@@ -68,6 +68,27 @@ class CrashingCassettes(Cassettes):
         return super().load(key)
 
 
+class DiesAfterRecording:
+    """Records the n-th model call, then dies: the call is in the ledger, its result is not."""
+
+    def __init__(self, inner: Any, n: int) -> None:
+        self._inner = inner
+        self._n = n
+        self._seen = 0
+
+    def append(self, record: LlmCall) -> None:
+        self._inner.append(record)
+        self._seen += 1
+        if self._seen == self._n:
+            raise Crash(f"killed after recording model call {self._n}")
+
+    def reserve(self, tokens: int) -> None:
+        self._inner.reserve(tokens)
+
+    def release(self, tokens: int) -> None:
+        self._inner.release(tokens)
+
+
 def recorded(agent: str, name: str, model: Any) -> Any:
     return JsonlSink[Any](FIXTURES[agent] / name).read(model)
 
@@ -77,22 +98,31 @@ def replay(
     crash_at: int | None = None,
     served: list[CrashingCassettes] | None = None,
     on_call: Callable[[int], None] | None = None,
+    crash_after_record: int | None = None,
 ) -> Any:
     @asynccontextmanager
     async def gateways(
-        run: Run, evidence: EvidenceSink, calls: CallSink, prior: Sequence[Evidence]
+        run: Run,
+        evidence: EvidenceSink,
+        calls: CallSink,
+        prior: Sequence[tuple[Evidence, str | None]],
     ) -> AsyncIterator[tuple[ModelGateway, ToolGateway]]:
         cassettes = CrashingCassettes(FIXTURES[agent] / "cassettes", crash_at, on_call)
         if served is not None:
             served.append(cassettes)
+        sink = (
+            calls if crash_after_record is None else DiesAfterRecording(calls, crash_after_record)
+        )
         model = ModelGateway(
             load_profile(ROOT / "config" / "model_routes.toml", "companion-session"),
-            calls,
+            sink,
             cassettes,
             Prices.load(ROOT / "config" / "prices.toml"),
         )
         evidence_seen = recorded(agent, "evidence.jsonl", Evidence)
-        tools = ToolGateway(READ_TOOLS, OFFLINE, evidence, recorded=evidence_seen, prior=prior)
+        tools = ToolGateway(
+            READ_TOOLS, OFFLINE, evidence, recorded=evidence_seen, prior=prior, tag=graph_tag
+        )
         try:
             yield model, tools
         finally:

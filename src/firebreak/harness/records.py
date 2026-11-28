@@ -1,8 +1,16 @@
 """Append-only JSONL stores beside a run's records (decisions.md D-045)."""
 
+from collections.abc import Callable
 from pathlib import Path
 
 from pydantic import BaseModel
+
+# The graph step and task the caller is running in, or (None, None) outside a graph
+type Tag = Callable[[], tuple[int | None, str | None]]
+
+
+def untagged() -> tuple[int | None, str | None]:
+    return None, None
 
 
 class JsonlSink[T: BaseModel]:

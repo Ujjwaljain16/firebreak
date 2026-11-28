@@ -83,7 +83,7 @@ def test_the_status_warns_when_the_budget_runs_low() -> None:
 
 
 def test_a_resumed_run_keeps_what_it_already_spent() -> None:
-    budget = Budget(Sink(), Limits(max_calls=3), prior=[_call(100), _call(50)])
+    budget = Budget(Sink(), Limits(max_calls=3), prior=[(_call(100), "t1"), (_call(50), "t2")])
     assert (budget.calls, budget.tokens) == (2, 150)
     budget.reserve(1)
     with pytest.raises(BudgetExceeded):

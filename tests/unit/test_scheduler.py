@@ -134,3 +134,19 @@ async def test_a_worker_that_loses_its_lease_cannot_record_the_result(queue: Eng
     await Worker(queue, "w1", execute, idle_s=0.05).run(until_empty=True)
     run = scheduler.get(queue, run_id)
     assert (run.status, run.lease_owner) == ("running", "thief")
+
+
+async def test_a_run_that_keeps_dying_is_given_up_instead_of_retried_forever(
+    queue: Engine,
+) -> None:
+    run_id = scheduler.enqueue(queue, ALERT, "single-agent")
+    for worker in ("w1", "w2", "w3"):  # three workers each die holding it
+        assert scheduler.claim(queue, worker) is not None
+        _expire(queue, run_id)
+
+    async def execute(run: Run) -> Outcome:
+        raise AssertionError("a run past its attempts must not execute again")
+
+    await Worker(queue, "w4", execute, idle_s=0.05).run(until_empty=True)
+    run = scheduler.get(queue, run_id)
+    assert (run.status, run.terminal_reason) == ("failed", "gave up after 3 attempts")

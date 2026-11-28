@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal, Protocol, cast
+from typing import Any, Literal, Protocol, cast, runtime_checkable
 
 import anthropic
 from anthropic.types import Message, MessageParam, ToolParam
@@ -146,6 +146,27 @@ class CallSink(Protocol):
     def append(self, record: LlmCall) -> None: ...
 
 
+class BudgetExceeded(Exception):
+    """A model call was refused before it was sent: the run has spent its budget."""
+
+
+@runtime_checkable
+class Reserving(Protocol):
+    """A sink that is also a budget: room is reserved before a call and released after it."""
+
+    def reserve(self, tokens: int) -> None: ...
+
+    def release(self, tokens: int) -> None: ...
+
+
+def _estimate(
+    system: str, messages: Sequence[MessageParam], tools: Sequence[ToolParam], max_tokens: int
+) -> int:
+    # About 4 characters per token for the input, plus the most the reply may use
+    sent = json.dumps([system, _jsonable(list(messages)), _jsonable(list(tools))], default=str)
+    return len(sent) // 4 + max_tokens
+
+
 def _jsonable(value: Any) -> Any:
     if isinstance(value, BaseModel):
         return value.model_dump(mode="json", exclude_none=True)
@@ -264,7 +285,15 @@ class ModelGateway:
             {"system": system, "messages": _jsonable(list(messages))},
             metadata={"ls_provider": "anthropic", "ls_model_name": model, "tier": tier},
         ) as traced:
-            message = await self._create(tier, role, system, messages, tools, max_tokens)
+            reserved = 0
+            if isinstance(self._sink, Reserving):
+                reserved = _estimate(system, messages, tools, max_tokens)
+                self._sink.reserve(reserved)  # raises BudgetExceeded: nothing is sent
+            try:
+                message = await self._create(tier, role, system, messages, tools, max_tokens)
+            finally:
+                if isinstance(self._sink, Reserving):
+                    self._sink.release(reserved)
             traced.finish(
                 {
                     "content": [block.model_dump(mode="json") for block in message.content],

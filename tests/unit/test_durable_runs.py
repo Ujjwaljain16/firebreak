@@ -20,6 +20,7 @@ from firebreak.api.worker import RunExecutor
 from firebreak.domain.diagnosis import Diagnosis
 from firebreak.domain.records import Evidence, LlmCall
 from firebreak.harness import db, scheduler
+from firebreak.harness.budget import Limits
 from firebreak.harness.model_gateway import (
     AnyMessage,
     CallSink,
@@ -184,3 +185,13 @@ async def test_a_finished_run_claimed_again_just_returns_its_result(
     await RunExecutor(queue, checkpointer, _replay("multi-agent"))(run)
     again = await RunExecutor(queue, checkpointer, _replay("multi-agent", crash_at=1))(run)
     assert again.get("diagnosis") == _expected("multi-agent")
+
+
+async def test_a_single_agent_out_of_budget_is_escalated_not_failed(
+    queue: Engine, checkpointer: AsyncPostgresSaver
+) -> None:
+    run = await _start(queue, "single-agent")
+    executor = RunExecutor(queue, checkpointer, _replay("single-agent"), limits=Limits(max_calls=1))
+    outcome = await executor(run)
+    assert outcome["status"] == "escalated"
+    assert "model-call budget spent" in outcome.get("terminal_reason", "")

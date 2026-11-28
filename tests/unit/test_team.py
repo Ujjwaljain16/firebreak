@@ -353,3 +353,22 @@ def test_the_lead_brief_does_not_depend_on_elapsed_time() -> None:
     budget = Budget(Sink())
     assert " s" not in budget.status()
     assert "tokens" in budget.status()
+
+
+async def test_a_budget_spent_mid_fan_out_escalates_with_the_findings_so_far(
+    tmp_path: Path,
+) -> None:
+    # The Lead's call plus each investigator's first call fit; only one second call does
+    server = RoleServer(
+        lead=[_decide("investigate", questions=QUESTIONS)],
+        metrics=_investigate("query_metrics"),
+        logs=_investigate("query_logs"),
+    )
+    final, _ = await _run(server, tmp_path, Limits(max_calls=4))
+    statuses = sorted(r.status for r in final["results"])
+    assert statuses == ["answered", "inconclusive"]
+    refused = next(r for r in final["results"] if r.status == "inconclusive")
+    assert "budget" in refused.notes
+    assert final["findings"]  # the finished investigator's findings survive
+    assert "model-call budget spent" in final["escalation"]
+    assert final["diagnosis"].status == "inconclusive"

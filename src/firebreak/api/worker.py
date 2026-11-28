@@ -21,6 +21,7 @@ from sqlalchemy import Engine
 from firebreak.domain.diagnosis import Diagnosis
 from firebreak.domain.records import Evidence, LlmCall
 from firebreak.graph import single, team
+from firebreak.graph.loop import InvestigationError
 from firebreak.harness.budget import Budget, Limits
 from firebreak.harness.model_gateway import CallSink, ModelGateway
 from firebreak.harness.pg_records import PgCalls, PgEvidence
@@ -89,7 +90,11 @@ class RunExecutor:
                 graph = team.build(model, tools, budget, self._checkpointer)
             else:
                 graph = single.build(model, tools, self._checkpointer)
-            final = await graph.ainvoke(payload, config, durability="sync")
+            try:
+                final = await graph.ainvoke(payload, config, durability="sync")
+            except InvestigationError as exc:
+                # The single agent has no Lead to escalate for it: budget spent, or no answer
+                return Outcome(status="escalated", terminal_reason=str(exc))
 
         diagnosis: Diagnosis = final["diagnosis"]
         rendered = diagnosis.model_dump(mode="json")

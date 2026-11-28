@@ -859,6 +859,18 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - **Unscored:** the gym container's clock drifted −5.6% (bar 1%, D-036), so the runner marked the run unscored (`evals/reports/20261128T1517Z-gym-v0-*.md`). The path is proven live; scored numbers come from CI.
 - **Consequences:** a re-running task's re-sent calls aren't charged against the run's budget a second time. In replay they cost nothing; live, it under-counts real spend by at most one task's calls per crash. The `llm_calls` ledger still has every row for cost reporting, and the 3-attempt cap bounds it.
 
+
+## D-070: A remediation slice before MCP, and rollback as its one action
+- **Date:** 2026-11-28 · **Status:** Accepted (re-orders the plan; deviates from the MVP's `toggle_flag`)
+- **Context:** M4 finished the harness, and the owner wants Firebreak to fix incidents, not only diagnose them. The MVP cut-line (report §25) is M0–M4 plus one remediation type with policy, approval, ledger and recovery probe. M5 (MCP) adds nothing to that.
+- **Decision:**
+  1. **A slice of M7 (M7a) comes next, before M5.** M7 proper keeps its full scope (Planner agent, more actions, rollback paths).
+  2. **The one action is `rollback_deploy`, not `toggle_flag`.** The gym has no real feature flags. Its flags are the injected faults themselves, and switching one off would act on the answer, not on evidence. Rolling a release back by one revision is what an on-call would do for `bad-deploy-01` and `silent-failure-01`, and the gym already deploys releases the way a CD system does.
+  3. **Planner v0 is a rule, not an agent.** With one action in the catalogue, "rollback if the verified cause is a deploy regression of a service that deployed in the window" is safer and cheaper than a model.
+  4. **Remediation is a deterministic stage after the investigation graph, not a node inside it.** Its state lives in the ledger and approval tables, which are durable by construction. The graphs stay untouched (D-061).
+  5. **Recovery means the alert's own condition stays false for a window.** The gym's alerts now carry their PromQL in `generatorURL`, as Alertmanager's do. Agents don't see it, so investigations are unchanged.
+- **Revisit when:** a second action enters the catalogue (the Planner becomes an agent), or a scenario needs a fix that isn't a rollback.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

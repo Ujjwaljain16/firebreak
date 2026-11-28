@@ -16,6 +16,7 @@ import pytest
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from sqlalchemy import Engine, delete, make_url
 
+from firebreak.api.worker import checkpoint_serde
 from firebreak.domain.diagnosis import Diagnosis
 from firebreak.domain.records import Evidence, LlmCall
 from firebreak.harness import db, scheduler
@@ -111,7 +112,7 @@ def queue(pg: Engine) -> Engine:
 @pytest.fixture
 async def checkpointer(pg_url: str) -> AsyncIterator[AsyncPostgresSaver]:
     url = make_url(pg_url).set(drivername="postgresql").render_as_string(hide_password=False)
-    async with AsyncPostgresSaver.from_conn_string(url) as saver:
+    async with AsyncPostgresSaver.from_conn_string(url, serde=checkpoint_serde()) as saver:
         await saver.setup()
         yield saver
 

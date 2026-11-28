@@ -51,8 +51,9 @@ async def test_a_run_cut_off_at_any_model_call_resumes_to_the_same_result(
     queue: Engine, checkpointer: AsyncPostgresSaver, agent: str, crash_at: int
 ) -> None:
     run = await start(queue, agent)
+    first: list[CrashingCassettes] = []
     with pytest.raises(Crash):
-        await RunExecutor(queue, checkpointer, replay(agent, crash_at))(run)
+        await RunExecutor(queue, checkpointer, replay(agent, crash_at, served=first))(run)
 
     resumed: list[CrashingCassettes] = []
     outcome = await RunExecutor(queue, checkpointer, replay(agent, served=resumed))(run)
@@ -62,8 +63,9 @@ async def test_a_run_cut_off_at_any_model_call_resumes_to_the_same_result(
     if agent == "multi-agent" and crash_at > 1:
         # It resumed: the Lead's first decision (its own step) wasn't made again
         assert resumed[0].served < total
-    # Every recorded call was served exactly once, except work redone after the crash
-    assert (crash_at - 1) + resumed[0].served >= total
+    # Every recorded call was answered at least once across the two attempts. Parallel tasks
+    # can be served calls after the crashing one, before the crash cancels them
+    assert (first[0].served - 1) + resumed[0].served >= total
     stored = [e.id for e in PgEvidence(queue, run.id).read(Evidence)]
     assert len(stored) == len(set(stored))  # nothing written twice
     assert set(stored) == {e.id for e in recorded(agent, "evidence.jsonl", Evidence)}
@@ -92,3 +94,13 @@ async def test_a_single_agent_out_of_budget_is_escalated_not_failed(
     outcome = await executor(run)
     assert outcome["status"] == "escalated"
     assert "model-call budget spent" in outcome.get("terminal_reason", "")
+
+
+async def test_a_resumed_team_run_loads_its_state_without_unregistered_types(
+    queue: Engine, checkpointer: AsyncPostgresSaver, caplog: pytest.LogCaptureFixture
+) -> None:
+    run = await start(queue, "multi-agent")
+    with pytest.raises(Crash):
+        await RunExecutor(queue, checkpointer, replay("multi-agent", crash_at=20))(run)
+    await RunExecutor(queue, checkpointer, replay("multi-agent"))(run)
+    assert "unregistered type" not in caplog.text

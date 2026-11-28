@@ -14,6 +14,7 @@ from datetime import datetime
 from typing import Any, Literal, NotRequired, TypedDict
 
 from sqlalchemy import Engine, insert, or_, select, text, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from firebreak.harness import db
 
@@ -61,6 +62,33 @@ def enqueue(engine: Engine, alert: Mapping[str, Any], agent: str) -> str:
     with engine.begin() as conn:
         conn.execute(insert(db.runs).values(id=run_id, status="queued", agent=agent, alert=alert))
     return run_id
+
+
+def enqueue_once(
+    engine: Engine, alert: Mapping[str, Any], agent: str, group: str
+) -> tuple[str, bool]:
+    """Queue a run for an alert group unless one is already open: (run id, was it open?).
+    The partial unique index makes this safe when the same alert arrives twice at once."""
+    runs = db.runs
+    run_id = f"run-{uuid.uuid4().hex[:16]}"
+    statement = (
+        pg_insert(runs)
+        .values(id=run_id, status="queued", agent=agent, alert=alert, group_key=group)
+        .on_conflict_do_nothing(
+            index_elements=["group_key"],
+            index_where=runs.c.status.in_(["queued", "running"]),
+        )
+        .returning(runs.c.id)
+    )
+    with engine.begin() as conn:
+        if conn.execute(statement).first() is not None:
+            return run_id, False
+        open_run = conn.execute(
+            select(runs.c.id).where(
+                runs.c.group_key == group, runs.c.status.in_(["queued", "running"])
+            )
+        ).scalar_one()
+    return open_run, True
 
 
 def claim(engine: Engine, worker: str, *, lease_s: float = LEASE_S) -> Run | None:

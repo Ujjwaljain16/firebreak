@@ -1,0 +1,145 @@
+"""Firebreak's HTTP API: alerts in, runs out (decisions.md D-008, D-061).
+
+- `POST /v1/alerts/alertmanager`: an Alertmanager webhook, signed with HMAC-SHA256 over the raw
+  body (`X-Firebreak-Signature: sha256=<hex>`). Alerts of one group (`groupKey`) share a run
+  while it is open, so Alertmanager's repeat notifications don't start new investigations.
+- `GET /v1/runs/{id}`, `POST /v1/runs/{id}/cancel`, and `GET /v1/runs/{id}/events`: a
+  server-sent event stream that resumes from `Last-Event-ID` and ends when the run does.
+
+Run endpoints take a bearer token: one local dev token until M9 brings real auth.
+"""
+
+import asyncio
+import hashlib
+import hmac
+import json
+from collections.abc import AsyncIterator
+from typing import Annotated, Any
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
+from fastapi.responses import StreamingResponse
+from sqlalchemy import Engine, func, select
+from sqlalchemy.exc import NoResultFound
+
+from firebreak.api.worker import AGENTS
+from firebreak.harness import db, scheduler
+from firebreak.harness.run_events import RunEvents
+
+POLL_S = 0.5
+
+
+def _group(alert: dict[str, Any]) -> str:
+    key = alert.get("groupKey")
+    if not key:  # not from Alertmanager: group by the alerts' label sets
+        labels = sorted(json.dumps(a.get("labels", {}), sort_keys=True) for a in alert["alerts"])
+        key = json.dumps(labels)
+    return hashlib.sha256(str(key).encode()).hexdigest()
+
+
+def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAPI:
+    app = FastAPI(title="Firebreak", docs_url=None, redoc_url=None)
+
+    def token(authorization: Annotated[str | None, Header()] = None) -> None:
+        expected = f"Bearer {api_token}"
+        if authorization is None or not hmac.compare_digest(authorization, expected):
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "a valid bearer token is required")
+
+    def run_or_404(run_id: str) -> scheduler.Run:
+        try:
+            return scheduler.get(engine, run_id)
+        except NoResultFound:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"no run {run_id}") from None
+
+    @app.post("/v1/alerts/alertmanager", status_code=status.HTTP_202_ACCEPTED)
+    async def alertmanager(
+        request: Request,
+        agent: str = "single-agent",
+        x_firebreak_signature: Annotated[str | None, Header()] = None,
+    ) -> dict[str, Any]:
+        body = await request.body()
+        digest = hmac.new(webhook_secret.encode(), body, hashlib.sha256).hexdigest()
+        if x_firebreak_signature is None or not hmac.compare_digest(
+            x_firebreak_signature, f"sha256={digest}"
+        ):
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "bad or missing signature")
+        if agent not in AGENTS:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"agent must be {AGENTS}")
+        try:
+            alert: dict[str, Any] = json.loads(body)
+            alert["alerts"]
+        except (ValueError, KeyError, TypeError):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "not an Alertmanager payload"
+            ) from None
+        run_id, duplicate = await asyncio.to_thread(
+            scheduler.enqueue_once, engine, alert, agent, _group(alert)
+        )
+        return {"run_id": run_id, "duplicate": duplicate}
+
+    @app.get("/v1/runs/{run_id}", dependencies=[Depends(token)])
+    def get_run(run_id: str) -> dict[str, Any]:
+        run = run_or_404(run_id)
+        c = db.llm_calls.c
+        with engine.connect() as conn:
+            calls, tokens = conn.execute(
+                select(
+                    func.count(),
+                    func.coalesce(
+                        func.sum(
+                            c.record["input_tokens"].as_integer()
+                            + c.record["output_tokens"].as_integer()
+                        ),
+                        0,
+                    ),
+                ).where(c.run_id == run_id)
+            ).one()
+        return {
+            "id": run.id,
+            "status": run.status,
+            "agent": run.agent,
+            "attempts": run.attempts,
+            "terminal_reason": run.terminal_reason,
+            "diagnosis": run.diagnosis,
+            "usage": {"model_calls": calls, "tokens": int(tokens)},
+        }
+
+    @app.post(
+        "/v1/runs/{run_id}/cancel",
+        dependencies=[Depends(token)],
+        status_code=status.HTTP_202_ACCEPTED,
+    )
+    def cancel(run_id: str) -> dict[str, Any]:
+        run_or_404(run_id)
+        if not scheduler.request_cancel(engine, run_id):
+            raise HTTPException(status.HTTP_409_CONFLICT, "the run has already ended")
+        return {"run_id": run_id, "cancel_requested": True}
+
+    @app.get("/v1/runs/{run_id}/events", dependencies=[Depends(token)])
+    def events(
+        run_id: str, last_event_id: Annotated[int, Header(alias="Last-Event-ID")] = 0
+    ) -> StreamingResponse:
+        run_or_404(run_id)
+        log = RunEvents(engine, run_id)
+
+        async def stream() -> AsyncIterator[str]:
+            after = last_event_id
+            while True:
+                for event in await asyncio.to_thread(log.read, after):
+                    after = event.seq
+                    data = {
+                        "node": event.node,
+                        "task": event.task,
+                        "payload": event.payload,
+                        "at": event.at.isoformat(),
+                    }
+                    yield f"id: {event.seq}\nevent: {event.kind}\ndata: {json.dumps(data)}\n\n"
+                    if event.kind == "run.finished":
+                        return
+                run = await asyncio.to_thread(scheduler.get, engine, run_id)
+                if run.status == "cancelled" and run.lease_owner is None and after == 0:
+                    return  # cancelled before it ever started: nothing will be logged
+                await asyncio.sleep(POLL_S)
+
+        return StreamingResponse(stream(), media_type="text/event-stream")
+
+    return app

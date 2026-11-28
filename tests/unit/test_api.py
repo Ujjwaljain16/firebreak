@@ -1,0 +1,133 @@
+"""The HTTP API: the Alertmanager webhook, run endpoints and the event stream."""
+
+import hashlib
+import hmac
+import json
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine
+
+from firebreak.api.app import create_app
+from firebreak.harness import scheduler
+from firebreak.harness.run_events import RunEvents
+from tests.unit.durable import alert
+
+pytestmark = pytest.mark.db
+
+SECRET = "test-webhook-secret"  # noqa: S105 - a test value
+TOKEN = "test-api-token"  # noqa: S105 - a test value
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+
+
+@pytest.fixture
+def api(queue: Engine) -> TestClient:
+    return TestClient(create_app(queue, webhook_secret=SECRET, api_token=TOKEN))
+
+
+def _signed(body: bytes, secret: str = SECRET) -> dict[str, str]:
+    digest = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    return {"X-Firebreak-Signature": f"sha256={digest}", "Content-Type": "application/json"}
+
+
+def _post_alert(api: TestClient, payload: dict[str, Any], **params: str) -> Any:
+    body = json.dumps(payload).encode()
+    return api.post("/v1/alerts/alertmanager", content=body, headers=_signed(body), params=params)
+
+
+def test_a_signed_alert_queues_a_run(api: TestClient, queue: Engine) -> None:
+    response = _post_alert(api, alert("multi-agent"), agent="multi-agent")
+    assert response.status_code == 202
+    body = response.json()
+    assert body["duplicate"] is False
+    run = scheduler.get(queue, body["run_id"])
+    assert (run.status, run.agent, run.alert) == ("queued", "multi-agent", alert("multi-agent"))
+
+
+def test_the_default_investigator_is_the_single_agent(api: TestClient, queue: Engine) -> None:
+    run_id = _post_alert(api, alert("single-agent")).json()["run_id"]
+    assert scheduler.get(queue, run_id).agent == "single-agent"
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [{}, {"X-Firebreak-Signature": "sha256=00"}, _signed(b"something else")],
+    ids=["missing", "garbage", "other-body"],
+)
+def test_an_unsigned_or_wrongly_signed_alert_is_refused(
+    api: TestClient, headers: dict[str, str]
+) -> None:
+    body = json.dumps(alert("single-agent")).encode()
+    response = api.post("/v1/alerts/alertmanager", content=body, headers=headers)
+    assert response.status_code == 401
+
+
+def test_the_same_alert_group_while_its_run_is_open_is_the_same_run(api: TestClient) -> None:
+    first = _post_alert(api, alert("single-agent")).json()
+    again = _post_alert(api, alert("single-agent")).json()
+    assert (again["run_id"], again["duplicate"]) == (first["run_id"], True)
+
+
+def test_the_same_alert_group_after_its_run_ended_is_a_new_run(
+    api: TestClient, queue: Engine
+) -> None:
+    first = _post_alert(api, alert("single-agent")).json()["run_id"]
+    scheduler.request_cancel(queue, first)
+    again = _post_alert(api, alert("single-agent")).json()
+    assert again["run_id"] != first
+    assert again["duplicate"] is False
+
+
+def test_an_unknown_agent_is_refused(api: TestClient) -> None:
+    assert _post_alert(api, alert("single-agent"), agent="nonsense").status_code == 422
+
+
+def test_run_endpoints_need_the_token(api: TestClient) -> None:
+    run_id = _post_alert(api, alert("single-agent")).json()["run_id"]
+    assert api.get(f"/v1/runs/{run_id}").status_code == 401
+    assert api.get(f"/v1/runs/{run_id}", headers={"Authorization": "Bearer no"}).status_code == 401
+    assert api.get(f"/v1/runs/{run_id}", headers=AUTH).status_code == 200
+    assert api.get("/v1/runs/run-nope", headers=AUTH).status_code == 404
+
+
+def test_a_run_shows_its_status_and_cancels(api: TestClient) -> None:
+    run_id = _post_alert(api, alert("single-agent")).json()["run_id"]
+    shown = api.get(f"/v1/runs/{run_id}", headers=AUTH).json()
+    assert (shown["status"], shown["agent"], shown["usage"]) == (
+        "queued",
+        "single-agent",
+        {"model_calls": 0, "tokens": 0},
+    )
+    assert api.post(f"/v1/runs/{run_id}/cancel", headers=AUTH).status_code == 202
+    assert api.get(f"/v1/runs/{run_id}", headers=AUTH).json()["status"] == "cancelled"
+    assert api.post(f"/v1/runs/{run_id}/cancel", headers=AUTH).status_code == 409
+
+
+def _frames(text: str) -> list[dict[str, str]]:
+    frames = []
+    for block in text.strip().split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
+        frames.append(fields)
+    return frames
+
+
+def test_the_event_stream_replays_from_last_event_id_and_ends_with_the_run(
+    api: TestClient, queue: Engine
+) -> None:
+    run_id = _post_alert(api, alert("single-agent")).json()["run_id"]
+    events = RunEvents(queue, run_id)
+    events.add("run.started", payload={"attempt": 1})
+    events.add("node.started", node="single_agent", task="t1")
+    events.add("node.finished", node="single_agent", task="t1", payload={"updated": ["x"]})
+    events.add("run.finished", payload={"status": "completed"})
+
+    whole = api.get(f"/v1/runs/{run_id}/events", headers=AUTH)
+    assert whole.headers["content-type"].startswith("text/event-stream")
+    frames = _frames(whole.text)
+    assert [f["id"] for f in frames] == ["1", "2", "3", "4"]
+    assert [f["event"] for f in frames][-1] == "run.finished"
+    assert json.loads(frames[2]["data"])["payload"] == {"updated": ["x"]}
+
+    rest = api.get(f"/v1/runs/{run_id}/events", headers={**AUTH, "Last-Event-ID": "2"})
+    assert [f["id"] for f in _frames(rest.text)] == ["3", "4"]

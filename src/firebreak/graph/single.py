@@ -9,6 +9,7 @@ nothing to the result, so any difference in the experiments comes from the topol
 
 from typing import Any, NotRequired, TypedDict
 
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
@@ -25,7 +26,11 @@ class SingleState(TypedDict):
     diagnosis: NotRequired[Diagnosis]
 
 
-def build(model: ModelGateway, tools: ToolGateway) -> CompiledStateGraph[Any, Any, Any, Any]:
+def build(
+    model: ModelGateway,
+    tools: ToolGateway,
+    checkpointer: BaseCheckpointSaver[Any] | None = None,
+) -> CompiledStateGraph[Any, Any, Any, Any]:
     @owned("single_agent", {"diagnosis"})
     async def single_agent(state: SingleState) -> dict[str, Any]:
         return {"diagnosis": await investigate(state["alert"], model, tools)}
@@ -34,4 +39,4 @@ def build(model: ModelGateway, tools: ToolGateway) -> CompiledStateGraph[Any, An
     graph.add_node("single_agent", single_agent)
     graph.add_edge(START, "single_agent")
     graph.add_edge("single_agent", END)
-    return graph.compile(checkpointer=InMemorySaver())
+    return graph.compile(checkpointer=checkpointer or InMemorySaver())

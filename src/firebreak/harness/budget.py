@@ -6,6 +6,7 @@ and commit accounting across concurrent runs comes with the durable harness (M4)
 """
 
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from firebreak.domain.records import LlmCall
@@ -20,11 +21,14 @@ class Limits:
 
 
 class Budget:
-    def __init__(self, inner: CallSink, limits: Limits | None = None) -> None:
+    def __init__(
+        self, inner: CallSink, limits: Limits | None = None, *, prior: Sequence[LlmCall] = ()
+    ) -> None:
+        """`prior` is what a resumed run had already spent: counted, and not written again."""
         self._inner = inner
         self.limits = limits or Limits()
-        self.calls = 0
-        self.tokens = 0
+        self.calls = len(prior)
+        self.tokens = sum(r.input_tokens + r.output_tokens for r in prior)
         self._started = time.monotonic()
 
     def append(self, record: LlmCall) -> None:

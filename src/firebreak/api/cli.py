@@ -9,22 +9,35 @@ import argparse
 import asyncio
 import json
 import os
+import socket
 import sys
 import time
+from collections.abc import AsyncGenerator, Sequence
+from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import httpx
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
+from firebreak.api.worker import RunExecutor
 from firebreak.domain.diagnosis import Diagnosis
 from firebreak.domain.records import Evidence, LlmCall
 from firebreak.graph import team
 from firebreak.graph.investigator import InvestigationError, investigate
+from firebreak.harness import db
 from firebreak.harness.budget import Budget
-from firebreak.harness.model_gateway import Cassettes, ModelGateway, Prices, load_profile
+from firebreak.harness.model_gateway import (
+    CallSink,
+    Cassettes,
+    ModelGateway,
+    Prices,
+    load_profile,
+)
 from firebreak.harness.records import JsonlSink
-from firebreak.harness.tool_gateway import ToolGateway
+from firebreak.harness.scheduler import Run, Worker
+from firebreak.harness.tool_gateway import EvidenceSink, ToolGateway
 from firebreak.tools.specs import READ_TOOLS, ToolContext
 from firebreak.tools.telemetry import Loki, Prometheus, Tempo, Window
 
@@ -46,6 +59,16 @@ def incident_window(alert: dict[str, Any], now: float) -> tuple[Window, float]:
     return window, started - PIVOT_BEFORE_ALERT_S
 
 
+def _telemetry(client: httpx.AsyncClient, window: Window, pivot: float) -> ToolContext:
+    return ToolContext(
+        Prometheus(client, os.environ.get("FIREBREAK_PROMETHEUS_URL", "http://127.0.0.1:9090")),
+        Loki(client, os.environ.get("FIREBREAK_LOKI_URL", "http://127.0.0.1:3100")),
+        Tempo(client, os.environ.get("FIREBREAK_TEMPO_URL", "http://127.0.0.1:3200")),
+        window,
+        pivot,
+    )
+
+
 async def run(
     alert: dict[str, Any],
     out: Path,
@@ -63,13 +86,7 @@ async def run(
         Prices.load(CONFIG / "prices.toml"),
     )
     async with httpx.AsyncClient(timeout=30.0) as client:
-        ctx = ToolContext(
-            Prometheus(client, os.environ.get("FIREBREAK_PROMETHEUS_URL", "http://127.0.0.1:9090")),
-            Loki(client, os.environ.get("FIREBREAK_LOKI_URL", "http://127.0.0.1:3100")),
-            Tempo(client, os.environ.get("FIREBREAK_TEMPO_URL", "http://127.0.0.1:3200")),
-            window,
-            pivot,
-        )
+        ctx = _telemetry(client, window, pivot)
         tools = ToolGateway(READ_TOOLS, ctx, JsonlSink[Evidence](out / "evidence.jsonl"))
         try:
             if not multi_agent:
@@ -86,6 +103,42 @@ async def run(
             await model.aclose()
 
 
+@asynccontextmanager
+async def live_gateways(
+    run: Run, evidence: EvidenceSink, calls: CallSink, prior: Sequence[Evidence]
+) -> AsyncGenerator[tuple[ModelGateway, ToolGateway]]:
+    """Gateways for a queued run against the real model route and telemetry backends."""
+    # The window is fixed when the run was created, so a resumed run asks the same questions
+    window, pivot = incident_window(run.alert, run.created_at.timestamp())
+    model = ModelGateway(
+        load_profile(CONFIG / "model_routes.toml"),
+        calls,
+        Cassettes.from_env(REPO_ROOT / "evals" / "cassettes" / run.id),
+        Prices.load(CONFIG / "prices.toml"),
+    )
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        try:
+            yield (
+                model,
+                ToolGateway(READ_TOOLS, _telemetry(client, window, pivot), evidence, prior=prior),
+            )
+        finally:
+            await model.aclose()
+
+
+async def serve(name: str, *, once: bool) -> None:
+    engine = db.connect()
+    async with AsyncPostgresSaver.from_conn_string(db.libpq_url()) as checkpointer:
+        await checkpointer.setup()
+        executor = RunExecutor(engine, checkpointer, live_gateways)
+        await Worker(engine, name, executor).run(until_empty=once)
+
+
+def _loop() -> asyncio.AbstractEventLoop:
+    # psycopg's async mode can't run on Windows' default proactor loop
+    return asyncio.SelectorEventLoop() if sys.platform == "win32" else asyncio.new_event_loop()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="firebreak")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -96,7 +149,13 @@ def main(argv: list[str] | None = None) -> int:
     inv.add_argument(
         "--multi-agent", action="store_true", help="Lead, parallel investigators and a verifier"
     )
+    wk = sub.add_parser("worker", help="Run queued investigations from Firebreak's database")
+    wk.add_argument("--name", default=f"{socket.gethostname()}-{os.getpid()}")
+    wk.add_argument("--once", action="store_true", help="exit when the queue is empty")
     args = parser.parse_args(argv)
+    if args.command == "worker":
+        asyncio.run(serve(args.name, once=args.once), loop_factory=_loop)
+        return 0
 
     out: Path = args.out or args.alert.parent
     out.mkdir(parents=True, exist_ok=True)

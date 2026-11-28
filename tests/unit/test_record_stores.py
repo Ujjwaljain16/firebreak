@@ -115,11 +115,14 @@ def test_the_same_evidence_twice_is_one_row(pg: Engine) -> None:
 
 @pytest.mark.db
 def test_migrations_go_down_and_up_again(pg_url: str) -> None:
+    ours = {"runs", "evidence", "llm_calls"}
     engine = db.connect(pg_url)
     try:
         migrate(engine, "base", down=True)
-        assert set(inspect(engine).get_table_names()) <= {"alembic_version"}
-        migrate(engine)
-        assert {"runs", "evidence", "llm_calls"} <= set(inspect(engine).get_table_names())
+        assert not ours & set(inspect(engine).get_table_names())
+    finally:
+        migrate(engine)  # other tests share this database
+    try:
+        assert ours <= set(inspect(engine).get_table_names())
     finally:
         engine.dispose()

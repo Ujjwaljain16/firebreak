@@ -12,6 +12,7 @@ dependencies = [
     "anthropic>=2.14.0",
     "httpx>=0.28.1",
     "langgraph>=1.2.24",
+    "langgraph-checkpoint-postgres>=3.2.1",
     "langsmith>=0.16.2",
     "psycopg[binary]>=3.3.9",
     "pydantic>=2.14.4",

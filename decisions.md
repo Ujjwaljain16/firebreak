@@ -802,6 +802,21 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - a run cancelled mid-fan-out and at verify stops early, keeping its board at verify;
   - a worker that lost its lease stops at the next node.
 
+## D-067: The HTTP API (FastAPI arrives)
+- **Date:** 2026-11-28 · **Status:** Accepted
+- **Decision:**
+  1. **`POST /v1/alerts/alertmanager`** takes Alertmanager's payload as is. It's signed with HMAC-SHA256 over the raw body (`X-Firebreak-Signature: sha256=<hex>`) and checked with a constant-time compare; a missing, garbled or wrong signature is 401.
+     - The agent is a query parameter, defaulting to `single-agent` because the single agent is the better choice on current evidence (D-060).
+  2. **Dedup by alert group.** `groupKey` (or, without one, the alerts' label sets) is hashed into `runs.group_key`. A partial unique index allows at most one queued or running run per group. A repeat notification while the run is open returns that run (`duplicate: true`), even when two arrive at once. After the run ends, the same group starts a new one.
+  3. **Run endpoints:** `GET /v1/runs/{id}` (status, diagnosis, usage summed from `llm_calls`), `POST …/cancel` (409 once ended), and `GET …/events`. The last is server-sent events polled from `run_events` every 0.5 s. It resumes from `Last-Event-ID` and closes after `run.finished`. It's plain `StreamingResponse`, so no SSE library comes in.
+  4. **Auth is one bearer token** (`FIREBREAK_API_TOKEN`), and the server binds to 127.0.0.1 only. Real auth is M9 (P-004). The webhook and the API both refuse to start without their secrets.
+  5. **`firebreak worker --replay <recorded investigation>`** answers every run from a recording's cassettes and evidence. That allows a demo with no model or gym, and M4.9's kill test needs a real worker process with a known answer.
+  6. **Checkpoints name the types they may load** (`CHECKPOINT_TYPES`). LangGraph warns, and will soon refuse, when a checkpoint holds a type it wasn't told about. A test fails if a resumed team run logs that warning.
+- **Evidence:**
+  - 11 API tests: signed alert queues a run; default agent; 3 bad-signature cases; dedup while open; a new run after the first ended; unknown agent; token required; status and cancel; SSE replay from `Last-Event-ID`.
+  - Live on the laptop: `firebreak api` plus `firebreak worker --once --replay tests/fixtures/investigations/db-latency-01-team`. The team fixture's alert was posted with `curl`, signed. The SSE stream carried 30 events (run start, 14 node starts and finishes, run end), and `GET` showed `completed` with 38 model calls and the recorded diagnosis.
+- **Also found:** a flaky durable-run test. Parallel investigators can be served calls after the crashing one before the crash cancels them, so "calls before the crash" isn't `k − 1`. The assertion now counts what the first attempt was really served. The resumed diagnosis matched in every case, flaky or not.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

@@ -734,6 +734,22 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   5. **Database tests are marked `db`.** They run in a throwaway database per session, migrated with Alembic, via `poe test-db` locally and a CI job with a Postgres service. `poe test` stays Docker-free.
   6. **Alembic is configured in `pyproject.toml`.** There's no `alembic.ini`, and the URL comes from `FIREBREAK_DB_URL` (default: the local 5433 instance).
 - **Evidence:** one contract suite runs on both stores (round trip in order, run isolation, an empty run). The recorded M2 investigation replays into Postgres with the same evidence ids and call count as its files. Migrations go down to base and back up.
+- **Amended by D-063:** records are `JSON`, not `JSONB`.
+
+## D-063: How a crashed run resumes to exactly the same result
+- **Date:** 2026-11-28 · **Status:** Accepted
+- **Context:** M4.3 checkpoints both graphs with `AsyncPostgresSaver` (`durability="sync"`, `thread_id = run id`). Resuming from a checkpoint is LangGraph's job. Getting the *same* result is ours: a restarted task must send the same requests its first attempt sent, or replay misses and a live run drifts.
+- **Decision:**
+  1. **Rows are tagged with the graph step and task that wrote them** (`step`, `task` on `evidence` and `llm_calls`, read from LangGraph's run config inside the node).
+     - On resume, the gateways are seeded only from finished work: earlier steps, plus tasks in the interrupted step whose results LangGraph kept.
+     - The tool gateway's "same call as before" note and the budget's counts are then what they were when the cut-off task first started.
+     - The alternative, deciding repeats per conversation, is cleaner, but it changes the team's recorded requests. Cross-agent repeats occur in the M3 recording, so it would need a live re-record.
+  2. **JSON, not JSONB.** JSONB re-orders object keys. The alert and evidence summaries are rendered into prompts, so a record read back with its keys moved changes the prompt. The first test caught this: the single agent missed its cassette from an alert stored in JSONB. The first migration was corrected in place, since nothing had been deployed or pushed.
+  3. **The incident window is fixed at the run's `created_at`, not at execution time,** so a run resumed later queries the same window.
+  4. **A finished run claimed again** (the worker died between the graph's end and recording the result) returns its checkpointed result with no model call.
+  5. **On Windows, the worker and the tests use the selector event loop,** since psycopg's async mode can't run on the proactor loop. Tests set it with pytest-asyncio's `pytest_asyncio_loop_factories` hook.
+- **Evidence:** 37 crash points, each a `BaseException` on the k-th model call, so it escapes every `except Exception` as a dying process would. They cover the single agent (3) and the recorded team run (34), including every call made inside a fan-out. Every one resumes to the recorded diagnosis, with no duplicate evidence or findings. The resumed attempt re-serves fewer calls than the whole run, so it really resumed rather than restarting. `firebreak worker --once` ran against the local database and recorded an unknown agent as `failed`.
+- **Revisit when:** the M4.9 real-kill test disagrees with these in-process crashes, or a node gains a side effect beyond evidence and model calls.
 
 ---
 

@@ -242,9 +242,47 @@ Effort figures are rough guesses for focused part-time work, used only to spot o
 
 **Exit:** gym-v1 frozen with gate evidence; experiments 1 and 2 published; tag `m3-done`.
 
-### M4: Durable harness and API (~2 weeks; was M3, moved by D-055)
-Runs table + scheduler (SKIP LOCKED, leases, heartbeat, takeover) · `AsyncPostgresSaver` for the multi-agent graph · budget ledger v1 (reserve/commit, soft/hard) · tool gateway full (policy hook, retries with jitter, circuit breakers, error taxonomy) · cancellation · `run_events` + event sink · **FastAPI arrives** (D-008): Alertmanager webhook with HMAC, run endpoints, minimal SSE · Gym runner posts to the webhook · **chaos property test** (SIGKILL the worker at random points of the multi-agent graph → same terminal state).
-**Done when:** 100 random kill points produce zero divergence (including mid-fan-out), and budget exhaustion escalates with partial findings.
+### M4: Durable harness and API (~2 weeks; was M3, moved by D-055; detailed 2026-11-28, D-061)
+**Goal:** an alert in, a diagnosis out, through a queue, and a crash anywhere in between doesn't lose or duplicate anything. M4 wraps the real graphs (single agent and team) and changes no prompt, so every M3 replay still holds.
+
+- [ ] **M4.1 Firebreak's Postgres and the store interfaces.** A `firebreak-postgres` service (pg17, host port **5433**, compose profile `core`; never 5432 or 6379, D-019), SQLAlchemy Core + Alembic + psycopg 3 (D-011). Tables:
+  - `runs` (status, alert, agent, lease, cancel flag, attempts, terminal reason, diagnosis, timestamps);
+  - `run_events` (`run_id`, `seq`, kind, node, payload);
+  - `evidence` (PK `run_id, id`) and `llm_calls`. These are Postgres implementations of the M2 store interfaces (D-045), so the JSONL files stay for offline replay and CI artifacts.
+
+  No tenants, users or incidents tables yet. One local tenant until M9 adds auth.
+  *Tests first:* one contract test suite run against both the JSONL and Postgres stores; migrations up and down on a throwaway database.
+  *Done when:* `poe test-int` runs the contract suite on Postgres, and an investigation can record to either store.
+- [ ] **M4.2 Run scheduler: claim, lease, heartbeat, takeover.** `claim()` is one `UPDATE … WHERE id = (SELECT … FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING` over `queued`, `resumable` and `running`-with-an-expired-lease rows. Leases last 60 s, with a heartbeat every 20 s. A worker that loses its lease stops at the next node boundary.
+  *Tests first:* N concurrent workers on real Postgres never claim one run twice (property test over N and timing); an expired lease is taken over; a renewed lease is not.
+  *Done when:* `firebreak worker` drains a queue of runs with 2+ workers and no double execution.
+- [ ] **M4.3 Durable graph runs.** `AsyncPostgresSaver` checkpoints both graphs with `thread_id = run_id` and `durability="sync"`, under a run executor that resumes a claimed run from its last checkpoint. Evidence ids are content-addressed and inserts are idempotent (`ON CONFLICT DO NOTHING`), so a re-run node doesn't duplicate evidence.
+  *Tests first:* replay-backed runs (M3 cassettes plus recorded evidence): kill after node *n*, resume, and the final state equals the uninterrupted run's.
+  *Done when:* the recorded db-latency-01 team run resumes after a kill mid-fan-out to the identical diagnosis.
+- [ ] **M4.4 Budget ledger v1.** Usage per run lives in Postgres, so a resumed run doesn't get a fresh budget. Before each LLM call it reserves the estimated input plus `max_tokens`, then commits the actual usage after. A soft limit at 80% puts "budget low: converge or escalate" into the Lead's brief. A failed reservation ends the run as `escalated` with every finding so far.
+  *Tests first:* reserve/commit arithmetic (property test); exhaustion mid-fan-out escalates with partial findings; usage survives a resume.
+  *Done when:* M4's done-when budget case passes.
+- [ ] **M4.5 Tool gateway: retries, breakers, error kinds.** Each error gets a kind (`timeout`, `unavailable`, `bad_query`, `too_large`, `policy`). Only `timeout`/`unavailable` are retried, with full-jitter backoff and at most 3 attempts. One circuit breaker per backend (Prometheus, Loki, Tempo): open after 5 consecutive failures, half-open after a cooldown. A policy hook refuses any tool outside the run's read registry.
+  *Tests first:* scripted backend flaps: retried then succeeds; breaker opens and the investigator gets `unavailable` at once; a bad query isn't retried.
+  *Done when:* an investigation with Loki down finishes on the other signals, with the outage visible in its findings.
+- [ ] **M4.6 Cancellation and run events.** A node wrapper on every graph node checks `cancel_requested` and lease ownership at entry, and writes one `run_events` row per node update. A cancelled run ends `cancelled`, keeping its partial findings.
+  *Tests first:* cancel before, during and after fan-out; events are gap-free per run (`seq`).
+  *Done when:* a cancel from the API stops a live run within one node.
+- [ ] **M4.7 FastAPI.** Endpoints:
+  - `POST /v1/alerts/alertmanager`: HMAC-SHA256 over the body with a shared secret; alerts deduplicated by fingerprint while a run for them is open; 202 with the run id.
+  - `GET /v1/runs/{id}`: status, diagnosis, usage.
+  - `POST /v1/runs/{id}/cancel`.
+  - `GET /v1/runs/{id}/events`: SSE from `run_events`, resumable with `Last-Event-ID`.
+
+  Local only, behind a dev token until M9.
+  *Tests first:* bad or missing signature → 401; duplicate alert → same run; SSE replays from `Last-Event-ID`.
+  *Done when:* `curl` a gym alert in and watch the run's events stream to a diagnosis.
+- [ ] **M4.8 The gym talks to the API.** The scenario runner can post its fired alert to the webhook instead of writing only `alert.json`. The eval suite gets an `--via-api` mode that waits for the run's terminal state. Scoring is unchanged.
+  *Done when:* one scored gym-v0 scenario runs end to end through webhook → queue → worker → diagnosis.
+- [ ] **M4.9 Chaos property test.** A real worker subprocess runs a replay-backed investigation (single agent and team). A seeded hypothesis strategy picks a kill point (a node boundary, or a random delay that can land mid-fan-out or mid-tool-call). The test hard-kills the process (`SIGKILL`, or `TerminateProcess` on Windows), starts a fresh worker, and compares against an uninterrupted run: terminal status, diagnosis, evidence rows (no duplicates), findings (no double-append) and recorded usage.
+  *Done when:* 100 kill points, 0 divergences, with the seed list recorded; and budget exhaustion escalates with partial findings.
+
+**Exit:** M4.1–M4.9 met; a decision records the chaos result and any durability caveat; tag `m4-done`.
 
 ### M5–M11 (coarse; detailed two milestones ahead)
 - **M5 MCP:** Grafana MCP (read-only, datasource-scoped) behind the existing ToolSpecs; manifest join + schema-hash pinning; GitHub MCP read-only; Gym-control MCP server (D-008). *Done when:* eval parity vs native tools is published and the `tool-outage` scenario passes.

@@ -6,8 +6,8 @@
 Every graph step is checkpointed in Postgres (`durability="sync"`), keyed by the run id. A run
 claimed again after its worker died resumes from its last checkpoint. LangGraph keeps the
 results of tasks that finished inside the interrupted step and re-runs only the rest. The
-gateways are rebuilt from finished work alone (see `pg_records.read_done`), so a task that
-runs again sends the same requests it sent the first time.
+gateways are seeded with everything the run recorded, each record tagged with the task that
+made it, so a task that runs again sends exactly the requests it sent the first time (D-069).
 """
 
 import asyncio
@@ -52,11 +52,8 @@ def checkpoint_serde() -> JsonPlusSerializer:
     return JsonPlusSerializer(allowed_msgpack_modules=CHECKPOINT_TYPES)
 
 
-# Pending writes on these channels mean the task did not finish
-_UNFINISHED = {"__error__", "__interrupt__"}
-
 type Gateways = Callable[
-    [Run, EvidenceSink, CallSink, Sequence[Evidence]],
+    [Run, EvidenceSink, CallSink, Sequence[tuple[Evidence, str | None]]],
     AbstractAsyncContextManager[tuple[ModelGateway, ToolGateway]],
 ]
 
@@ -82,15 +79,17 @@ class RunExecutor:
         *,
         limits: Limits | None = None,
         prometheus_url: str = "http://127.0.0.1:9090",
+        events: Callable[[Engine, str], RunEvents] = RunEvents,
     ) -> None:
         self._engine = engine
         self._checkpointer = checkpointer
         self._gateways = gateways
         self._limits = limits
         self._prometheus_url = prometheus_url
+        self._events = events
 
     async def __call__(self, run: Run) -> Outcome:
-        events = RunEvents(self._engine, run.id)
+        events = self._events(self._engine, run.id)
         outcome = await self._execute(run, events)
         events.add("run.finished", payload={k: v for k, v in outcome.items() if k != "diagnosis"})
         return outcome
@@ -108,24 +107,20 @@ class RunExecutor:
         calls = PgCalls(self._engine, run.id, tag=graph_tag)
 
         saved = await self._checkpointer.aget_tuple(config)
-        if saved is None:
-            payload: dict[str, Any] | None = {"alert": run.alert}
-            prior_evidence: list[Evidence] = []
-            prior_calls: list[LlmCall] = []
-        else:
-            payload = None  # resume from the checkpoint
-            interrupted = int(saved.metadata.get("step", -1)) + 1
-            done = {t for t, channel, _ in saved.pending_writes or [] if channel not in _UNFINISHED}
-            prior_evidence = evidence.read_done(Evidence, interrupted, done)
-            prior_calls = calls.read_done(LlmCall, interrupted, done)
-        events.add("run.resumed" if saved else "run.started", payload={"attempt": run.attempts})
+        # None resumes from the checkpoint
+        payload: dict[str, Any] | None = {"alert": run.alert} if saved is None else None
+        prior_evidence = evidence.read_tagged(Evidence)
+        prior_calls = calls.read_tagged(LlmCall)
 
-        budget = Budget(calls, self._limits, prior=prior_calls)
+        budget = Budget(calls, self._limits, prior=prior_calls, tag=graph_tag)
         async with self._gateways(run, evidence, budget, prior_evidence) as (model, tools):
             if run.agent == "multi-agent":
                 graph = team.build(model, tools, budget, self._checkpointer)
             else:
                 graph = single.build(model, tools, self._checkpointer)
+            if saved is not None:
+                await _recover_events(graph, config, events)
+            events.add("run.resumed" if saved else "run.started", payload={"attempt": run.attempts})
             stopped: str | None = None
             try:
                 async for task in graph.astream(
@@ -139,6 +134,9 @@ class RunExecutor:
             except InvestigationError as exc:
                 # The single agent has no Lead to escalate for it: budget spent, or no answer
                 return Outcome(status="escalated", terminal_reason=str(exc))
+            # Once the run has settled, its history holds every finished task: log any the
+            # stream never showed (a dead worker's last task, kept and not run again)
+            await _recover_events(graph, config, events)
             final: dict[str, Any] = (await graph.aget_state(config)).values
             if stopped is not None:
                 return _stopped(run, stopped, final, tools)
@@ -167,6 +165,25 @@ def _stopped(run: Run, why: str, state: dict[str, Any], tools: ToolGateway) -> O
         partial = team.conclude(cast(team.TeamState, state), tools).model_dump(mode="json")
         return Outcome(status="cancelled", diagnosis=partial, terminal_reason="cancelled")
     return Outcome(status="cancelled", terminal_reason="cancelled")
+
+
+async def _recover_events(graph: Any, config: Any, events: RunEvents) -> None:
+    """Log what a dead worker finished but didn't get to log. A task's result is saved before
+    its event is written, so a worker killed in between leaves a node that won't run again with
+    no `node.finished`. The checkpoint history knows every finished task. Logging is once per
+    (task, kind), so anything already logged is left as it is. This runs when a run resumes,
+    to keep the log roughly in order, and again when it ends, when the history has settled."""
+    history = [snapshot async for snapshot in graph.aget_state_history(config)]
+    for snapshot in reversed(history):  # oldest first
+        for task in snapshot.tasks:
+            if task.name == "__start__" or task.result is None:
+                continue
+            events.add("node.started", node=task.name, task=task.id, payload={"recovered": True})
+            updated = (
+                sorted(cast(dict[str, Any], task.result)) if isinstance(task.result, dict) else []
+            )
+            payload = {"updated": updated, "recovered": True}
+            events.add("node.finished", node=task.name, task=task.id, payload=payload)
 
 
 def _log(events: RunEvents, task: dict[str, Any]) -> None:

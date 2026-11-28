@@ -23,7 +23,7 @@ import uvicorn
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
 from firebreak.api.app import create_app
-from firebreak.api.worker import Gateways, RunExecutor, checkpoint_serde
+from firebreak.api.worker import Gateways, RunExecutor, checkpoint_serde, graph_tag
 from firebreak.domain.diagnosis import Diagnosis
 from firebreak.domain.records import Evidence, LlmCall
 from firebreak.graph import team
@@ -38,7 +38,7 @@ from firebreak.harness.model_gateway import (
     load_profile,
 )
 from firebreak.harness.records import JsonlSink
-from firebreak.harness.scheduler import Run, Worker
+from firebreak.harness.scheduler import LEASE_S, Run, Worker
 from firebreak.harness.tool_gateway import EvidenceSink, ToolGateway
 from firebreak.tools.specs import READ_TOOLS, ToolContext
 from firebreak.tools.telemetry import Loki, Prometheus, Tempo, Window
@@ -107,7 +107,7 @@ async def run(
 
 @asynccontextmanager
 async def live_gateways(
-    run: Run, evidence: EvidenceSink, calls: CallSink, prior: Sequence[Evidence]
+    run: Run, evidence: EvidenceSink, calls: CallSink, prior: Sequence[tuple[Evidence, str | None]]
 ) -> AsyncGenerator[tuple[ModelGateway, ToolGateway]]:
     """Gateways for a queued run against the real model route and telemetry backends."""
     # The window is fixed when the run was created, so a resumed run asks the same questions
@@ -122,7 +122,13 @@ async def live_gateways(
         try:
             yield (
                 model,
-                ToolGateway(READ_TOOLS, _telemetry(client, window, pivot), evidence, prior=prior),
+                ToolGateway(
+                    READ_TOOLS,
+                    _telemetry(client, window, pivot),
+                    evidence,
+                    prior=prior,
+                    tag=graph_tag,
+                ),
             )
         finally:
             await model.aclose()
@@ -137,7 +143,10 @@ def replay_gateways(recording: Path) -> Gateways:
 
     @asynccontextmanager
     async def gateways(
-        run: Run, evidence: EvidenceSink, calls: CallSink, prior: Sequence[Evidence]
+        run: Run,
+        evidence: EvidenceSink,
+        calls: CallSink,
+        prior: Sequence[tuple[Evidence, str | None]],
     ) -> AsyncGenerator[tuple[ModelGateway, ToolGateway]]:
         model = ModelGateway(
             load_profile(CONFIG / "model_routes.toml", "companion-session"),
@@ -145,7 +154,9 @@ def replay_gateways(recording: Path) -> Gateways:
             Cassettes(recording / "cassettes", "replay"),
             Prices.load(CONFIG / "prices.toml"),
         )
-        tools = ToolGateway(READ_TOOLS, offline, evidence, recorded=evidence_recorded, prior=prior)
+        tools = ToolGateway(
+            READ_TOOLS, offline, evidence, recorded=evidence_recorded, prior=prior, tag=graph_tag
+        )
         try:
             yield model, tools
         finally:
@@ -154,7 +165,9 @@ def replay_gateways(recording: Path) -> Gateways:
     return gateways
 
 
-async def serve(name: str, *, once: bool, replay: Path | None = None) -> None:
+async def serve(
+    name: str, *, once: bool, replay: Path | None = None, lease_s: float = LEASE_S
+) -> None:
     engine = db.connect()
     gateways = live_gateways if replay is None else replay_gateways(replay)
     saver = AsyncPostgresSaver.from_conn_string(db.libpq_url(), serde=checkpoint_serde())
@@ -162,7 +175,8 @@ async def serve(name: str, *, once: bool, replay: Path | None = None) -> None:
         await checkpointer.setup()
         prometheus = os.environ.get("FIREBREAK_PROMETHEUS_URL", "http://127.0.0.1:9090")
         executor = RunExecutor(engine, checkpointer, gateways, prometheus_url=prometheus)
-        await Worker(engine, name, executor).run(until_empty=once)
+        worker = Worker(engine, name, executor, lease_s=lease_s, heartbeat_s=lease_s / 3)
+        await worker.run(until_empty=once)
 
 
 def _loop() -> asyncio.AbstractEventLoop:
@@ -200,11 +214,15 @@ def main(argv: list[str] | None = None) -> int:
     wk.add_argument(
         "--replay", type=Path, help="answer every run from this recorded investigation (no model)"
     )
+    wk.add_argument(
+        "--lease-s", type=float, default=LEASE_S, help="lease length; heartbeats every third of it"
+    )
     srv = sub.add_parser("api", help="Serve the HTTP API (webhook, runs, events)")
     srv.add_argument("--port", type=int, default=8780)
     args = parser.parse_args(argv)
     if args.command == "worker":
-        asyncio.run(serve(args.name, once=args.once, replay=args.replay), loop_factory=_loop)
+        work = serve(args.name, once=args.once, replay=args.replay, lease_s=args.lease_s)
+        asyncio.run(work, loop_factory=_loop)
         return 0
     if args.command == "api":
         return _serve_api(args.port)

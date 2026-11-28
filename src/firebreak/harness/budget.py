@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 from firebreak.domain.records import LlmCall
 from firebreak.harness.model_gateway import BudgetExceeded, CallSink
+from firebreak.harness.records import Tag, untagged
 
 SOFT = 0.8  # from here on, the Lead is told to converge
 
@@ -26,16 +27,43 @@ class Limits:
 
 class Budget:
     def __init__(
-        self, inner: CallSink, limits: Limits | None = None, *, prior: Sequence[LlmCall] = ()
+        self,
+        inner: CallSink,
+        limits: Limits | None = None,
+        *,
+        prior: Sequence[tuple[LlmCall, str | None]] = (),
+        tag: Tag = untagged,
     ) -> None:
-        """`prior` is what a resumed run had already spent: counted, and not written again."""
+        """`prior` is what a resumed run had already spent, each call with the task that made
+        it: counted, and not written again.
+
+        A task re-running after a crash re-sends exactly the requests of its first attempt.
+        Those are counted once, not twice. Until it has re-sent them, they are hidden from that
+        task, which sees the budget as it was when its first attempt started (D-069)."""
         self._inner = inner
         self.limits = limits or Limits()
-        self.calls = len(prior)
-        self.tokens = sum(r.input_tokens + r.output_tokens for r in prior)
+        self._calls = len(prior)
+        self._tokens = sum(r.input_tokens + r.output_tokens for r, _ in prior)
+        self._tag = tag
+        self._pending: dict[str | None, list[tuple[str, str, int]]] = {}
+        for r, task in prior:
+            entry = (r.request_hash, r.outcome, r.input_tokens + r.output_tokens)
+            self._pending.setdefault(task, []).append(entry)
         self._held_calls = 0
         self._held_tokens = 0
         self._started = time.monotonic()
+
+    def _not_yet_repeated(self) -> list[tuple[str, str, int]]:
+        task = self._tag()[1]
+        return self._pending.get(task, []) if task is not None else []
+
+    @property
+    def calls(self) -> int:
+        return self._calls - len(self._not_yet_repeated())
+
+    @property
+    def tokens(self) -> int:
+        return self._tokens - sum(t for _, _, t in self._not_yet_repeated())
 
     def reserve(self, tokens: int) -> None:
         lim = self.limits
@@ -56,8 +84,13 @@ class Budget:
         self._held_tokens -= tokens
 
     def append(self, record: LlmCall) -> None:
-        self.calls += 1
-        self.tokens += record.input_tokens + record.output_tokens
+        pending = self._not_yet_repeated()
+        repeat = next((e for e in pending if e[:2] == (record.request_hash, record.outcome)), None)
+        if repeat is not None:
+            pending.remove(repeat)  # the call its dead attempt made: counted already
+        else:
+            self._calls += 1
+            self._tokens += record.input_tokens + record.output_tokens
         self._inner.append(record)
 
     @property

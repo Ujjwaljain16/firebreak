@@ -104,3 +104,16 @@ async def test_a_resumed_team_run_loads_its_state_without_unregistered_types(
         await RunExecutor(queue, checkpointer, replay("multi-agent", crash_at=20))(run)
     await RunExecutor(queue, checkpointer, replay("multi-agent"))(run)
     assert "unregistered type" not in caplog.text
+
+
+@pytest.mark.parametrize("n", [1, 2, 6], ids=["lead", "first-investigator", "mid-fan-out"])
+async def test_a_task_killed_after_its_call_was_recorded_resumes_to_the_same_result(
+    queue: Engine, checkpointer: AsyncPostgresSaver, n: int
+) -> None:
+    # The call is in the ledger but the task's result isn't saved, so the task runs again.
+    # Its brief must not count its own dead attempt's calls, or it asks something new
+    run = await start(queue, "multi-agent")
+    with pytest.raises(Crash):
+        await RunExecutor(queue, checkpointer, replay("multi-agent", crash_after_record=n))(run)
+    outcome = await RunExecutor(queue, checkpointer, replay("multi-agent"))(run)
+    assert outcome.get("diagnosis") == expected("multi-agent")

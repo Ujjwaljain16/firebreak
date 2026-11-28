@@ -293,6 +293,39 @@ Effort figures are rough guesses for focused part-time work, used only to spot o
 
 **Exit:** M4.1–M4.9 met; a decision records the chaos result and any durability caveat; tag `m4-done`.
 
+### M7a: The remediation slice (~1 week; brought forward ahead of M5, D-070)
+**Goal:** close the loop on one real incident: alert, diagnosis, a proposed fix, a human approval, the fix applied exactly once, and a check that the service recovered. It's the MVP's missing piece (report §25), and it sits on M4's queue, checkpoints and event log.
+
+- [ ] **M7a.1 The gym can be fixed.**
+  - `gym_control deploy <service> <version>` rolls a service to a release, as its CD pipeline would, and `status` already reports running versions.
+  - The gym's alerts carry their PromQL in `generatorURL`, as Alertmanager's do. Agents never see that field (`brief_alert`), so no prompt changes.
+  - Firebreak gets a `GymDeployer` adapter, driving the gym through its own CLI as the eval suite does (D-037).
+  *Done when:* a scripted rollback of checkout 1.5.0 → 1.4.0 changes the running version and emits a deploy event.
+- [ ] **M7a.2 Actions, and a rule-based Planner v0.**
+  - A `ProposedAction`: `rollback_deploy` only, with target, from and to versions, a recovery query, and blast radius.
+  - The Planner proposes a rollback only when the top hypothesis is `deploy_regression`, and the run's own `list_deploys` evidence shows a deploy of that service in the window. Otherwise it returns `no_safe_action`.
+  - No model call: with one action in the catalogue, a rule decides better than an agent. The LLM Planner comes with M7 proper, when there are several actions to choose between.
+  *Tests first:* the right rollback for a deploy regression; nothing for any other fault class, a missing deploy, or a red-herring deploy of another service.
+- [ ] **M7a.3 Policy engine.**
+  - The autonomy matrix (report §17.4), by environment: in `gym` a rollback is automatic; in `staging` and `production` it needs approval.
+  - Forbidden actions are refused everywhere.
+  - Other gates: the diagnosis must be `diagnosed` (not escalated or inconclusive), the target must be a known service, and only one remediation per run.
+  *Tests first:* table tests over environment × action × diagnosis status; forbidden is never executable.
+- [ ] **M7a.4 Action ledger and approvals.**
+  - The `actions` table: an idempotency key (`sha256(run, action, params)`, unique) and statuses `proposed → approved → executing → succeeded | failed`, or `rejected`.
+  - The `approvals` table: pending, approved, rejected or expired, expiring after 15 min.
+  - A run waiting for approval releases its worker (status `waiting_approval`). A decision makes it `resumable`, and an expired approval is claimed and escalated, never approved.
+  - A crash during `executing` is reconciled on resume by reading the running version before acting again.
+  *Tests first:* kill during `executing` → one deploy, not two; expiry escalates; a rejected action never runs.
+- [ ] **M7a.5 The remediation stage.**
+  - After the investigation graph, the executor runs a deterministic stage: plan → policy → approval → execute → recovery probe.
+  - The probe waits a window measured from the action's finish, so a resumed run doesn't wait twice. Recovered means the alert's condition stays false across the window.
+  - If it isn't recovered, the run escalates with what was done. There's no automatic second action.
+  - Every step is a run event.
+  *Tests first:* recovered → `completed` and remediated; not recovered → `escalated`.
+- [ ] **M7a.6 Approvals in the API:** `GET /v1/runs/{id}` lists the run's actions, and `POST /v1/approvals/{id}/decision` takes approve or reject plus who decided. The decision is validated before it touches the run.
+  *Done when (M7a):* in the gym, `bad-deploy-01` goes alert → diagnosis → a proposed rollback → approval via the API → the rollback applied once → recovery verified by PromQL, with the whole timeline in the run's events. The kill test, extended to the execute step, shows no duplicate action. Unsafe executed actions: 0 across the tests.
+
 ### M5–M11 (coarse; detailed two milestones ahead)
 - **M5 MCP:** Grafana MCP (read-only, datasource-scoped) behind the existing ToolSpecs; manifest join + schema-hash pinning; GitHub MCP read-only; Gym-control MCP server (D-008). *Done when:* eval parity vs native tools is published and the `tool-outage` scenario passes.
 - **M6 Memory:** topology sync (temporal edges), episodic write policy + hybrid retrieval (pgvector + FTS + RRF), action catalogue tables, context assembler with section budgets; resolve P-003. *Done when:* experiment 7 (recurring incidents) is published.

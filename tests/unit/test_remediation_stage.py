@@ -139,7 +139,7 @@ async def test_outside_the_gym_it_waits_for_a_person_then_acts_on_the_approval(
     assert first["status"] == "waiting_approval"
     assert first["wake_at"] is not None
     assert gym.deploys == []
-    approval = ledger.pending_approval(queue, run.id)
+    approval = ledger.latest_approval_id(queue, run.id)
     assert approval is not None
     assert await _remediate(queue, run, config) == first | {"wake_at": first["wake_at"]}
 
@@ -157,7 +157,7 @@ async def test_a_fix_that_was_not_approved_is_never_applied(
     gym = FakeGym()
     config = _config(gym, FakeProm(gym), environment="production")
     await _remediate(queue, run, config)
-    approval = ledger.pending_approval(queue, run.id)
+    approval = ledger.latest_approval_id(queue, run.id)
     assert approval is not None
     if how == "rejected":
         ledger.decide(queue, approval, approve=False, by="alice")

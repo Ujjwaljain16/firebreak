@@ -76,6 +76,7 @@ markers = [
     "live: calls a real LLM provider and costs money (uv run poe eval)",
     "soak: runs for minutes; excluded from test-int (uv run poe test-soak)",
     "db: needs Firebreak's Postgres (uv run poe db-up, then uv run poe test-db)",
+    "chaos: kills real worker processes; needs Firebreak's Postgres (uv run poe test-chaos)",
 ]
 
 # Layer rules from decisions.md D-017. Higher layers may import lower ones, never the reverse;
@@ -111,6 +112,7 @@ db-down = { cmd = "docker compose -f deploy/compose.yaml --profile core down", h
 migrate = { cmd = "alembic upgrade head", help = "Bring Firebreak's database to the latest schema" }
 api = { cmd = "firebreak api", envfile = ".env", help = "Serve the HTTP API on 127.0.0.1:8780 (needs poe db-up, and the secrets in .env)" }
 worker = { cmd = "firebreak worker", envfile = ".env", help = "Run queued investigations: poe worker [--once] [--replay <recorded investigation dir>]" }
+test-chaos = { cmd = "pytest -m chaos -q", help = "Kill real workers at random points (FIREBREAK_CHAOS_KILLS, default 100; needs poe db-up)" }
 test-db = { cmd = "pytest -m db -q", help = "Tests against Firebreak's Postgres, each session in a throwaway database (needs poe db-up)" }
 load-stop = { cmd = "docker compose -f deploy/compose.yaml --profile gym --profile load rm -sf loadgen", help = "Stop the load generator" }
 
@@ -150,7 +152,7 @@ sequence = [
 [tool.poe.tasks.test]
 help = "Fast tests: no Docker, network or LLM (Firebreak and gym unit tests)"
 sequence = [
-    { cmd = "pytest -m \"not integration and not live and not db\" -q" },
+    { cmd = "pytest -m \"not integration and not live and not db and not chaos\" -q" },
     { cmd = "uv run --directory gym --frozen --all-packages pytest -m \"not integration\" -q" },
 ]
 

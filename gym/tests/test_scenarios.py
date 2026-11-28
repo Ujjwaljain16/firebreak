@@ -2,6 +2,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from gym_control.alerting import AlertEvaluator, alertmanager_payload
@@ -137,6 +138,22 @@ def test_alertmanager_payload_has_the_webhook_v4_shape() -> None:
     assert alert["startsAt"] == "2023-11-14T22:13:20Z"
     assert alert["annotations"]["value"] == "1.234"
     assert len(alert["fingerprint"]) == 16
+
+
+def test_the_generator_url_carries_the_rules_expression_as_prometheus_does() -> None:
+    # A receiver can check recovery by re-evaluating it; agents never see this field
+    rule = AlertRule(
+        name="CheckoutErrors",
+        expr='sum(rate(x{a="b"}[1m])) > 0.2',
+        for_s=30,
+        severity="warning",
+        service="gateway",
+        summary="s",
+    )
+    (alert,) = alertmanager_payload(rule, 1_700_000_000.0, 1.0, "http://prom")["alerts"]
+    url = urlsplit(alert["generatorURL"])
+    assert (url.scheme, url.netloc, url.path) == ("http", "prom", "/graph")
+    assert parse_qs(url.query)["g0.expr"] == ['sum(rate(x{a="b"}[1m])) > 0.2']
 
 
 # Runner --------------------------------------------------------------------------------------

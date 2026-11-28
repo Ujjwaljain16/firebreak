@@ -1,4 +1,5 @@
-"""python -m gym_control status | reset | drift [seconds] | run <scenario> [--allow-drift]"""
+"""python -m gym_control status | reset | drift [seconds] | deploy <service> <version>
+| run <scenario> [--allow-drift]"""
 
 import argparse
 import json
@@ -17,6 +18,9 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("status", help="Show proxies, flags and running versions")
     sub.add_parser("reset", help="Clear every fault and redeploy baselines")
+    deploy = sub.add_parser("deploy", help="Roll a service to a release, as its CD pipeline would")
+    deploy.add_argument("service")
+    deploy.add_argument("version")
     drift = sub.add_parser("drift", help="Measure container-vs-host clock drift")
     drift.add_argument("seconds", nargs="?", type=float, default=30.0)
     run = sub.add_parser("run", help="Run one scenario and write its records under evals/runs")
@@ -36,6 +40,9 @@ def main() -> int:
             case "reset":
                 gym.reset()
                 result = gym.status()
+            case "deploy":
+                gym.deploy(args.service, args.version)
+                result = {"versions": gym.versions()}
             case "drift":
                 measured = gym.drift(args.seconds)
                 sys.stdout.write(json.dumps(measured.as_dict()) + "\n")

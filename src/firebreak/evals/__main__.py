@@ -36,6 +36,11 @@ def main(argv: list[str] | None = None) -> int:
     sub.choices["run"].add_argument(
         "--list", action="store_true", help="Print the suite's scenario ids as JSON and exit"
     )
+    sub.choices["run"].add_argument(
+        "--via-api",
+        metavar="URL",
+        help="Hand each alert to Firebreak's API (signed, like Alertmanager) and score its run",
+    )
     sub.choices["score"].add_argument("run_dirs", nargs="+", type=Path)
     sub.choices["compare"].add_argument(
         "--name", help="Report file name (default: <suite>-comparison)"
@@ -48,7 +53,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     agents: list[str] = args.agent or ["heuristic"]
     if args.command == "run":
-        reports = run_suite(args.suite, agents, args.k, args.allow_drift, args.scenario)
+        reports = run_suite(
+            args.suite, agents, args.k, args.allow_drift, args.scenario, via=args.via_api
+        )
     elif args.command == "compare":
         if len(agents) < 2:
             parser.error("compare needs at least two --agent (the first is the baseline)")

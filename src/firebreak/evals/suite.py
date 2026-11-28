@@ -6,6 +6,8 @@ telemetry; `ground_truth.json` is read by the scorer alone.
 """
 
 import asyncio
+import hashlib
+import hmac
 import json
 import os
 import shutil
@@ -15,6 +17,8 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+import httpx
 
 from firebreak.api import cli
 from firebreak.baselines import graph_walk, heuristic
@@ -68,6 +72,64 @@ def _multi_agent_no_verifier(alert: dict[str, Any], records: Path) -> Diagnosis:
     if not team_file.exists():
         raise InvestigationError("no multi-agent run to read the no-verifier answer from")
     return Diagnosis.model_validate_json(team_file.read_text(encoding="utf-8"))
+
+
+TERMINAL = {"completed", "escalated", "cancelled", "failed"}
+
+
+def via_api(
+    name: str,
+    client: httpx.Client,
+    *,
+    secret: str,
+    token: str,
+    poll_s: float = 2.0,
+    timeout_s: float = 1800.0,
+) -> Agent:
+    """An agent that hands the alert to Firebreak's API, as Alertmanager would, and waits for
+    the queued run to end. Scoring is unchanged: the run's diagnosis is written as usual."""
+
+    def agent(alert: dict[str, Any], records: Path) -> Diagnosis:
+        body = json.dumps(alert).encode()
+        signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+        posted = client.post(
+            "/v1/alerts/alertmanager",
+            content=body,
+            params={"agent": name},
+            headers={
+                "X-Firebreak-Signature": f"sha256={signature}",
+                "Content-Type": "application/json",
+            },
+        )
+        posted.raise_for_status()
+        run_id = posted.json()["run_id"]
+        (records / "api_run.json").write_text(json.dumps({"run_id": run_id}) + "\n", "utf-8")
+        deadline = time.monotonic() + timeout_s
+        while True:
+            run = client.get(f"/v1/runs/{run_id}", headers={"Authorization": f"Bearer {token}"})
+            run.raise_for_status()
+            shown = run.json()
+            if shown["status"] in TERMINAL:
+                break
+            if time.monotonic() > deadline:
+                status = shown["status"]
+                raise InvestigationError(f"run {run_id} still {status} after {timeout_s:.0f} s")
+            time.sleep(poll_s)
+        if shown.get("diagnosis") is None:
+            reason = shown.get("terminal_reason")
+            raise InvestigationError(f"run {run_id} {shown['status']}: {reason}")
+        return Diagnosis.model_validate(shown["diagnosis"])
+
+    return agent
+
+
+def api_agents(names: list[str], base_url: str) -> dict[str, Agent]:
+    secret = os.environ.get("FIREBREAK_WEBHOOK_SECRET", "")
+    token = os.environ.get("FIREBREAK_API_TOKEN", "")
+    if not secret or not token:
+        raise ValueError("--via-api needs FIREBREAK_WEBHOOK_SECRET and FIREBREAK_API_TOKEN")
+    client = httpx.Client(base_url=base_url, timeout=30.0)
+    return {n: via_api(n, client, secret=secret, token=token) for n in names}
 
 
 AGENTS: dict[str, Agent] = {
@@ -179,7 +241,12 @@ def write_comparison(
 
 
 def run_suite(
-    suite: str, agents: list[str], k: int, allow_drift: bool, only: list[str] | None = None
+    suite: str,
+    agents: list[str],
+    k: int,
+    allow_drift: bool,
+    only: list[str] | None = None,
+    via: str | None = None,
 ) -> list[Path]:
     """Every agent diagnoses every run while its telemetry is live, so a comparison between
     agents is paired: same incidents, same environment (D-044)."""
@@ -187,12 +254,13 @@ def run_suite(
     unknown = sorted(set(only or []) - set(ids))
     if unknown:
         raise ValueError(f"not in {suite}: {unknown}")
+    chosen = AGENTS if via is None else api_agents(agents, via)
     run_dirs: list[Path] = []
     for scenario_id in [s for s in ids if not only or s in only]:
         for _ in range(k):
             run_dir = run_scenario(scenario_id, allow_drift)
             for name in agents:
-                diagnose_run(run_dir, AGENTS[name], agent_dir(run_dir, name))
+                diagnose_run(run_dir, chosen[name], agent_dir(run_dir, name))
             run_dirs.append(run_dir)
     reports = [write_report(suite, name, k, run_dirs) for name in agents]
     if len(agents) > 1:

@@ -41,6 +41,10 @@ runs = Table(
     Column("diagnosis", JSONB),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("finished_at", DateTime(timezone=True)),
+    Column("lease_owner", Text),
+    Column("lease_expires_at", DateTime(timezone=True)),
+    # The claim query scans by status in arrival order
+    Index("runs_claimable", "status", "created_at"),
 )
 
 evidence = Table(

@@ -783,6 +783,25 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   4. **Policy:** a `ToolSpec` that isn't `read_only` is refused with kind `policy` and never runs. Agents only read; changes go through the action ledger (D-013, D-014). That ledger arrives with M7, which brings the first write tool.
 - **Evidence:** 9 gateway tests against scripted flaky backends (retried then succeeds, timeout retried, 4xx not retried, breaker opens and fails fast, half-open probe closes it, one backend's breaker doesn't block another, policy refusal, retries running out report the last kind). One team test: with Loki unreachable, the logs investigator is told so and ends `inconclusive`, and the team still diagnoses payment from metrics.
 
+## D-066: Run events and cancellation, from LangGraph's task stream
+- **Date:** 2026-11-28 · **Status:** Accepted
+- **Decision:**
+  1. **The executor streams the graph with `stream_mode="tasks"`,** which reports each node task's start and finish with a deterministic task id. Each one becomes a `run_events` row (`node.started`, `node.finished`). The run's own `run.started` / `run.resumed` / `run.finished` frame them. Payloads stay small: which state fields a node updated, and its error if any. The diagnosis itself lives on the run.
+  2. **`seq` counts from 1 with no gaps, and `(run_id, task, kind)` is unique.** A node that a resumed run re-runs inserts nothing the second time, so a stream reader never sees the same node twice. The lease makes the run's worker the only writer, so taking the next `seq` from the maximum doesn't race.
+  3. **Cancellation is a flag on the run.**
+     - A queued run is cancelled at once and never claimed.
+     - A running run checks the flag, and that it still holds its lease, after every task event, so it stops within one node.
+     - A cancelled team run keeps its board: the outcome is `cancelled` with a partial diagnosis (`team.conclude` over the checkpointed state).
+     - A worker that lost its lease stops the same way. Its outcome would be refused by `finish` anyway, and the new owner carries on.
+     - This replaces the node wrapper the plan described. The task stream gives the same checkpoints without touching the graphs (D-061).
+  4. **Alembic only manages Firebreak's own tables.** The same database holds LangGraph's checkpoint tables, which its saver creates. Autogenerate tried to drop them, so `include_name` now limits it to our metadata.
+- **Evidence:** 6 tests on replayed team runs:
+  - events cover every node once, in a gap-free order;
+  - a run resumed after a crash mid-fan-out logs no node twice and has the same number of finished nodes;
+  - a queued run cancelled never starts;
+  - a run cancelled mid-fan-out and at verify stops early, keeping its board at verify;
+  - a worker that lost its lease stops at the next node.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

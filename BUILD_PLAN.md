@@ -270,9 +270,10 @@ Effort figures are rough guesses for focused part-time work, used only to spot o
   *Tests first:* scripted backend flaps: retried then succeeds; breaker opens and the investigator gets `unavailable` at once; a bad query isn't retried.
   *Done when:* an investigation with Loki down finishes on the other signals, with the outage visible in its findings.
   - Met (D-065): error kinds, retries for timeouts and 5xx only, a breaker per backend, and a read-only policy. 9 gateway tests, plus a team test where Loki is down: the logs investigator is told, and the team diagnoses from metrics.
-- [ ] **M4.6 Cancellation and run events.** A node wrapper on every graph node checks `cancel_requested` and lease ownership at entry, and writes one `run_events` row per node update. A cancelled run ends `cancelled`, keeping its partial findings.
+- [x] **M4.6 Cancellation and run events.** A node wrapper on every graph node checks `cancel_requested` and lease ownership at entry, and writes one `run_events` row per node update. A cancelled run ends `cancelled`, keeping its partial findings.
   *Tests first:* cancel before, during and after fan-out; events are gap-free per run (`seq`).
   *Done when:* a cancel from the API stops a live run within one node.
+  - Met in the harness (D-066): a cancel stops a running run at the next task event, mid-fan-out or at verify, keeping its partial findings; events are gap-free and never repeated across a resume. *Deviation:* checks run on LangGraph's task stream, not in a node wrapper. The API endpoint that sets the flag is M4.7.
 - [ ] **M4.7 FastAPI.** Endpoints:
   - `POST /v1/alerts/alertmanager`: HMAC-SHA256 over the body with a shared secret; alerts deduplicated by fingerprint while a run for them is open; 202 with the run id.
   - `GET /v1/runs/{id}`: status, diagnosis, usage.

@@ -137,7 +137,11 @@ def test_fault_endpoint_requires_the_token(gateway: httpx.Client, service: str) 
     flags = ok.json()
     # Every service has error_rate; others are service-specific. None may be active by default.
     assert flags["error_rate"] == 0.0
-    assert all(v in (0, 0.0, None) for v in flags.values()), flags
+    # A period (`*_every_s`) only says how often a fault would fire, so it isn't a fault itself
+    active = {
+        k: v for k, v in flags.items() if not k.endswith("_every_s") and v not in (0, 0.0, None)
+    }
+    assert active == {}, flags
 
 
 def test_fault_control_is_untraced_on_every_service(gateway: httpx.Client) -> None:

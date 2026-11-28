@@ -9,11 +9,14 @@ import json
 from pathlib import Path
 
 import pytest
+from sqlalchemy import Engine, insert
 
 from firebreak.domain.diagnosis import Diagnosis
 from firebreak.domain.records import Evidence, LlmCall
 from firebreak.graph.investigator import investigate
+from firebreak.harness import db
 from firebreak.harness.model_gateway import Cassettes, ModelGateway, Prices, load_profile
+from firebreak.harness.pg_records import PgCalls, PgEvidence
 from firebreak.harness.records import JsonlSink
 from firebreak.harness.tool_gateway import EvidenceMiss, ToolGateway
 from firebreak.tools.specs import READ_TOOLS, ToolContext
@@ -57,3 +60,25 @@ async def test_a_call_with_no_recorded_evidence_fails_loudly(tmp_path: Path) -> 
     _, tools = _gateways(tmp_path, _recorded_evidence())
     with pytest.raises(EvidenceMiss, match="query_metrics"):
         await tools.call("query_metrics", {"promql": "up"})
+
+
+@pytest.mark.db
+async def test_the_replay_records_to_postgres_as_it_does_to_files(pg: Engine) -> None:
+    alert = json.loads((RECORDED / "alert.json").read_text(encoding="utf-8"))
+    with pg.begin() as conn:
+        conn.execute(insert(db.runs).values(id="replay-pg", status="running", agent="t", alert={}))
+    calls, evidence = PgCalls(pg, "replay-pg"), PgEvidence(pg, "replay-pg")
+    model = ModelGateway(
+        load_profile(ROOT / "config" / "model_routes.toml", "companion-session"),
+        calls,
+        Cassettes(RECORDED / "cassettes", "replay"),
+        Prices.load(ROOT / "config" / "prices.toml"),
+    )
+    tools = ToolGateway(READ_TOOLS, OFFLINE, evidence, recorded=_recorded_evidence())
+
+    await investigate(alert, model, tools)
+
+    recorded_ids = [e.id for e in _recorded_evidence()]
+    assert [e.id for e in evidence.read(Evidence)] == recorded_ids
+    recorded_calls = JsonlSink[LlmCall](RECORDED / "llm_calls.jsonl").read(LlmCall)
+    assert len(calls.read(LlmCall)) == len(recorded_calls)

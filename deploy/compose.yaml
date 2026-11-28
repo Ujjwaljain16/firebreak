@@ -69,6 +69,25 @@ services:
       timeout: 3s
       retries: 20
 
+  # Firebreak's own database (runs, evidence, model calls). 5433 on the host, because 5432 is
+  # the owner's local Postgres (D-019). A named volume, so runs survive `down`.
+  firebreak-postgres:
+    profiles: [core]
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    environment:
+      POSTGRES_USER: firebreak
+      POSTGRES_PASSWORD: firebreak # local-only credential; the port binds to 127.0.0.1
+      POSTGRES_DB: firebreak
+    ports: ["127.0.0.1:5433:5432"]
+    volumes:
+      - firebreak-pg:/var/lib/postgresql/data
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "firebreak", "-d", "firebreak"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
   # Gym stores. Internal network only: no host ports (5432 and 6379 belong to the owner's services).
   gym-postgres:
     profiles: [gym]
@@ -182,3 +201,6 @@ services:
     mem_limit: 128m
     depends_on:
       gateway: { condition: service_healthy }
+
+volumes:
+  firebreak-pg:

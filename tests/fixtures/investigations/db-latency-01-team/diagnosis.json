@@ -1,0 +1,64 @@
+{
+  "agent": "multi-agent-v1",
+  "status": "inconclusive",
+  "hypotheses": [
+    {
+      "service": "payment-db",
+      "fault_class": "dependency_latency",
+      "confidence": 0.5,
+      "summary": "The payment->payment-db path got slow at ~05:22:07-17Z. INSERT went from ~1.6 ms to 570-970 ms, and a trivial SELECT 1 now takes ~600 ms, which is no lock contention. Checkout and gateway are only waiting on payment. Latency stays high after the rollback even though pool wait is back to baseline. There's no server-side view of the DB to confirm the cause is in the database.",
+      "evidence_ids": [
+        "ev-4987dccd",
+        "ev-55683d7e",
+        "ev-a6200cc1",
+        "ev-3fc128a1",
+        "ev-bc242532",
+        "ev-b64dd09d",
+        "ev-dd732a79",
+        "ev-cd8996e5",
+        "ev-074fef3a",
+        "ev-cfcab4e6",
+        "ev-064ce1c0"
+      ]
+    },
+    {
+      "service": "payment",
+      "fault_class": "resource_exhaustion",
+      "confidence": 0.25,
+      "summary": "Payment-process saturation (CPU or workers) under doubled load. Handler self time outside the INSERT rose from 19 ms to 266-413 ms. A starved client would also inflate its client-measured INSERT and SELECT 1 spans. Cart stayed flat under the same load increase. There are no CPU or worker metrics to confirm it.",
+      "evidence_ids": [
+        "ev-55683d7e",
+        "ev-a6200cc1",
+        "ev-96115e93",
+        "ev-b7cabbf0",
+        "ev-38f7ca6c",
+        "ev-dc38f823",
+        "ev-072eb4e4"
+      ]
+    },
+    {
+      "service": "gateway",
+      "fault_class": "traffic_spike",
+      "confidence": 0.15,
+      "summary": "Request rate doubled at 05:21:32Z, 45 s before the latency step, and never came back down. It may be the trigger that pushes payment or payment-db past capacity, but ~5 rps of single-row INSERTs shouldn't cause a ~400x slowdown on its own.",
+      "evidence_ids": [
+        "ev-dc38f823",
+        "ev-cbbe194c",
+        "ev-6db558ef"
+      ]
+    },
+    {
+      "service": "checkout",
+      "fault_class": "deploy_regression",
+      "confidence": 0.05,
+      "summary": "Likely a red herring. 1.4.2 didn't change the call count or the query, its early traces were fast (INSERT 2.3 ms), and latency stays high after the 05:23:58Z rollback.",
+      "evidence_ids": [
+        "ev-1bc48e1f",
+        "ev-87468d50",
+        "ev-ba269c64",
+        "ev-91e81b74",
+        "ev-074fef3a"
+      ]
+    }
+  ]
+}

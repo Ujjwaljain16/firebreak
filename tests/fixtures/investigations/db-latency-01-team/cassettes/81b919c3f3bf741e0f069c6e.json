@@ -1,0 +1,157 @@
+{
+  "kind": "message",
+  "request": {
+    "model": "claude-session",
+    "max_tokens": 4000,
+    "system": "You are a metrics investigator in an incident investigation team. You answer one question from the lead investigator using only metrics tools. Compare before and during the incident; look at latency, error rates, traffic and saturation per service, and per route where that separates causes from noise.\n\nReport what the evidence shows, not what you suspect: every finding is one factual claim (services, numbers, times) citing the evidence_ids that support it. Cite only ids your tool calls returned. If the evidence doesn't answer the question, say so with status \"inconclusive\" and report what you did find.\n\nFinish by calling submit_findings exactly once.\n",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Alert:\n{\n \"status\": \"firing\",\n \"alerts\": [\n  {\n   \"labels\": {\n    \"alertname\": \"GatewayCheckoutSlow\",\n    \"service\": \"gateway\",\n    \"severity\": \"warning\"\n   },\n   \"annotations\": {\n    \"summary\": \"p95 latency of POST /api/checkout at the gateway is above 750 ms\",\n    \"value\": \"1.989\"\n   },\n   \"startsAt\": \"2026-11-28T05:22:47.111945Z\"\n  }\n ]\n}\n\nYour question: Since 05:00Z, how have p95 latency, error rate and request rate changed for gateway, checkout and each service checkout calls (payments, inventory, database)? Also report saturation (CPU, memory, connection pool) for those services. Focus on: gateway, checkout, payments, inventory."
+      }
+    ],
+    "tools": [
+      {
+        "name": "list_metrics",
+        "description": "List the metrics that have data in the incident window, optionally only names containing a substring. Use it to find business or service metrics beyond latency and errors before querying them.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "contains": {
+              "default": "",
+              "maxLength": 60,
+              "title": "Contains",
+              "type": "string"
+            }
+          },
+          "title": "ListMetrics",
+          "type": "object"
+        }
+      },
+      {
+        "name": "query_metrics",
+        "description": "Run a PromQL range query over the incident window. Returns each series' min, max, last value and its biggest step change (when, before, after, relative), most changed first. Group by service_name, e.g. sum by (service_name) (rate(...[1m])).",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "promql": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Promql",
+              "type": "string"
+            },
+            "step_s": {
+              "default": 15,
+              "maximum": 300,
+              "minimum": 5,
+              "title": "Step S",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "promql"
+          ],
+          "title": "QueryMetrics",
+          "type": "object"
+        }
+      },
+      {
+        "name": "submit_findings",
+        "description": "Report your findings for the question. Call once, after investigating.",
+        "input_schema": {
+          "$defs": {
+            "_Claim": {
+              "additionalProperties": false,
+              "properties": {
+                "claim": {
+                  "maxLength": 600,
+                  "minLength": 1,
+                  "title": "Claim",
+                  "type": "string"
+                },
+                "evidence_ids": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Evidence Ids",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "claim",
+                "evidence_ids"
+              ],
+              "title": "_Claim",
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "enum": [
+                "answered",
+                "inconclusive"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "findings": {
+              "items": {
+                "$ref": "#/$defs/_Claim"
+              },
+              "maxItems": 8,
+              "title": "Findings",
+              "type": "array"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "title": "_Submission",
+          "type": "object"
+        }
+      }
+    ],
+    "fallbacks": false
+  },
+  "response": {
+    "id": "msg_a7a3993e76314ff1954c37c6",
+    "container": null,
+    "content": [
+      {
+        "citations": null,
+        "text": "I'll start by finding which latency, error, traffic and saturation metrics have data in the incident window.",
+        "type": "text"
+      },
+      {
+        "id": "toolu_57e043a966cc4019909a8df5",
+        "caller": null,
+        "input": {
+          "contains": ""
+        },
+        "name": "list_metrics",
+        "type": "tool_use",
+        "toolset_name": null
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-session",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": null,
+      "cache_creation_input_tokens": null,
+      "cache_read_input_tokens": 0,
+      "inference_geo": null,
+      "input_tokens": 349,
+      "output_tokens": 49,
+      "output_tokens_details": null,
+      "server_tool_use": null,
+      "service_tier": null,
+      "speed": null
+    }
+  }
+}

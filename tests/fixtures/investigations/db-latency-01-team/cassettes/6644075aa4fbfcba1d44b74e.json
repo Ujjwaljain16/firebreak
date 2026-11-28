@@ -1,0 +1,261 @@
+{
+  "kind": "message",
+  "request": {
+    "model": "claude-session",
+    "max_tokens": 16000,
+    "system": "You are the lead investigator of an incident investigation team for a small e-commerce system. You don't query telemetry yourself: you direct specialist investigators (metrics, logs, traces, changes), each answering one focused question per task, and you reason over their findings.\n\nEach round:\n- Keep a board of at most 5 hypotheses (service, fault_class, confidence, a one-line summary, and the evidence_ids from findings that support it), most likely first.\n- Ask up to 4 new, specific questions that would most change your board, choosing the signal that can answer each. Prefer questions that separate competing hypotheses.\n- Then choose what happens next: \"investigate\" (run your questions), \"verify\" (your top hypothesis is well supported and should be tested by the verifier), \"no_fault\" (the evidence shows the alert is not an incident: nothing users depend on is degraded), or \"escalate\" (you can't make progress).\n\nAn incident means users are being hurt or are about to be: errors, slow or failed requests, or a resource running out. The loudest symptom is often not the cause: follow the evidence to where the problem starts, and treat changes that don't explain the symptom as possible red herrings. Cite only evidence_ids that appear in the findings.\n\n\nWhen you have your answer, call the `decide` tool exactly once.",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Investigation state:\n{\n \"alert\": {\n  \"status\": \"firing\",\n  \"alerts\": [\n   {\n    \"labels\": {\n     \"alertname\": \"GatewayCheckoutSlow\",\n     \"service\": \"gateway\",\n     \"severity\": \"warning\"\n    },\n    \"annotations\": {\n     \"summary\": \"p95 latency of POST /api/checkout at the gateway is above 750 ms\",\n     \"value\": \"1.989\"\n    },\n    \"startsAt\": \"2026-11-28T05:22:47.111945Z\"\n   }\n  ]\n },\n \"round\": 1,\n \"max_rounds\": 4,\n \"budget\": \"used 0/60 model calls, 0/400,000 tokens\",\n \"hypotheses\": [],\n \"questions_asked_so_far\": [],\n \"verdicts\": []\n}"
+      }
+    ],
+    "tools": [
+      {
+        "name": "decide",
+        "description": "Record this round's hypotheses, questions and next step.",
+        "input_schema": {
+          "$defs": {
+            "FaultClass": {
+              "enum": [
+                "deploy_regression",
+                "dependency_latency",
+                "dependency_unavailable",
+                "resource_exhaustion",
+                "config_error",
+                "traffic_spike",
+                "no_fault"
+              ],
+              "type": "string"
+            },
+            "Hypothesis": {
+              "additionalProperties": false,
+              "properties": {
+                "service": {
+                  "minLength": 1,
+                  "title": "Service",
+                  "type": "string"
+                },
+                "fault_class": {
+                  "$ref": "#/$defs/FaultClass"
+                },
+                "confidence": {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "title": "Confidence",
+                  "type": "number"
+                },
+                "summary": {
+                  "default": "",
+                  "maxLength": 500,
+                  "title": "Summary",
+                  "type": "string"
+                },
+                "evidence_ids": {
+                  "default": [],
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Evidence Ids",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "service",
+                "fault_class",
+                "confidence"
+              ],
+              "title": "Hypothesis",
+              "type": "object"
+            },
+            "Signal": {
+              "enum": [
+                "metrics",
+                "logs",
+                "traces",
+                "changes"
+              ],
+              "type": "string"
+            },
+            "_Question": {
+              "additionalProperties": false,
+              "properties": {
+                "signal": {
+                  "$ref": "#/$defs/Signal"
+                },
+                "question": {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "title": "Question",
+                  "type": "string"
+                },
+                "services": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Services",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "signal",
+                "question"
+              ],
+              "title": "_Question",
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "properties": {
+            "hypotheses": {
+              "items": {
+                "$ref": "#/$defs/Hypothesis"
+              },
+              "maxItems": 8,
+              "title": "Hypotheses",
+              "type": "array"
+            },
+            "questions": {
+              "items": {
+                "$ref": "#/$defs/_Question"
+              },
+              "maxItems": 8,
+              "title": "Questions",
+              "type": "array"
+            },
+            "next": {
+              "enum": [
+                "investigate",
+                "verify",
+                "no_fault",
+                "escalate"
+              ],
+              "title": "Next",
+              "type": "string"
+            },
+            "rationale": {
+              "default": "",
+              "maxLength": 800,
+              "title": "Rationale",
+              "type": "string"
+            }
+          },
+          "required": [
+            "next"
+          ],
+          "title": "LeadDecision",
+          "type": "object"
+        }
+      }
+    ],
+    "fallbacks": false
+  },
+  "response": {
+    "id": "msg_2a5ed4e630ce4e98904191f3",
+    "container": null,
+    "content": [
+      {
+        "id": "toolu_f3a6456f179d4e54861e73bf",
+        "caller": null,
+        "input": {
+          "hypotheses": [
+            {
+              "service": "checkout",
+              "fault_class": "dependency_latency",
+              "confidence": 0.3,
+              "summary": "A downstream dependency of checkout (payments, inventory or database) became slow, so gateway checkout p95 went up.",
+              "evidence_ids": []
+            },
+            {
+              "service": "checkout",
+              "fault_class": "deploy_regression",
+              "confidence": 0.25,
+              "summary": "A recent deploy or config change to checkout or a service it calls made checkout requests slower.",
+              "evidence_ids": []
+            },
+            {
+              "service": "checkout",
+              "fault_class": "resource_exhaustion",
+              "confidence": 0.15,
+              "summary": "Checkout or its database is running out of something (connection pool, CPU, memory), so requests queue up.",
+              "evidence_ids": []
+            },
+            {
+              "service": "gateway",
+              "fault_class": "traffic_spike",
+              "confidence": 0.1,
+              "summary": "A jump in incoming checkout traffic is pushing the gateway or checkout past capacity.",
+              "evidence_ids": []
+            },
+            {
+              "service": "gateway",
+              "fault_class": "config_error",
+              "confidence": 0.1,
+              "summary": "A gateway-side change (timeouts, retries, routing) is adding latency only at the gateway.",
+              "evidence_ids": []
+            }
+          ],
+          "questions": [
+            {
+              "signal": "traces",
+              "question": "For slow POST /api/checkout traces since about 05:10Z, which downstream service and span accounts for most of the extra latency compared with fast traces from before then?",
+              "services": [
+                "gateway",
+                "checkout"
+              ]
+            },
+            {
+              "signal": "metrics",
+              "question": "Since 05:00Z, how have p95 latency, error rate and request rate changed for gateway, checkout and each service checkout calls (payments, inventory, database)? Also report saturation (CPU, memory, connection pool) for those services.",
+              "services": [
+                "gateway",
+                "checkout",
+                "payments",
+                "inventory"
+              ]
+            },
+            {
+              "signal": "changes",
+              "question": "What deploys, config changes or feature flag changes happened to any service between 04:30Z and 05:25Z, with exact times?",
+              "services": []
+            },
+            {
+              "signal": "logs",
+              "question": "Since 05:00Z, which services log timeouts, retries, connection-pool or upstream errors on the checkout path, and when did the first such entry appear?",
+              "services": [
+                "checkout",
+                "payments",
+                "inventory",
+                "gateway"
+              ]
+            }
+          ],
+          "next": "investigate",
+          "rationale": "Round 1 with no findings yet. Gateway checkout p95 is around 2s, but the gateway is likely only where the symptom shows up. Traces should locate the slow hop, metrics separate traffic spikes and saturation from dependency latency, changes check for a deploy that lines up with the alert, and logs give the time of onset and the failure mode."
+        },
+        "name": "decide",
+        "type": "tool_use",
+        "toolset_name": null
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-session",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": null,
+      "cache_creation_input_tokens": null,
+      "cache_read_input_tokens": 0,
+      "inference_geo": null,
+      "input_tokens": 498,
+      "output_tokens": 635,
+      "output_tokens_details": null,
+      "server_tool_use": null,
+      "service_tier": null,
+      "speed": null
+    }
+  }
+}

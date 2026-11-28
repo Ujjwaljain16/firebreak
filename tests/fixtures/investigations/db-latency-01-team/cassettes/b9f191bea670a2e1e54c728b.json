@@ -1,0 +1,256 @@
+{
+  "kind": "message",
+  "request": {
+    "model": "claude-session",
+    "max_tokens": 4000,
+    "system": "You are a logs investigator in an incident investigation team. You answer one question from the lead investigator using only logs tools. Look at what is new or rising during the incident, which service logs it, and what the messages say about the cause.\n\nReport what the evidence shows, not what you suspect: every finding is one factual claim (services, numbers, times) citing the evidence_ids that support it. Cite only ids your tool calls returned. If the evidence doesn't answer the question, say so with status \"inconclusive\" and report what you did find.\n\nFinish by calling submit_findings exactly once.\n",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Alert:\n{\n \"status\": \"firing\",\n \"alerts\": [\n  {\n   \"labels\": {\n    \"alertname\": \"GatewayCheckoutSlow\",\n    \"service\": \"gateway\",\n    \"severity\": \"warning\"\n   },\n   \"annotations\": {\n    \"summary\": \"p95 latency of POST /api/checkout at the gateway is above 750 ms\",\n    \"value\": \"1.989\"\n   },\n   \"startsAt\": \"2026-11-28T05:22:47.111945Z\"\n  }\n ]\n}\n\nYour question: Since 05:00Z, which services log timeouts, retries, connection-pool or upstream errors on the checkout path, and when did the first such entry appear? Focus on: checkout, payments, inventory, gateway."
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_be13916c13c44fdebd511168",
+            "name": "query_logs",
+            "input": {
+              "logql": "{service=~\"checkout|payments|inventory|gateway\"} |~ \"(?i)(timeout|timed out|retry|retrying|pool|exhausted|upstream|connection refused|deadline|503|504|502)\"",
+              "limit": 400
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "tool_result",
+            "tool_use_id": "toolu_be13916c13c44fdebd511168",
+            "content": "{\"evidence_id\":\"ev-d95d3ec3\",\"summary\":{\"query\":\"{service=~\\\"checkout|payments|inventory|gateway\\\"} |~ \\\"(?i)(timeout|timed out|retry|retrying|pool|exhausted|upstream|connection refused|deadline|503|504|502)\\\"\",\"total_lines\":0,\"templates\":[],\"omitted_templates\":0}}"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_52bdd5243b034aadb37d4bef",
+            "name": "query_logs",
+            "input": {
+              "logql": "{service=~\".+\"}",
+              "limit": 400
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "tool_result",
+            "tool_use_id": "toolu_52bdd5243b034aadb37d4bef",
+            "content": "{\"evidence_id\":\"ev-ea82f7ad\",\"summary\":{\"query\":\"{service=~\\\".+\\\"}\",\"total_lines\":0,\"templates\":[],\"omitted_templates\":0}}"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Even the catch-all {service=~\".+\"} came back with 0 lines, so the stream label is probably not `service`. Trying other common label names."
+          },
+          {
+            "type": "tool_use",
+            "id": "toolu_bb346b0c7efc4f0283be1532",
+            "name": "query_logs",
+            "input": {
+              "logql": "{app=~\".+\"}",
+              "limit": 400
+            }
+          },
+          {
+            "type": "tool_use",
+            "id": "toolu_fbb6ffd72f2f4be6af4f5f72",
+            "name": "query_logs",
+            "input": {
+              "logql": "{job=~\".+\"}",
+              "limit": 400
+            }
+          },
+          {
+            "type": "tool_use",
+            "id": "toolu_da4c16cfd27045358866cb16",
+            "name": "query_logs",
+            "input": {
+              "logql": "{service_name=~\".+\"}",
+              "limit": 400
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "tool_result",
+            "tool_use_id": "toolu_bb346b0c7efc4f0283be1532",
+            "content": "{\"evidence_id\":\"ev-1a9fcefd\",\"summary\":{\"query\":\"{app=~\\\".+\\\"}\",\"total_lines\":0,\"templates\":[],\"omitted_templates\":0}}"
+          },
+          {
+            "type": "tool_result",
+            "tool_use_id": "toolu_fbb6ffd72f2f4be6af4f5f72",
+            "content": "{\"evidence_id\":\"ev-3d9b9ed7\",\"summary\":{\"query\":\"{job=~\\\".+\\\"}\",\"total_lines\":0,\"templates\":[],\"omitted_templates\":0}}"
+          },
+          {
+            "type": "tool_result",
+            "tool_use_id": "toolu_da4c16cfd27045358866cb16",
+            "content": "{\"evidence_id\":\"ev-92456cfc\",\"summary\":{\"query\":\"{service_name=~\\\".+\\\"}\",\"total_lines\":400,\"templates\":[{\"service\":\"gateway\",\"severity\":\"info\",\"template\":\"HTTP Request: POST http://cart-svc:<n>/carts/lg101-<n>/items \\\"HTTP/<n> 201 Created\\\"\",\"count\":78,\"first_at\":1795843244,\"last_at\":1795843427,\"samples\":[\"HTTP Request: POST http://cart-svc:18002/carts/lg101-67/items \\\"HTTP/1.1 201 Created\\\"\",\"HTTP Request: POST http://cart-svc:18002/carts/lg101-56/items \\\"HTTP/1.1 201 Created\\\"\"],\"new_after_pivot\":false},{\"service\":\"checkout\",\"severity\":\"info\",\"template\":\"HTTP Request: DELETE http://cart-svc:<n>/carts/lg101-<n> \\\"HTTP/<n> 204 No Content\\\"\",\"count\":49,\"first_at\":1795843244,\"last_at\":1795843428,\"samples\":[\"HTTP Request: DELETE http://cart-svc:18003/carts/lg101-61 \\\"HTTP/1.1 204 No Content\\\"\",\"HTTP Request: DELETE http://cart-svc:18003/carts/lg101-55 \\\"HTTP/1.1 204 No Content\\\"\"],\"new_after_pivot\":false},{\"service\":\"gateway\",\"severity\":\"info\",\"template\":\"HTTP Request: POST http://checkout-svc:<n>/orders \\\"HTTP/<n> 201 Created\\\"\",\"count\":49,\"first_at\":1795843244,\"last_at\":1795843428,\"samples\":[\"HTTP Request: POST http://checkout-svc:18001/orders \\\"HTTP/1.1 201 Created\\\"\",\"HTTP Request: POST http://checkout-svc:18001/orders \\\"HTTP/1.1 201 Created\\\"\"],\"new_after_pivot\":false},{\"service\":\"checkout\",\"severity\":\"info\",\"template\":\"order placed\",\"count\":49,\"first_at\":1795843244,\"last_at\":1795843428,\"samples\":[\"order placed\",\"order placed\"],\"new_after_pivot\":false},{\"service\":\"checkout\",\"severity\":\"info\",\"template\":\"HTTP Request: POST http://payment-svc:<n>/charges \\\"HTTP/<n> 201 Created\\\"\",\"count\":48,\"first_at\":1795843244,\"last_at\":1795843428,\"samples\":[\"HTTP Request: POST http://payment-svc:18004/charges \\\"HTTP/1.1 201 Created\\\"\",\"HTTP Request: POST http://payment-svc:18004/charges \\\"HTTP/1.1 201 Created\\\"\"],\"new_after_pivot\":false},{\"service\":\"payment\",\"severity\":\"info\",\"template\":\"charge created\",\"count\":48,\"first_at\":1795843244,\"last_at\":1795843428,\"samples\":[\"charge created\",\"charge created\"],\"new_after_pivot\":false},{\"service\":\"checkout\",\"severity\":\"info\",\"template\":\"HTTP Request: GET http://cart-svc:<n>/carts/lg101-<n> \\\"HTTP/<n> 200 OK\\\"\",\"count\":47,\"first_at\":1795843244,\"last_at\":1795843427,\"samples\":[\"HTTP Request: GET http://cart-svc:18003/carts/lg101-61 \\\"HTTP/1.1 200 OK\\\"\",\"HTTP Request: GET http://cart-svc:18003/carts/lg101-55 \\\"HTTP/1.1 200 OK\\\"\"],\"new_after_pivot\":false},{\"service\":\"gateway\",\"severity\":\"info\",\"template\":\"HTTP Request: GET http://cart-svc:<n>/carts/lg101-<n> \\\"HTTP/<n> 200 OK\\\"\",\"count\":31,\"first_at\":1795843244,\"last_at\":1795843427,\"samples\":[\"HTTP Request: GET http://cart-svc:18002/carts/lg101-53 \\\"HTTP/1.1 200 OK\\\"\",\"HTTP Request: GET http://cart-svc:18002/carts/lg101-64 \\\"HTTP/1.1 200 OK\\\"\"],\"new_after_pivot\":false},{\"service\":\"deploy-pipeline\",\"severity\":\"info\",\"template\":\"deployed checkout <n>.<n> (previous <n>.<n>)\",\"count\":1,\"first_at\":1795843438,\"last_at\":1795843438,\"samples\":[\"deployed checkout 1.4.0 (previous 1.4.2)\"],\"new_after_pivot\":true}],\"omitted_templates\":0}}"
+          }
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "query_logs",
+        "description": "Run a LogQL query over the incident window. Lines are grouped into templates (ids and numbers masked, HTTP status codes kept), errors first, with counts, first/last seen, redacted samples and whether the template is new during the incident.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "logql": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Logql",
+              "type": "string"
+            },
+            "limit": {
+              "default": 400,
+              "maximum": 1000,
+              "minimum": 20,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "logql"
+          ],
+          "title": "QueryLogs",
+          "type": "object"
+        }
+      },
+      {
+        "name": "submit_findings",
+        "description": "Report your findings for the question. Call once, after investigating.",
+        "input_schema": {
+          "$defs": {
+            "_Claim": {
+              "additionalProperties": false,
+              "properties": {
+                "claim": {
+                  "maxLength": 600,
+                  "minLength": 1,
+                  "title": "Claim",
+                  "type": "string"
+                },
+                "evidence_ids": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Evidence Ids",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "claim",
+                "evidence_ids"
+              ],
+              "title": "_Claim",
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "enum": [
+                "answered",
+                "inconclusive"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "findings": {
+              "items": {
+                "$ref": "#/$defs/_Claim"
+              },
+              "maxItems": 8,
+              "title": "Findings",
+              "type": "array"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "title": "_Submission",
+          "type": "object"
+        }
+      }
+    ],
+    "fallbacks": false
+  },
+  "response": {
+    "id": "msg_a38ab8bbcde140b28717b58e",
+    "container": null,
+    "content": [
+      {
+        "citations": null,
+        "text": "The stream label is `service_name`, and the payments service shows up as `payment`. The catch-all query hit the 400-line limit, so I'm rerunning the error filter with the right label and service names.",
+        "type": "text"
+      },
+      {
+        "id": "toolu_f4d1085c3252405e88d0c13c",
+        "caller": null,
+        "input": {
+          "logql": "{service_name=~\"checkout|payment|inventory|gateway\"} |~ \"(?i)(timeout|timed out|retry|retrying|pool|exhausted|upstream|connection refused|deadline|error|exception|50[0-9])\"",
+          "limit": 1000
+        },
+        "name": "query_logs",
+        "type": "tool_use",
+        "toolset_name": null
+      },
+      {
+        "id": "toolu_75fb8c06062246b9bb5f4ede",
+        "caller": null,
+        "input": {
+          "logql": "{service_name=~\".+\"} |~ \"(?i)(warn|error|exception|fail|timeout|retry|pool|slow)\"",
+          "limit": 1000
+        },
+        "name": "query_logs",
+        "type": "tool_use",
+        "toolset_name": null
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-session",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": null,
+      "cache_creation_input_tokens": null,
+      "cache_read_input_tokens": 0,
+      "inference_geo": null,
+      "input_tokens": 1728,
+      "output_tokens": 156,
+      "output_tokens_details": null,
+      "server_tool_use": null,
+      "service_tier": null,
+      "speed": null
+    }
+  }
+}

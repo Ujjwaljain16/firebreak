@@ -713,6 +713,17 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Budget ledger v0:** the defaults (60 calls, 400k tokens, 900 s) held. p95 was 59 calls, 146k tokens and 563 s, so the call limit is the tight one. They're kept for now.
 - **Revisit when:** the Verifier is recalibrated (re-run experiment 2), or gym-v2 has scenarios the single agent fails (re-run experiment 1).
 
+## D-061: M4's shape, durability around the graphs as they are
+- **Date:** 2026-11-28 · **Status:** Accepted
+- **Context:** M3 ended with both graphs working and replayable (D-060). The owner asked for M4 now, with the Verifier recalibration parked on its own branch (`m4/00-verifier-calibration`) until a live session can re-record and re-run experiment 2.
+- **Decision:** M4 is split into nine tasks (`BUILD_PLAN.md` M4.1–M4.9).
+  1. **The graphs stay untouched.** M4 wraps them: no prompt or routing changes, so the M3 replays (single agent and team) are the fixtures for every durability test. A chaos test then compares like with like.
+  2. **Schema: only what M4 runs on.** `runs`, `run_events`, `evidence`, `llm_calls`. Tenants, users, incidents, approvals and the action ledger wait for the milestones that use them (M7, M9). Dedup in M4 is by alert fingerprint while a run is open; grouping alerts into incidents comes later.
+  3. **JSONL stays.** The Postgres stores implement the same interfaces as the M2 files (D-045), and one contract test runs against both. CI artifacts and offline replay keep working.
+  4. **The chaos test kills real processes.** `TerminateProcess` on Windows is as abrupt as `SIGKILL`: no cleanup handlers run. It runs replay-backed, with no model or gym, so 100 kill points are cheap enough for CI.
+- **Consequences:** M4 brings in SQLAlchemy, Alembic and psycopg (M4.1), `langgraph-checkpoint-postgres` (M4.3), and FastAPI with uvicorn (M4.7), each at its task.
+- **Revisit when:** a task shows that the graphs themselves must change for durability (for example a node with a side effect that can't be made idempotent).
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

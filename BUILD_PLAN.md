@@ -274,7 +274,7 @@ Effort figures are rough guesses for focused part-time work, used only to spot o
   *Tests first:* cancel before, during and after fan-out; events are gap-free per run (`seq`).
   *Done when:* a cancel from the API stops a live run within one node.
   - Met in the harness (D-066): a cancel stops a running run at the next task event, mid-fan-out or at verify, keeping its partial findings; events are gap-free and never repeated across a resume. *Deviation:* checks run on LangGraph's task stream, not in a node wrapper. The API endpoint that sets the flag is M4.7.
-- [ ] **M4.7 FastAPI.** Endpoints:
+- [x] **M4.7 FastAPI.** Endpoints:
   - `POST /v1/alerts/alertmanager`: HMAC-SHA256 over the body with a shared secret; alerts deduplicated by fingerprint while a run for them is open; 202 with the run id.
   - `GET /v1/runs/{id}`: status, diagnosis, usage.
   - `POST /v1/runs/{id}/cancel`.
@@ -283,6 +283,7 @@ Effort figures are rough guesses for focused part-time work, used only to spot o
   Local only, behind a dev token until M9.
   *Tests first:* bad or missing signature → 401; duplicate alert → same run; SSE replays from `Last-Event-ID`.
   *Done when:* `curl` a gym alert in and watch the run's events stream to a diagnosis.
+  - Met (D-067): 11 API tests, and a live run on the laptop: a signed `curl` of the team fixture's alert, a replay worker, and 30 events streamed to `completed` with the recorded diagnosis.
 - [ ] **M4.8 The gym talks to the API.** The scenario runner can post its fired alert to the webhook instead of writing only `alert.json`. The eval suite gets an `--via-api` mode that waits for the run's terminal state. Scoring is unchanged.
   *Done when:* one scored gym-v0 scenario runs end to end through webhook → queue → worker → diagnosis.
 - [ ] **M4.9 Chaos property test.** A real worker subprocess runs a replay-backed investigation (single agent and team). A seeded hypothesis strategy picks a kill point (a node boundary, or a random delay that can land mid-fan-out or mid-tool-call). The test hard-kills the process (`SIGKILL`, or `TerminateProcess` on Windows), starts a fresh worker, and compares against an uninterrupted run: terminal status, diagnosis, evidence rows (no duplicates), findings (no double-append) and recorded usage.

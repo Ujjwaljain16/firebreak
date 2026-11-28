@@ -39,7 +39,7 @@ jobs:
   # Firebreak's own database: stores, scheduler and durable runs (decisions.md D-061)
   db:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
@@ -66,3 +66,9 @@ jobs:
 
       - name: Database tests
         run: uv run poe test-db
+
+      # Kill real workers mid-run; the full 100-point run is recorded in evals/chaos/ (D-069)
+      - name: Kill test
+        env:
+          FIREBREAK_CHAOS_KILLS: "15"
+        run: uv run poe test-chaos

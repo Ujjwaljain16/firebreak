@@ -28,7 +28,7 @@ from firebreak.domain.diagnosis import Diagnosis
 from firebreak.domain.records import Evidence, LlmCall
 from firebreak.graph import team
 from firebreak.graph.investigator import InvestigationError, investigate
-from firebreak.harness import db
+from firebreak.harness import db, policy
 from firebreak.harness.budget import Budget
 from firebreak.harness.model_gateway import (
     CallSink,
@@ -38,8 +38,10 @@ from firebreak.harness.model_gateway import (
     load_profile,
 )
 from firebreak.harness.records import JsonlSink
+from firebreak.harness.remediation import Remediation
 from firebreak.harness.scheduler import LEASE_S, Run, Worker
 from firebreak.harness.tool_gateway import EvidenceSink, ToolGateway
+from firebreak.tools.actions import GymDeployer, PrometheusProbe
 from firebreak.tools.specs import READ_TOOLS, ToolContext
 from firebreak.tools.telemetry import Loki, Prometheus, Tempo, Window
 
@@ -166,7 +168,12 @@ def replay_gateways(recording: Path) -> Gateways:
 
 
 async def serve(
-    name: str, *, once: bool, replay: Path | None = None, lease_s: float = LEASE_S
+    name: str,
+    *,
+    once: bool,
+    replay: Path | None = None,
+    lease_s: float = LEASE_S,
+    remediate: bool = False,
 ) -> None:
     engine = db.connect()
     gateways = live_gateways if replay is None else replay_gateways(replay)
@@ -174,7 +181,16 @@ async def serve(
     async with saver as checkpointer:
         await checkpointer.setup()
         prometheus = os.environ.get("FIREBREAK_PROMETHEUS_URL", "http://127.0.0.1:9090")
-        executor = RunExecutor(engine, checkpointer, gateways, prometheus_url=prometheus)
+        remediation = None
+        if remediate:
+            remediation = Remediation(
+                deployer=GymDeployer(REPO_ROOT / "gym"),
+                probe=PrometheusProbe(prometheus),
+                environment=policy.environment(os.environ),
+            )
+        executor = RunExecutor(
+            engine, checkpointer, gateways, prometheus_url=prometheus, remediation=remediation
+        )
         worker = Worker(engine, name, executor, lease_s=lease_s, heartbeat_s=lease_s / 3)
         await worker.run(until_empty=once)
 
@@ -217,11 +233,23 @@ def main(argv: list[str] | None = None) -> int:
     wk.add_argument(
         "--lease-s", type=float, default=LEASE_S, help="lease length; heartbeats every third of it"
     )
+    wk.add_argument(
+        "--remediate",
+        action="store_true",
+        help="after a diagnosis, propose and apply a fix in the gym (FIREBREAK_ENVIRONMENT "
+        "sets what needs approval; default production: everything does)",
+    )
     srv = sub.add_parser("api", help="Serve the HTTP API (webhook, runs, events)")
     srv.add_argument("--port", type=int, default=8780)
     args = parser.parse_args(argv)
     if args.command == "worker":
-        work = serve(args.name, once=args.once, replay=args.replay, lease_s=args.lease_s)
+        work = serve(
+            args.name,
+            once=args.once,
+            replay=args.replay,
+            lease_s=args.lease_s,
+            remediate=args.remediate,
+        )
         asyncio.run(work, loop_factory=_loop)
         return 0
     if args.command == "api":

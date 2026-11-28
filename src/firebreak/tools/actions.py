@@ -11,12 +11,16 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
+import httpx
+
 
 class ActionError(Exception):
     """The target system refused or failed the change."""
 
 
 class Deployer(Protocol):
+    def services(self) -> list[str]: ...
+
     def running_version(self, service: str) -> str: ...
 
     def deploy(self, service: str, version: str) -> None: ...
@@ -47,6 +51,9 @@ class GymDeployer:
             raise ActionError(f"gym_control {args[0]} printed no JSON: {out[-300:]!r}") from exc
         return parsed
 
+    def services(self) -> list[str]:
+        return sorted(self._call("status")["versions"])
+
     def running_version(self, service: str) -> str:
         versions: dict[str, str] = self._call("status")["versions"]
         if service not in versions:
@@ -59,3 +66,18 @@ class GymDeployer:
             raise ActionError(
                 f"{service} is on {versions.get(service)!r} after deploying {version}"
             )
+
+
+class PrometheusProbe:
+    """Is an alert's condition true right now? An instant query returns a series while it is."""
+
+    def __init__(self, base_url: str) -> None:
+        self._base_url = base_url
+
+    async def firing(self, expr: str) -> bool:
+        async with httpx.AsyncClient(base_url=self._base_url, timeout=10.0) as client:
+            resp = await client.get("/api/v1/query", params={"query": expr})
+        if resp.status_code != 200:
+            raise ActionError(f"recovery query failed ({resp.status_code}): {resp.text[:300]}")
+        result: list[Any] = resp.json()["data"]["result"]
+        return bool(result)

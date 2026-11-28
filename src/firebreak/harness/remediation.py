@@ -1,18 +1,31 @@
-"""Planner v0: a rule that proposes a rollback, or nothing (D-070).
+"""Remediation: Planner v0, and the stage that carries its proposal to a verified fix (D-070).
 
-With one action in the catalogue, a rule is safer than an agent. It rolls back only what the
-evidence says: a diagnosed deploy regression of a service that deployed before the alert fired.
-It also needs a way to tell whether the fix worked, the alert's own expression, before it
-proposes anything.
+Planner v0 is a rule that proposes a rollback, or nothing. With one action in the catalogue, a
+rule is safer than an agent. It rolls back only what the evidence says: a diagnosed deploy
+regression of a service that deployed before the alert fired. It also needs a way to tell
+whether the fix worked, the alert's own expression, before it proposes anything.
+
+The stage then takes the proposal through policy, an approval when one is needed, the action
+ledger and a recovery check. It is called again each time the run is claimed, and it carries on
+from the ledger, so nothing is planned, asked or done twice.
 """
 
+import asyncio
 from collections.abc import Mapping, Sequence
-from datetime import datetime
-from typing import Any
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any, Protocol
 from urllib.parse import parse_qs, urlsplit
+
+from sqlalchemy import Engine
 
 from firebreak.domain.diagnosis import Diagnosis
 from firebreak.domain.remediation import NoSafeAction, ProposedAction
+from firebreak.harness import ledger, policy
+from firebreak.harness.policy import Environment
+from firebreak.harness.run_events import RunEvents
+from firebreak.harness.scheduler import Outcome, Run, Terminal
+from firebreak.tools.actions import Deployer
 
 
 def alert_expression(alert: Mapping[str, Any]) -> str | None:
@@ -53,3 +66,114 @@ def plan(
         recovery,
         reason=f"{top.service} {latest['version']} is the diagnosed regression",
     )
+
+
+class Probe(Protocol):
+    async def firing(self, expr: str) -> bool: ...
+
+
+@dataclass(frozen=True)
+class Remediation:
+    deployer: Deployer
+    probe: Probe
+    environment: Environment
+    settle_s: float = 60.0  # after the change, before the first check
+    checks: int = 3  # recovered only if the alert's condition is false at every one
+    interval_s: float = 20.0
+    approval_ttl: timedelta = ledger.APPROVAL_TTL
+
+
+def _end(status: Terminal, diagnosis: Diagnosis, reason: str | None = None) -> Outcome:
+    outcome = Outcome(status=status, diagnosis=diagnosis.model_dump(mode="json"))
+    if reason is not None:
+        outcome["terminal_reason"] = reason
+    return outcome
+
+
+async def remediate(
+    engine: Engine,
+    run: Run,
+    diagnosis: Diagnosis,
+    deploys: Sequence[Mapping[str, Any]],
+    config: Remediation,
+    events: RunEvents,
+) -> Outcome:
+    """Plan, decide, wait for a person if needed, act once, then check recovery."""
+    entries = ledger.actions(engine, run.id)
+    if not entries:
+        proposed = plan(diagnosis, deploys, run.alert)
+        if isinstance(proposed, NoSafeAction):
+            events.add("remediation.none", payload={"reason": proposed.reason})
+            return _end("completed", diagnosis)
+        ledger.propose(engine, run.id, proposed)
+        payload = proposed.model_dump(mode="json")
+        events.add("remediation.proposed", task=proposed.id, payload=payload)
+        entries = ledger.actions(engine, run.id)
+    entry = entries[0]
+    action = entry.action
+
+    if entry.status == "proposed" and ledger.pending_approval(engine, run.id) is None:
+        decision = policy.decide(
+            action_type=action.action_type,
+            target_service=action.target_service,
+            environment=config.environment,
+            diagnosis_status=diagnosis.status,
+            known_services=config.deployer.services(),
+            executed_this_run=0,
+        )
+        verdict = {"verdict": decision.verdict, "reasons": list(decision.reasons)}
+        events.add("policy.decided", task=action.id, payload=verdict)
+        if decision.verdict == "forbidden":
+            ledger.reject(engine, run.id, action.id)
+            why = "; ".join(decision.reasons)
+            return _end("escalated", diagnosis, f"remediation forbidden: {why}")
+        if decision.verdict == "auto":
+            ledger.approve_automatically(engine, run.id, action.id)
+        else:
+            approval = ledger.request_approval(engine, run.id, action.id, ttl=config.approval_ttl)
+            expires = ledger.expiry(engine, approval).isoformat()
+            asked = {"approval_id": approval, "expires_at": expires}
+            events.add("approval.requested", task=action.id, payload=asked)
+        entry = ledger.actions(engine, run.id)[0]
+
+    if entry.status == "proposed":  # a person has been asked
+        approval = ledger.pending_approval(engine, run.id)
+        if approval is None:
+            raise RuntimeError(f"{action.id} is proposed with no approval requested")
+        status = ledger.approval_status(engine, approval)
+        if status == "expired":
+            ledger.reject(engine, run.id, action.id)
+            return _end("escalated", diagnosis, "the approval expired before anyone decided")
+        if status == "pending":
+            return Outcome(
+                status="waiting_approval",
+                diagnosis=diagnosis.model_dump(mode="json"),
+                wake_at=ledger.expiry(engine, approval),
+            )
+        entry = ledger.actions(engine, run.id)[0]
+    if entry.status == "rejected":
+        return _end("escalated", diagnosis, "the fix was rejected; a person takes it from here")
+
+    if entry.status in ("approved", "executing"):
+        events.add("action.executing", task=action.id, payload=dict(action.params))
+        entry = ledger.execute(engine, run.id, action.id, config.deployer)
+        kind = "action.succeeded" if entry.status == "succeeded" else "action.failed"
+        events.add(kind, task=action.id, payload={"error": entry.error} if entry.error else {})
+    if entry.status == "failed":
+        return _end("escalated", diagnosis, f"the rollback failed: {entry.error}")
+
+    # Measured from when the change landed, so a resumed run doesn't wait twice
+    landed = ledger.finished_at(engine, run.id, action.id)
+    if landed is not None:
+        waited = (datetime.now(UTC) - landed).total_seconds()
+        await asyncio.sleep(max(0.0, config.settle_s - waited))
+    firing = False
+    for check in range(config.checks):
+        firing = await config.probe.firing(action.recovery_query) or firing
+        if check < config.checks - 1:
+            await asyncio.sleep(config.interval_s)
+    events.add("recovery.checked", task=action.id, payload={"recovered": not firing})
+    if firing:
+        why = f"the service did not recover after rolling {action.target_service} back"
+        return _end("escalated", diagnosis, why)
+    return _end("completed", diagnosis)

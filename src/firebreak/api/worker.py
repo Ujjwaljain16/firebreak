@@ -10,6 +10,7 @@ gateways are rebuilt from finished work alone (see `pg_records.read_done`), so a
 runs again sends the same requests it sent the first time.
 """
 
+import asyncio
 from collections.abc import Callable, Sequence
 from contextlib import AbstractAsyncContextManager
 from typing import Any, cast
@@ -19,6 +20,7 @@ from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.config import get_config
 from sqlalchemy import Engine
 
+from firebreak.baselines import graph_walk, heuristic
 from firebreak.domain.diagnosis import Diagnosis
 from firebreak.domain.records import Evidence, LlmCall
 from firebreak.graph import single, team
@@ -31,7 +33,8 @@ from firebreak.harness.run_events import RunEvents
 from firebreak.harness.scheduler import Outcome, Run
 from firebreak.harness.tool_gateway import EvidenceSink, ToolGateway
 
-AGENTS = ("single-agent", "multi-agent")
+AGENTS = ("single-agent", "multi-agent", "heuristic", "graph-walk")
+BASELINES = {"heuristic": heuristic.diagnose, "graph-walk": graph_walk.diagnose}
 
 # Our types in graph state, which a checkpoint may load back. LangGraph refuses (or will soon)
 # to deserialize types it wasn't told about, so each one is listed
@@ -78,11 +81,13 @@ class RunExecutor:
         gateways: Gateways,
         *,
         limits: Limits | None = None,
+        prometheus_url: str = "http://127.0.0.1:9090",
     ) -> None:
         self._engine = engine
         self._checkpointer = checkpointer
         self._gateways = gateways
         self._limits = limits
+        self._prometheus_url = prometheus_url
 
     async def __call__(self, run: Run) -> Outcome:
         events = RunEvents(self._engine, run.id)
@@ -95,6 +100,9 @@ class RunExecutor:
             return Outcome(status="failed", terminal_reason=f"unknown agent {run.agent!r}")
         if scheduler.stop_reason(self._engine, run) == "cancelled":
             return Outcome(status="cancelled", terminal_reason="cancelled")
+        if run.agent in BASELINES:
+            events.add("run.started", payload={"attempt": run.attempts})
+            return await asyncio.to_thread(self._baseline, run)
         config: Any = {"configurable": {"thread_id": run.id}}
         evidence = PgEvidence(self._engine, run.id, tag=graph_tag)
         calls = PgCalls(self._engine, run.id, tag=graph_tag)
@@ -140,6 +148,15 @@ class RunExecutor:
         if escalation := final.get("escalation"):
             return Outcome(status="escalated", diagnosis=rendered, terminal_reason=escalation)
         return Outcome(status="completed", diagnosis=rendered)
+
+    def _baseline(self, run: Run) -> Outcome:
+        # A deterministic rule over live metrics: nothing to checkpoint or resume
+        prometheus = heuristic.Prometheus(self._prometheus_url)
+        try:
+            diagnosis = BASELINES[run.agent](run.alert, prometheus)
+        finally:
+            prometheus.close()
+        return Outcome(status="completed", diagnosis=diagnosis.model_dump(mode="json"))
 
 
 def _stopped(run: Run, why: str, state: dict[str, Any], tools: ToolGateway) -> Outcome:

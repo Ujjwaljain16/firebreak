@@ -160,7 +160,8 @@ async def serve(name: str, *, once: bool, replay: Path | None = None) -> None:
     saver = AsyncPostgresSaver.from_conn_string(db.libpq_url(), serde=checkpoint_serde())
     async with saver as checkpointer:
         await checkpointer.setup()
-        executor = RunExecutor(engine, checkpointer, gateways)
+        prometheus = os.environ.get("FIREBREAK_PROMETHEUS_URL", "http://127.0.0.1:9090")
+        executor = RunExecutor(engine, checkpointer, gateways, prometheus_url=prometheus)
         await Worker(engine, name, executor).run(until_empty=once)
 
 

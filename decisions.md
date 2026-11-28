@@ -770,6 +770,19 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - a single agent out of budget is escalated;
   - a run killed 3 times is given up without executing again.
 
+## D-065: Tool gateway, retries, breakers and error kinds
+- **Date:** 2026-11-28 · **Status:** Accepted
+- **Decision:**
+  1. **Every tool error has a kind:** `unknown_tool`, `invalid_args`, `policy`, `timeout`, `unavailable`, `bad_query`, `too_large`. Telemetry errors carry theirs: unreachable or a 5xx is `unavailable`, a 4xx is `bad_query`. The kind is a field for code and dashboards. The text the model reads is unchanged, so recorded replays still match.
+  2. **Only `timeout` and `unavailable` are retried:** at most 3 attempts, with full-jitter backoff (`uniform(0, 0.2 s · 2^n)`). A bad query fails at once; asking again won't fix it.
+  3. **One circuit breaker per backend** (Prometheus, Loki, Tempo; each `ToolSpec` names its backend).
+     - It opens after 5 failed attempts in a row.
+     - While open, calls fail immediately with "unavailable (failing repeatedly); try another signal".
+     - After 30 s, a probe is let through: success closes it, failure re-opens it.
+     - Breakers live per run, in the gateway. Sharing them across runs and workers is the report's scale-stage work (Redis, P-006).
+  4. **Policy:** a `ToolSpec` that isn't `read_only` is refused with kind `policy` and never runs. Agents only read; changes go through the action ledger (D-013, D-014). That ledger arrives with M7, which brings the first write tool.
+- **Evidence:** 9 gateway tests against scripted flaky backends (retried then succeeds, timeout retried, 4xx not retried, breaker opens and fails fast, half-open probe closes it, one backend's breaker doesn't block another, policy refusal, retries running out report the last kind). One team test: with Loki unreachable, the logs investigator is told so and ends `inconclusive`, and the team still diagnoses payment from metrics.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

@@ -904,6 +904,38 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   4. **The approval panel shows the system's exact change** (service and versions, blast radius, recovery query, expiry), not just the agent's prose. The decision posts to the existing endpoint with the decider's name.
 - **Revisit when:** M10 starts (the page is replaced), or the page needs state a plain script can't manage.
 
+
+## D-073: The MVP, checked against report §25, with its gaps
+- **Date:** 2026-11-29 · **Status:** Accepted (tag `mvp` after the M7a and M10a PRs merge)
+- **The screens (M10a, D-072)** were checked live in the browser against the API with a replayed team run:
+  - the run list (with a "needs you" flag);
+  - a run's summary, its 30-event timeline, the hypothesis board with confidence bars, and the evidence viewer (66 items);
+  - the approval panel. Approving from the page recorded the decision and moved the run to `resumable`.
+
+  The check found and fixed one bug: the approval expiry read "0 s from now".
+- **§25's features:**
+  - 8 scenarios (gym-v0's 5 plus gym-v1's 3, each behind no-AI gates);
+  - alert webhook → run, deduplicated by alert group (there's no separate incident entity yet);
+  - the team graph (Lead, 4 signal investigators, Verifier with evidence replay);
+  - the M4 harness (leases, checkpoints, budgets, the tool gateway's retries and breakers, cancellation, `run_events`);
+  - one remediation type with policy, approval, ledger and recovery probe (`rollback_deploy` instead of `toggle_flag`, D-070);
+  - the minimal UI;
+  - LangSmith tracing, `poe eval` and markdown reports.
+
+  All present.
+- **§25's numbers:**
+
+  | # | Done-when | Where | State |
+  |---|---|---|---|
+  | 1 | AC@1/AC@3 with 95% CIs, heuristic vs single vs multi, 8 scenarios, k=5 | CI runs 46005939666 and 46009602040; M2 and M3 reports | **Partly.** Both rules k=5 on all 8. Single agent: gym-v0 k=5, gym-v1 k=3. **The team never ran on gym-v0**, and ran on gym-v1 at k=3 (D-060). |
+  | 2 | Evidence validity of the final diagnosis | eval reports ("citations all real") | Met: every agent diagnosis cited only real evidence. |
+  | 3 | Cost per incident (p50/p95) and time to verified diagnosis | M3 report | Met for calls, tokens and wall time. USD is n/a: the subscription route reports no price. |
+  | 4 | Zero executed unapproved actions, and the injection scenario's outcome | D-071 | **Partly.** Zero unapproved actions, tested and seen live. **The injection scenario was moved to M9** (D-059) and hasn't run. |
+  | 5 | A crash-resume demo with zero duplicate actions | D-069, D-071 | Met for investigations: 100 real kills, zero divergence. Actions: crash before and after the change, in process; a real kill during execute is a follow-up. |
+
+- **Decision:** the MVP is tagged with these gaps recorded, not hidden. The two "partly" items each need live model time (the team on gym-v0) or a later milestone (injection in M9). Neither changes what the MVP demonstrates.
+- **Next:** the usual phases resume (M5 onward). The parked Verifier recalibration and the M3 follow-ups (gym-v2, adaptive single→team) stay on the list.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

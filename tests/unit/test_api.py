@@ -180,3 +180,55 @@ def test_an_approval_is_decided_once_by_someone_named(api: TestClient, queue: En
     assert shown["actions"][0]["status"] == "approved"
     kinds = [e.kind for e in RunEvents(queue, run_id).read()]
     assert "approval.decided" in kinds
+
+
+def test_runs_are_listed_newest_first_with_what_the_page_shows(
+    api: TestClient, queue: Engine
+) -> None:
+    older = _post_alert(api, alert("single-agent")).json()["run_id"]
+    scheduler.request_cancel(queue, older)  # ended, so the next alert opens a new run
+    _waiting_run(api, queue)
+    assert api.get("/v1/runs").status_code == 401
+    listed = api.get("/v1/runs", headers=AUTH).json()["runs"]
+    assert [r["status"] for r in listed] == ["queued", "cancelled"]
+    newest = listed[0]
+    assert newest["approval_pending"] is True
+    assert (newest["alertname"], newest["service"], newest["agent"]) == (
+        "GatewayCheckoutSlow",
+        "gateway",
+        "single-agent",
+    )
+    assert listed[1]["approval_pending"] is False
+
+
+def test_a_runs_evidence_is_listed(api: TestClient, queue: Engine) -> None:
+    from datetime import UTC, datetime
+
+    from firebreak.domain.records import Evidence
+    from firebreak.harness.pg_records import PgEvidence
+
+    run_id = _post_alert(api, alert("single-agent")).json()["run_id"]
+    record = Evidence(
+        id="ev-00000001",
+        at=datetime(2026, 11, 29, tzinfo=UTC),
+        tool="query_logs",
+        args={"logql": '{service_name="payment"}'},
+        fingerprint="f" * 24,
+        latency_ms=3,
+        tokens=10,
+        summary={"templates": [{"template": "<script>alert(1)</script>", "count": 2}]},
+    )
+    PgEvidence(queue, run_id).append(record)
+    assert api.get(f"/v1/runs/{run_id}/evidence").status_code == 401
+    (shown,) = api.get(f"/v1/runs/{run_id}/evidence", headers=AUTH).json()["evidence"]
+    assert (shown["id"], shown["tool"]) == ("ev-00000001", "query_logs")
+    assert shown["summary"] == record.summary
+
+
+def test_the_page_is_served_at_the_root_and_holds_no_secrets(api: TestClient) -> None:
+    page = api.get("/")
+    assert page.status_code == 200
+    assert page.headers["content-type"].startswith("text/html")
+    assert "Firebreak" in page.text
+    assert TOKEN not in page.text
+    assert SECRET not in page.text

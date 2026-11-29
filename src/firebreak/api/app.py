@@ -7,6 +7,7 @@
   `GET /v1/runs/{id}/events`: a server-sent event stream that resumes from `Last-Event-ID`
   and ends when the run does.
 - `POST /v1/approvals/{id}/decision`: approve or reject a proposed fix, naming who decided.
+- `GET /`: the MVP page (`ui/index.html`), which calls the endpoints above with the token.
 
 Run endpoints take a bearer token: one local dev token until M9 brings real auth.
 """
@@ -16,19 +17,23 @@ import hashlib
 import hmac
 import json
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
-from fastapi.responses import StreamingResponse
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import Engine, func, select
 from sqlalchemy.exc import NoResultFound
 
 from firebreak.api.worker import AGENTS
+from firebreak.domain.records import Evidence
 from firebreak.harness import db, ledger, scheduler
+from firebreak.harness.pg_records import PgEvidence
 from firebreak.harness.run_events import RunEvents
 
 POLL_S = 0.5
+PAGE = Path(__file__).parent / "ui" / "index.html"
 
 
 class Decision(BaseModel):
@@ -44,6 +49,24 @@ def _group(alert: dict[str, Any]) -> str:
         labels = sorted(json.dumps(a.get("labels", {}), sort_keys=True) for a in alert["alerts"])
         key = json.dumps(labels)
     return hashlib.sha256(str(key).encode()).hexdigest()
+
+
+def _summary(row: Any) -> dict[str, Any]:
+    first = (row.alert.get("alerts") or [{}])[0]
+    labels = first.get("labels", {})
+    hypotheses = (row.diagnosis or {}).get("hypotheses") or []
+    return {
+        "id": row.id,
+        "status": row.status,
+        "agent": row.agent,
+        "alertname": labels.get("alertname"),
+        "service": labels.get("service"),
+        "summary": first.get("annotations", {}).get("summary"),
+        "top": hypotheses[0] if hypotheses else None,
+        "approval_pending": bool(row.approval_pending),
+        "created_at": row.created_at.isoformat(),
+        "finished_at": row.finished_at.isoformat() if row.finished_at else None,
+    }
 
 
 def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAPI:
@@ -117,6 +140,42 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
             ],
             "approval": ledger.latest_approval(engine, run_id),
         }
+
+    @app.get("/", include_in_schema=False)
+    def page() -> FileResponse:
+        return FileResponse(PAGE, media_type="text/html")
+
+    @app.get("/v1/runs", dependencies=[Depends(token)])
+    def list_runs(limit: Annotated[int, Query(ge=1, le=200)] = 50) -> dict[str, Any]:
+        runs, a = db.runs, db.approvals
+        pending = (
+            select(a.c.id)
+            .where(a.c.run_id == runs.c.id, a.c.status == "pending", a.c.expires_at > func.now())
+            .exists()
+        )
+        query = (
+            select(
+                runs.c.id,
+                runs.c.status,
+                runs.c.agent,
+                runs.c.alert,
+                runs.c.diagnosis,
+                runs.c.created_at,
+                runs.c.finished_at,
+                pending.label("approval_pending"),
+            )
+            .order_by(runs.c.created_at.desc())
+            .limit(limit)
+        )
+        with engine.connect() as conn:
+            rows = conn.execute(query).all()
+        return {"runs": [_summary(r) for r in rows]}
+
+    @app.get("/v1/runs/{run_id}/evidence", dependencies=[Depends(token)])
+    def evidence(run_id: str) -> dict[str, Any]:
+        run_or_404(run_id)
+        records = PgEvidence(engine, run_id).read(Evidence)
+        return {"evidence": [e.model_dump(mode="json") for e in records]}
 
     @app.post("/v1/approvals/{approval_id}/decision", dependencies=[Depends(token)])
     def decide(approval_id: str, decision: Decision) -> dict[str, Any]:

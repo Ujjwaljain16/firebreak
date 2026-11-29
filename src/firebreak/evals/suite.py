@@ -157,26 +157,21 @@ def _run(argv: list[str], cwd: Path | None = None) -> str:
     return result.stdout
 
 
-def run_scenario(scenario_id: str, allow_drift: bool) -> Path:
+def _gym_control(*args: str) -> str:
     uv = shutil.which("uv")
     if uv is None:
         raise RuntimeError("uv not found on PATH")
-    argv = [
-        uv,
-        "run",
-        "--directory",
-        str(GYM_DIR),
-        "--frozen",
-        "--all-packages",
-        "python",
-        "-m",
-        "gym_control",
-        "run",
-        scenario_id,
-    ]
+    base = [uv, "run", "--directory", str(GYM_DIR), "--frozen", "--all-packages"]
+    return _run([*base, "python", "-m", "gym_control", *args])
+
+
+def run_scenario(scenario_id: str, allow_drift: bool, hold: bool = False) -> Path:
+    args = ["run", scenario_id]
     if allow_drift:
-        argv.append("--allow-drift")
-    return Path(json.loads(_run(argv))["out_dir"])
+        args.append("--allow-drift")
+    if hold:
+        args.append("--hold")
+    return Path(json.loads(_gym_control(*args))["out_dir"])
 
 
 def agent_dir(run_dir: Path, agent: str) -> Path:
@@ -247,6 +242,7 @@ def run_suite(
     allow_drift: bool,
     only: list[str] | None = None,
     via: str | None = None,
+    hold: bool = False,
 ) -> list[Path]:
     """Every agent diagnoses every run while its telemetry is live, so a comparison between
     agents is paired: same incidents, same environment (D-044)."""
@@ -258,9 +254,13 @@ def run_suite(
     run_dirs: list[Path] = []
     for scenario_id in [s for s in ids if not only or s in only]:
         for _ in range(k):
-            run_dir = run_scenario(scenario_id, allow_drift)
-            for name in agents:
-                diagnose_run(run_dir, chosen[name], agent_dir(run_dir, name))
+            run_dir = run_scenario(scenario_id, allow_drift, hold)
+            try:
+                for name in agents:
+                    diagnose_run(run_dir, chosen[name], agent_dir(run_dir, name))
+            finally:
+                if hold:  # the incident was left live for the agents to fix; now clean up
+                    _gym_control("end")
             run_dirs.append(run_dir)
     reports = [write_report(suite, name, k, run_dirs) for name in agents]
     if len(agents) > 1:

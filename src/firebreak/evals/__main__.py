@@ -37,6 +37,11 @@ def main(argv: list[str] | None = None) -> int:
         "--list", action="store_true", help="Print the suite's scenario ids as JSON and exit"
     )
     sub.choices["run"].add_argument(
+        "--hold",
+        action="store_true",
+        help="Keep each incident live while the agents run, so a remediation acts on it",
+    )
+    sub.choices["run"].add_argument(
         "--via-api",
         metavar="URL",
         help="Hand each alert to Firebreak's API (signed, like Alertmanager) and score its run",
@@ -54,7 +59,13 @@ def main(argv: list[str] | None = None) -> int:
     agents: list[str] = args.agent or ["heuristic"]
     if args.command == "run":
         reports = run_suite(
-            args.suite, agents, args.k, args.allow_drift, args.scenario, via=args.via_api
+            args.suite,
+            agents,
+            args.k,
+            args.allow_drift,
+            args.scenario,
+            via=args.via_api,
+            hold=args.hold,
         )
     elif args.command == "compare":
         if len(agents) < 2:

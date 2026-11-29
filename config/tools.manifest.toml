@@ -1,0 +1,37 @@
+# MCP tools Firebreak may call, and nothing else (decisions.md D-074).
+# side_effect is declared here, never taken from the server. schema_sha256 pins each
+# tool's input schema as it was when it was reviewed: if the server changes a tool, the
+# tool is disabled until someone re-pins it on purpose.
+# Pinned against grafana/mcp-grafana 2.4.0.
+
+[servers.grafana]
+
+[[servers.grafana.tools]]
+name = "list_datasources"
+side_effect = "read"
+schema_sha256 = "834a893f486d1b2b92e50b6b1c001567eab93e2e91478c48885f4c7b3299993a"
+
+[[servers.grafana.tools]]
+name = "query_prometheus"
+side_effect = "read"
+schema_sha256 = "9af39a75966a881390b14f0446cc6623cef50822011caf709360826271b22ff1"
+
+[[servers.grafana.tools]]
+name = "list_prometheus_metric_names"
+side_effect = "read"
+schema_sha256 = "dd07d3c175ce35519dbceeb706af78efa3a1a376448bc738380fee9230c102fe"
+
+[[servers.grafana.tools]]
+name = "query_loki_logs"
+side_effect = "read"
+schema_sha256 = "d382770504d16a398153f1b7f859a53856f8124489fe268fe80a8cd43a606ac7"
+
+[[servers.grafana.tools]]
+name = "search_tempo_traces"
+side_effect = "read"
+schema_sha256 = "04f72308522fc076789653159b17b513d73f91762f6629b17adf6303c3de8c10"
+
+[[servers.grafana.tools]]
+name = "get_tempo_trace"
+side_effect = "read"
+schema_sha256 = "2246b35654463121762043e75919ecdbfeffb2c23263a725e17e43c83889b49f"

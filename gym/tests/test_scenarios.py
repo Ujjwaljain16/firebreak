@@ -257,3 +257,17 @@ def test_gym_is_reset_and_records_written_even_when_a_fault_fails(tmp_path: Path
     assert gym.calls[-2:] == ["stop_load", "reset"]
     (out,) = tmp_path.iterdir()
     assert json.loads((out / "run.json").read_text())["outcome"] == "error"
+
+
+def test_a_held_run_leaves_the_incident_live_for_whoever_fixes_it(tmp_path: Path) -> None:
+    # A remediation acts on the incident itself: fault in place, traffic still flowing
+    gym = FakeGym(FakeClock())
+    _runner(tmp_path, gym).run(_scenario(), hold=True)
+    assert gym.calls == ["reset", "fresh_telemetry", "start_load 10.0 1"]
+
+
+def test_a_held_run_that_fails_still_cleans_up(tmp_path: Path) -> None:
+    gym = FakeGym(FakeClock(), crash_on_apply=True)
+    with pytest.raises(RuntimeError, match="toxiproxy"):
+        _runner(tmp_path, gym).run(_scenario(), hold=True)
+    assert gym.calls[-2:] == ["stop_load", "reset"]

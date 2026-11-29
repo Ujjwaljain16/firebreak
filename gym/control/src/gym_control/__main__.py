@@ -18,6 +18,7 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("status", help="Show proxies, flags and running versions")
     sub.add_parser("reset", help="Clear every fault and redeploy baselines")
+    sub.add_parser("end", help="Stop the load and reset: the cleanup after a held run")
     deploy = sub.add_parser("deploy", help="Roll a service to a release, as its CD pipeline would")
     deploy.add_argument("service")
     deploy.add_argument("version")
@@ -25,6 +26,11 @@ def main() -> int:
     drift.add_argument("seconds", nargs="?", type=float, default=30.0)
     run = sub.add_parser("run", help="Run one scenario and write its records under evals/runs")
     run.add_argument("scenario", help="Scenario id (file stem under gym/scenarios)")
+    run.add_argument(
+        "--hold",
+        action="store_true",
+        help="Leave the incident live (fault and load) for a remediation; clean up with `end`",
+    )
     run.add_argument(
         "--allow-drift",
         action="store_true",
@@ -40,6 +46,10 @@ def main() -> int:
             case "reset":
                 gym.reset()
                 result = gym.status()
+            case "end":
+                gym.stop_load()
+                gym.reset()
+                result = gym.status()
             case "deploy":
                 gym.deploy(args.service, args.version)
                 result = {"versions": gym.versions()}
@@ -50,7 +60,8 @@ def main() -> int:
             case _:
                 scenario = load_scenario(find_scenario(SCENARIOS, args.scenario))
                 try:
-                    out = ScenarioRunner(gym, RUNS).run(scenario, allow_drift=args.allow_drift)
+                    runner = ScenarioRunner(gym, RUNS)
+                    out = runner.run(scenario, allow_drift=args.allow_drift, hold=args.hold)
                 except PreflightError as exc:
                     sys.stderr.write(f"{exc}\n")
                     return 2

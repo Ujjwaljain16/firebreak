@@ -52,9 +52,10 @@ def _group(alert: dict[str, Any]) -> str:
 
 
 def _summary(row: Any) -> dict[str, Any]:
-    first = (row.alert.get("alerts") or [{}])[0]
-    labels = first.get("labels", {})
-    hypotheses = (row.diagnosis or {}).get("hypotheses") or []
+    alerts: list[dict[str, Any]] = row.alert.get("alerts") or [{}]
+    first = alerts[0]
+    labels: dict[str, Any] = first.get("labels", {})
+    hypotheses: list[dict[str, Any]] = (row.diagnosis or {}).get("hypotheses") or []
     return {
         "id": row.id,
         "status": row.status,

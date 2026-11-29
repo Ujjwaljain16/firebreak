@@ -130,6 +130,12 @@ function ago(iso) {
   return `${Math.round(s / 86400)} d ago`;
 }
 
+function until(iso) {
+  const s = (new Date(iso).getTime() - Date.now()) / 1000;
+  if (s <= 0) return "has expired";
+  return s < 90 ? `expires in ${Math.round(s)} s` : `expires in ${Math.round(s / 60)} min`;
+}
+
 function clock(iso) {
   return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
@@ -280,7 +286,7 @@ function showActions(run) {
     slot.append(el("section", { class: "approval" },
       el("h2", {}, "Waiting for your decision"),
       el("div", { class: "change" }, `${action.target_service}: ${action.params.from_version} → ${action.params.to_version}`),
-      el("p", { class: "muted" }, `Roll ${action.target_service} back one release. Expires ${ago(approval.expires_at).replace(" ago", "")} ${new Date(approval.expires_at) > new Date() ? "from now" : "ago"}; if nobody decides, the run escalates and nothing changes.`),
+      el("p", { class: "muted" }, `Roll ${action.target_service} back one release. This request ${until(approval.expires_at)}; if nobody decides, the run escalates and nothing changes.`),
       el("div", { class: "actions-row" }, who, ...buttons, message)));
   }
 }

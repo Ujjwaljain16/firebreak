@@ -234,3 +234,24 @@ async def test_the_executor_hands_a_finished_investigation_to_remediation(
     assert gym.deploys == []
     kinds = [e.kind for e in RunEvents(queue, run.id).read()]
     assert kinds[-2:] == ["remediation.none", "run.finished"]
+
+
+async def test_a_run_that_parks_for_approval_logs_it_and_does_not_fail(
+    queue: Engine, checkpointer: AsyncPostgresSaver
+) -> None:
+    # Found live: logging `run.finished` for a parked run tried to serialize its wake time
+    from datetime import UTC, datetime
+
+    from firebreak.harness.scheduler import Outcome
+
+    wake = datetime(2026, 11, 29, 16, 0, tzinfo=UTC)
+
+    class Parks(RunExecutor):
+        async def _execute(self, run: scheduler.Run, events: RunEvents) -> Outcome:
+            return Outcome(status="waiting_approval", diagnosis={}, wake_at=wake)
+
+    run = await start(queue, "single-agent")
+    outcome = await Parks(queue, checkpointer, replay("single-agent"))(run)
+    assert outcome["status"] == "waiting_approval"
+    last = RunEvents(queue, run.id).read()[-1]
+    assert (last.kind, last.payload) == ("run.parked", {"wake_at": wake.isoformat()})

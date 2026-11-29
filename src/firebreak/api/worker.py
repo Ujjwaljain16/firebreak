@@ -94,7 +94,13 @@ class RunExecutor:
     async def __call__(self, run: Run) -> Outcome:
         events = self._events(self._engine, run.id)
         outcome = await self._execute(run, events)
-        events.add("run.finished", payload={k: v for k, v in outcome.items() if k != "diagnosis"})
+        if outcome["status"] == "waiting_approval":
+            # Not finished: set aside until a person decides or the approval expires
+            wake_at = outcome.get("wake_at")
+            events.add("run.parked", payload={"wake_at": wake_at.isoformat() if wake_at else None})
+            return outcome
+        ended = {k: v for k, v in outcome.items() if k in ("status", "terminal_reason")}
+        events.add("run.finished", payload=ended)
         return outcome
 
     async def _execute(self, run: Run, events: RunEvents) -> Outcome:

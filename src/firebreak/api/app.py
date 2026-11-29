@@ -55,7 +55,8 @@ def _summary(row: Any) -> dict[str, Any]:
     alerts: list[dict[str, Any]] = row.alert.get("alerts") or [{}]
     first = alerts[0]
     labels: dict[str, Any] = first.get("labels", {})
-    hypotheses: list[dict[str, Any]] = (row.diagnosis or {}).get("hypotheses") or []
+    diagnosis: dict[str, Any] = row.diagnosis or {}
+    hypotheses: list[dict[str, Any]] = diagnosis.get("hypotheses") or []
     return {
         "id": row.id,
         "status": row.status,

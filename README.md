@@ -1,19 +1,86 @@
 # Firebreak
 
-An incident investigation and gated remediation system, built with LangGraph, a custom agent harness, and an Incident Gym for fault injection with ground truth.
+An incident investigation and gated remediation system. An alert comes in, AI agents investigate it against live telemetry, and every conclusion has to cite evidence they actually fetched. A fix is proposed and, once a person approves it, applied exactly once and checked for recovery. Firebreak is tested against an **Incident Gym** that injects real faults with known ground truth.
 
-**Status:** M0 (foundation). Nothing runs yet beyond the quality gates.
+**Status: MVP done** (tag [`mvp`](../../releases/tag/mvp)). M0 to M4 are complete, plus the remediation slice (M7a) and the MVP screens (M10a). M5 (MCP) is in progress. Progress: [BUILD_PLAN.md](BUILD_PLAN.md). Every design decision: [decisions.md](decisions.md).
 
-- Design and research: [docs/report.md](docs/report.md)
-- Build plan and progress: [BUILD_PLAN.md](BUILD_PLAN.md)
-- Decision log: [decisions.md](decisions.md)
+## What it does, end to end
 
-## Development
+1. **Alert in.** The gym (or Alertmanager) posts a signed webhook. Firebreak queues a run, merging repeat alerts of the same group while a run is open.
+2. **Investigation.** A worker claims the run under a lease and runs one of two agents:
+   - **a single agent** with read-only tools over Prometheus, Loki and Tempo;
+   - **a team:** a Lead that plans, parallel investigators (one per signal: metrics, logs, traces, changes), and a Verifier that re-runs every cited query and tries to refute the answer.
+3. **Diagnosis.** Ranked hypotheses (service, fault class, confidence). Each one cites evidence ids, and the gateway checks them; a made-up citation is refuted.
+4. **Fix.** For a diagnosed deploy regression, the Planner proposes rolling the service back one release. Policy decides whether it runs on its own (gym) or needs approval (staging, production, the default).
+5. **Approval.** The run parks and frees its worker. A person approves or rejects it on the web page or through the API. If nobody decides within 15 minutes, the run escalates and nothing changes.
+6. **Act once, verify.** The action ledger applies the change exactly once, even if a worker dies mid-change. The run then checks that the alert's own condition has stayed false before calling it fixed.
 
-Requires [uv](https://docs.astral.sh/uv/) (Python 3.13 is fetched or selected by uv).
+Everything a run does is an event, streamed live to the page at `/`.
+
+## Results so far
+
+| What | Result | Where |
+|---|---|---|
+| Single agent vs a rule-based baseline, gym-v0 (5 scenarios ×5) | AC@1 100% vs 76% | M2 report, D-054 |
+| Hard scenarios, built so that rules fail (gym-v1, 3 scenarios ×5, CI) | both no-AI baselines 0 / 30 | D-058, D-059 |
+| Single agent vs the team on those hard scenarios (×3, paired) | both 8 / 9; the team costs ~10× the tokens; its Verifier cost 11 pts | [M3 report](evals/reports/20261128T0511Z-m3.md), D-060 |
+| Kill the worker process at 100 random points | 100 / 100 runs end exactly as if uninterrupted | D-069 |
+| Live incident: bad deploy → approved rollback | rolled back once, recovery verified, confirmed in the gym's deploy log | D-071 |
+
+The negative results are kept: the team didn't beat one agent, and the Verifier made it worse. The MVP's two gaps are recorded in D-073: the team hasn't run on gym-v0, and the prompt-injection scenario moved to M9.
+
+## How it's built
+
+- **Python 3.13**, managed with uv.
+- **Agents:** LangGraph, with no LangChain imports. The model is reached through one gateway: Claude via the Anthropic SDK, with recorded replays so tests use no live model.
+- **Durability:**
+  - Postgres for the queue, evidence, the model-call ledger, run events and the action ledger;
+  - LangGraph checkpoints in Postgres, so a run resumes after a crash.
+- **API:** FastAPI, with a signed Alertmanager webhook, run, cancel and approval endpoints, and server-sent events.
+- **The page:** one static HTML file at `/`, no build step.
+- **The gym:** four FastAPI services (gateway, checkout, cart, payment) with Postgres and Redis, behind Toxiproxy, with OpenTelemetry flowing into Prometheus, Loki and Tempo (`grafana/otel-lgtm`). A seeded load generator drives traffic. Scenarios are YAML files: a fault timeline, an alert rule, and the ground truth only the scorer sees.
+- **Quality gates** (`poe check`, run in CI on every PR): ruff, pyright strict, import-layer contracts, ast-grep rules, actionlint, lockfile checks.
+
+## Running it
+
+You need [uv](https://docs.astral.sh/uv/) and Docker Desktop. Firebreak's Postgres uses host port 5433, and the gym publishes only on 127.0.0.1.
 
 ```sh
 uv sync
-uv run poe check   # lint, format check, types, layer contracts, ast-grep rules, lockfile
-uv run poe test    # fast tests: no Docker, no network, no live LLM calls
+uv run poe check        # static gates
+uv run poe test         # fast tests: no Docker, no network, no live model
 ```
+
+The full loop, locally:
+
+```sh
+uv run poe db-up        # Firebreak's Postgres
+uv run poe migrate
+uv run poe up           # the gym
+
+# in .env (see .env.example): FIREBREAK_WEBHOOK_SECRET, FIREBREAK_API_TOKEN
+uv run poe api          # http://127.0.0.1:8780 (the page is at /)
+uv run poe worker --remediate     # FIREBREAK_ENVIRONMENT=staging to require approvals
+
+# run a scenario, hand its alert to the API, keep the incident live for the fix
+uv run poe eval --suite gym-v0 --scenario bad-deploy-01 --agent single-agent -k 1 --hold --via-api http://127.0.0.1:8780
+```
+
+Without a live model, `firebreak worker --replay tests/fixtures/investigations/db-latency-01-team` answers every run from a recorded team investigation.
+
+Other test suites:
+
+```sh
+uv run poe test-db      # needs poe db-up; each session uses a throwaway database
+uv run poe test-chaos   # kills real workers (FIREBREAK_CHAOS_KILLS, default 100)
+uv run poe test-int     # needs the gym running
+```
+
+Stop what you started with `uv run poe down` and `uv run poe db-down`.
+
+## Read more
+
+- [docs/report.md](docs/report.md): the research and full design.
+- [docs/writeups/01-incident-gym.md](docs/writeups/01-incident-gym.md): building an incident gym with ground truth.
+- [docs/writeups/02-single-vs-team.md](docs/writeups/02-single-vs-team.md): what a team of agents actually bought, and what it cost.
+- [evals/reports/](evals/reports/): every scored eval.

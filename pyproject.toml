@@ -15,6 +15,7 @@ dependencies = [
     "langgraph>=1.2.24",
     "langgraph-checkpoint-postgres>=3.2.1",
     "langsmith>=0.16.2",
+    "mcp>=2.3.0",
     "psycopg[binary]>=3.3.9",
     "pydantic>=2.14.4",
     "sqlalchemy>=2.1.9",

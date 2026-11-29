@@ -69,6 +69,34 @@ services:
       timeout: 3s
       retries: 20
 
+  # Grafana's MCP server: the same telemetry as the HTTP APIs above, as MCP tools (D-074). Only
+  # the Prometheus, Loki and Tempo tool groups, no writes, and no raw API proxy (which would let a
+  # caller around the read-only switch). Firebreak additionally allows only its pinned tools.
+  mcp-grafana:
+    profiles: [gym]
+    image: grafana/mcp-grafana:2.4.0@sha256:63d4501d3166c2b9242d8a2b5b7df8892c59c6c477be3a2a61bcf8a252671f31
+    command:
+      - -t=streamable-http
+      - -address=0.0.0.0:8000
+      - -allowed-hosts=127.0.0.1:8091,localhost:8091,mcp-grafana:8000
+      - -enabled-tools=prometheus,loki,tempo,datasource
+      - -disable-write
+      - -disable-api
+    environment:
+      GRAFANA_URL: http://otel-lgtm:3000
+      # otel-lgtm's stock admin, on a gym-only Grafana that binds to 127.0.0.1
+      GRAFANA_USERNAME: admin
+      GRAFANA_PASSWORD: admin
+      GRAFANA_ORG_ID: "1"
+      # Callers must present this; Firebreak sends it from FIREBREAK_GRAFANA_MCP_TOKEN
+      MCP_GRAFANA_SERVER_TOKEN: ${FIREBREAK_GRAFANA_MCP_TOKEN:-gym-dev-mcp-token}
+      # No anonymous usage statistics leave the laptop
+      GRAFANA_USAGE_STATS: disabled
+    ports: ["127.0.0.1:8091:8000"]
+    mem_limit: 128m
+    depends_on:
+      otel-lgtm: { condition: service_healthy }
+
   # Firebreak's own database (runs, evidence, model calls). 5433 on the host, because 5432 is
   # the owner's local Postgres (D-019). A named volume, so runs survive `down`.
   firebreak-postgres:

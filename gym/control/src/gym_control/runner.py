@@ -2,7 +2,8 @@
 
 Pre-flight (gym clock drift) -> clean gym and telemetry -> start load -> play the timeline ->
 evaluate the alert -> observe -> write alert.json, ground_truth.json, run.json -> reset.
-The gym is always reset at the end, whether the scenario fired, timed out or crashed.
+The gym is reset at the end, whether the scenario fired, timed out or crashed, unless a run
+that went to plan was asked to hold its incident for a remediation.
 """
 
 import json
@@ -87,7 +88,9 @@ class ScenarioRunner:
         self._external_url = external_url
         self._drift_seconds = drift_seconds
 
-    def run(self, scenario: Scenario, allow_drift: bool = False) -> Path:
+    def run(self, scenario: Scenario, allow_drift: bool = False, *, hold: bool = False) -> Path:
+        """With `hold`, a run that went to plan leaves its incident live (fault in place, load
+        running) for a remediation to act on; `gym_control end` cleans up afterwards."""
         drift = self._gym.drift(self._drift_seconds)
         if not drift.acceptable and not allow_drift:
             raise PreflightError(
@@ -98,15 +101,18 @@ class ScenarioRunner:
 
         self._gym.reset()
         self._gym.fresh_telemetry()
+        failed = False
         try:
             self._play(scenario, record)
         except BaseException:
             record.outcome = "error"
+            failed = True
             raise
         finally:
             record.finished_at = self._clock.now()
-            self._gym.stop_load()
-            self._gym.reset()
+            if failed or not hold:
+                self._gym.stop_load()
+                self._gym.reset()
             out_dir = self._write(scenario, record)
         return out_dir
 

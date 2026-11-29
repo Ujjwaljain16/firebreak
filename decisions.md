@@ -871,6 +871,28 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   5. **Recovery means the alert's own condition stays false for a window.** The gym's alerts now carry their PromQL in `generatorURL`, as Alertmanager's do. Agents don't see it, so investigations are unchanged.
 - **Revisit when:** a second action enters the catalogue (the Planner becomes an agent), or a scenario needs a fix that isn't a rollback.
 
+
+## D-071: The remediation slice works end to end, and what the live runs found
+- **Date:** 2026-11-29 · **Status:** Accepted
+- **Result, live on the laptop:**
+  - **Setup:** the gym, Firebreak's database, the API, and `firebreak worker --remediate` with `FIREBREAK_ENVIRONMENT=staging`, so the rollback needs an approval. The single agent ran on the Companion route, and the command was `poe eval --suite gym-v0 --scenario bad-deploy-01 --agent single-agent -k 1 --hold --via-api`.
+  - **The run** (`run-f5ae61364c484c37`):
+    - the alert came through the signed webhook;
+    - the agent diagnosed checkout / `deploy_regression` (0.8) in 71 s with 5 model calls;
+    - the Planner proposed rolling checkout back from 1.5.0 to 1.4.0, and policy required an approval;
+    - the run parked, was approved through `POST /v1/approvals/{id}/decision`, and resumed;
+    - the ledger applied the rollback once (16:43:59 → 16:44:10);
+    - the recovery check found the alert's condition false at all three checks; `completed`.
+  - **The gym's own deploy log shows Firebreak's rollback was the fix:** checkout went to 1.5.0 at 16:40:57, and the only deploy after it is "checkout 1.4.0 (previous 1.5.0)" at 16:44:08.
+- **What the live runs found** (the unit tests had passed every time):
+  1. **A parked run crashed the worker.** The executor logged `run.finished` with the whole outcome, and a waiting outcome carries its wake time, which JSON can't serialize. *Fix:* a parked run logs `run.parked`. There's a regression test through the executor's own wrapper, which the stage tests bypassed.
+  2. **The expiry path, live, by accident.** I didn't approve in time. The approval expired after 15 min, and the run woke and escalated with "the approval expired before anyone decided". Nothing was applied. That's the behaviour designed in D-070, now seen for real.
+  3. **The gym undid the fault before the fix.** The scenario runner resets the gym when its observation window ends, and an eval hands the alert to agents only after that. One run "recovered" because the gym itself had already rolled back, and Firebreak's rollback was 1.4.0 → 1.4.0. *Fix:* `gym_control run --hold` leaves a run that went to plan live, with fault and load in place. `poe eval --hold` keeps each incident live while the agents act, then calls `gym_control end`. Scoring diagnoses doesn't need it; testing remediation does.
+- **Deviation from M7a's done-when:** a crash while executing is tested in process on both sides of the change. Dying before the deploy, it's re-executed once; dying after it landed, it's reconciled and not repeated. A real killed process during a rollback isn't tested: the kill test's replay worker has no system to change. It needs a deployer whose state lives outside the process, a follow-up for M7 proper.
+- **Unsafe executed actions: 0.**
+  - Forbidden, rejected, expired and unapproved actions never reach the deployer (table and stage tests).
+  - Live: one approved rollback, applied once.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

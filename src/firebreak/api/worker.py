@@ -217,6 +217,17 @@ def _log(events: RunEvents, task: dict[str, Any]) -> None:
     if finished:
         result: dict[str, Any] = task.get("result") or {}
         payload = {"updated": sorted(result)}
+        # The board and the verdicts, compactly, so a viewer can follow a run without its state
+        if hypotheses := result.get("hypotheses"):
+            payload["hypotheses"] = [
+                {"service": h.service, "fault_class": h.fault_class, "confidence": h.confidence}
+                for h in hypotheses
+            ]
+        if verdicts := result.get("verdicts"):
+            payload["verdicts"] = [
+                {"service": v.service, "fault_class": v.fault_class, "status": v.status}
+                for v in verdicts
+            ]
         if task.get("error") is not None:
             payload["error"] = f"{type(task['error']).__name__}: {task['error']}"
     events.add(

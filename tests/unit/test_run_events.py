@@ -147,3 +147,23 @@ async def test_a_node_finished_but_not_logged_before_a_crash_is_logged_on_resume
     got = [e for e in RunEvents(queue, run.id).read() if e.kind == "node.finished"]
     assert len(got) == len(want)
     assert any(e.payload.get("recovered") for e in got)
+
+
+async def test_the_leads_board_and_the_verdicts_travel_in_the_events(
+    queue: Engine, checkpointer: AsyncPostgresSaver
+) -> None:
+    run = await start(queue, TEAM)
+    await RunExecutor(queue, checkpointer, replay(TEAM))(run)
+    events = RunEvents(queue, run.id).read()
+    boards = [
+        e.payload["hypotheses"]
+        for e in events
+        if e.kind == "node.finished" and e.node == "lead" and e.payload.get("hypotheses")
+    ]
+    assert boards
+    assert set(boards[-1][0]) == {"service", "fault_class", "confidence"}
+    verdicts = [
+        e.payload["verdicts"] for e in events if e.node == "verifier" and "verdicts" in e.payload
+    ]
+    assert verdicts
+    assert {"service", "fault_class", "status"} <= set(verdicts[0][0])

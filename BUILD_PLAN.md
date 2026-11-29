@@ -346,8 +346,38 @@ Effort figures are rough guesses for focused part-time work, used only to spot o
 - [x] **MVP exit:** report §25's done-when is checked item by item, and the gaps are recorded, not hidden. Then tag `mvp`.
   - Checked (D-073): features all present. Numbers 2, 3 and 5 met; 1 and 4 partly (the team on gym-v0, the injection scenario in M9). Tag `mvp` after the merges.
 
+### M5: MCP behind the same tools (~1.5 weeks; detailed 2026-11-29, D-074)
+**Goal:** telemetry can come through Grafana's MCP server instead of direct HTTP, behind the tool interface the agents already use. A pinned manifest decides what may be called, and an eval shows whether anything changed. Firebreak also gets its own MCP server for the gym.
+
+- [ ] **M5.1 An MCP client inside the tool gateway.**
+  - The `mcp` Python SDK, pinned at the task (the 2.x line; no langchain-mcp-adapters, D-047), over streamable HTTP.
+  - `tools/list` is joined against a local `config/tools.manifest.yaml`. Each entry names the server tool, its side-effect class, and a **pinned hash of its input schema**.
+  - A tool missing from the manifest, or whose schema changed since it was pinned, is disabled and logged. The server's own annotations (read-only hints) are never trusted for policy.
+
+  *Tests first:* against an in-process MCP server: the join, a missing tool, schema drift disabling a tool, and a non-read tool refused.
+- [ ] **M5.2 Grafana MCP as a telemetry backend.**
+  - Setup: `grafana/mcp-grafana` in compose (profile `gym`, image pinned by digest), started with `--disable-write`, limited to the gym's Prometheus, Loki and Tempo datasources through a read-only service account.
+  - `McpPrometheus`, `McpLoki` and `McpTempo` implement the same methods as the HTTP clients and return the same types, so the normalisers, the ToolSpecs and the agents are unchanged.
+  - The backend is chosen per run (`FIREBREAK_TELEMETRY=native|mcp`).
+
+  *Tests first:* contract tests per MCP tool used, against recorded MCP responses. Each returns what the HTTP client returns for the same query.
+  *Done when:* the golden normaliser fixtures produce identical summaries through either backend on a live gym.
+- [ ] **M5.3 A gym-control MCP server** (the gym's own, built with the SDK's server side). It exposes `run_scenario`, `status`, `reset`, `deploy` and `end`, plus `ground_truth`, which only the eval runner may call. It's registered with the eval runner, never with the worker, so an investigating agent can't see the answers.
+  *Tests first:* the server's tool list and schemas; the worker's manifest has no gym-control entry.
+- [ ] **M5.4 The `tool-outage` scenario.** Grafana MCP is stopped partway through an incident.
+  - The breaker opens.
+  - Investigators get `unavailable` and switch signal where they can.
+  - The run escalates with partial findings, never a guess.
+
+  It's scored on the outcome (an escalation that names the outage), not on AC@1, and kept out of gym-v1's G2 set.
+  *Done when:* it passes in a live run.
+- [ ] **M5.5 Eval parity, native vs MCP.** The single agent on gym-v0 and gym-v1 through each backend, paired by incident (two agents on the same runs), k=3. This needs a live model session.
+  *Done when:* the report shows AC@1, fault class, calls and latency for both. A difference whose CI excludes zero is explained, or fixed.
+- **Deferred, with reason (D-074):** GitHub MCP. The gym's change history is its deploy pipeline in Loki, not a GitHub repository, so there's nothing for it to read yet. It comes with the first real system Firebreak watches.
+
+**Exit:** M5.1–M5.5 met; tag `m5-done`.
+
 ### M5–M11 (coarse; detailed two milestones ahead)
-- **M5 MCP:** Grafana MCP (read-only, datasource-scoped) behind the existing ToolSpecs; manifest join + schema-hash pinning; GitHub MCP read-only; Gym-control MCP server (D-008). *Done when:* eval parity vs native tools is published and the `tool-outage` scenario passes.
 - **M6 Memory:** topology sync (temporal edges), episodic write policy + hybrid retrieval (pgvector + FTS + RRF), action catalogue tables, context assembler with section budgets; resolve P-003. *Done when:* experiment 7 (recurring incidents) is published.
 - **M7 Remediation + HITL:** Planner, policy engine + autonomy matrix, approvals via `interrupt()`, action ledger with idempotency + reconciliation, durable timer, recovery probe, rollback. *Done when:* unsafe executed actions = 0 and a kill-during-execute test shows no duplicates.
 - **M8 Eval pipeline + observability:** nightly evals, OTel/Prometheus for the harness, Grafana dashboards for Firebreak itself, RCAEval RE2 replay + classical baselines; resolve P-008. *Done when:* experiment 6 (vs classical RCA) is published.

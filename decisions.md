@@ -893,6 +893,17 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - Forbidden, rejected, expired and unapproved actions never reach the deployer (table and stage tests).
   - Live: one approved rollback, applied once.
 
+
+## D-072: The MVP screens are one static page, before the React cockpit
+- **Date:** 2026-11-29 · **Status:** Accepted (brings a slice of M10 forward; the React stack stays M10's)
+- **Context:** with M7a done, the MVP (report §25) lacks only its screens: an incident list, a timeline, the hypothesis board, an evidence viewer and the approval panel. The owner wants the MVP finished and tagged before the usual phases resume.
+- **Decision:**
+  1. **One static HTML page with plain JavaScript, served by the API at `/`.** There's no build step and no Node toolchain, because the backend already has every endpoint the page needs. React, TanStack Query and React Flow enter with M10 proper, when the cockpit's scope (graph view, eval dashboard, live tool lanes) earns them.
+  2. **The event stream is read with `fetch` and a stream reader, not `EventSource`.** `EventSource` can't send an `Authorization` header, and the token must not go in a URL.
+  3. **Every value that comes from a run is rendered as text, never HTML.** Log lines and summaries are attacker-influenced, and the page is where a person decides on a change.
+  4. **The approval panel shows the system's exact change** (service and versions, blast radius, recovery query, expiry), not just the agent's prose. The decision posts to the existing endpoint with the decider's name.
+- **Revisit when:** M10 starts (the page is replaced), or the page needs state a plain script can't manage.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

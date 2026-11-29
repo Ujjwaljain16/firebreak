@@ -327,6 +327,23 @@ Effort figures are rough guesses for focused part-time work, used only to spot o
   *Done when (M7a):* in the gym, `bad-deploy-01` goes alert → diagnosis → a proposed rollback → approval via the API → the rollback applied once → recovery verified by PromQL, with the whole timeline in the run's events. The kill test, extended to the execute step, shows no duplicate action. Unsafe executed actions: 0 across the tests.
   - Met (D-071): `bad-deploy-01` live, held: diagnosis → proposed rollback → approved via the API → applied once → recovery verified. The gym's deploy log shows Firebreak's rollback as the fix. The live runs found three things (a parked-run crash, the expiry path, the gym resetting before the fix), all fixed. *Deviation:* kill-during-execute is tested in process on both sides of the change, not with a killed process (follow-up). Unsafe executed actions: 0.
 
+### M10a: The MVP screens (~3 days; D-072), then tag `mvp`
+**Goal:** the MVP's last missing piece (report §25): one page to watch a run and decide on its fix. It shows the incident list, a run's live timeline, its hypothesis board and evidence, and the approval panel. The full cockpit (React, graph view, eval dashboard) stays M10.
+
+- [ ] **M10a.1 What the page needs from the API:**
+  - `GET /v1/runs` (newest first, with the top hypothesis and an approval-pending flag);
+  - `GET /v1/runs/{id}/evidence`;
+  - node events that carry the board: the Lead's hypotheses and the Verifier's verdicts, compactly.
+
+  *Tests first:* list order and fields, evidence for a run, token required.
+- [ ] **M10a.2 The page,** served by the API at `/`: one static HTML file with plain JavaScript and no build step.
+  - **Panels:** the runs list, a run's status and usage, the timeline streamed from `/events`, the hypothesis board with confidence bars, the evidence viewer, and the approval panel. The panel shows the exact change (`checkout 1.5.0 → 1.4.0`), the blast radius, the recovery query and the expiry, with Approve and Reject buttons and the decider's name.
+  - **Token:** asked for once and kept for the browser session only.
+  - **Untrusted text:** every value from a run (log lines, summaries) is rendered as text, never HTML.
+
+  *Done when:* in the browser, a live replayed run streams to its diagnosis, and a pending approval can be approved from the page.
+- [ ] **MVP exit:** report §25's done-when is checked item by item, and the gaps are recorded, not hidden. Then tag `mvp`.
+
 ### M5–M11 (coarse; detailed two milestones ahead)
 - **M5 MCP:** Grafana MCP (read-only, datasource-scoped) behind the existing ToolSpecs; manifest join + schema-hash pinning; GitHub MCP read-only; Gym-control MCP server (D-008). *Done when:* eval parity vs native tools is published and the `tool-outage` scenario passes.
 - **M6 Memory:** topology sync (temporal edges), episodic write policy + hybrid retrieval (pgvector + FTS + RRF), action catalogue tables, context assembler with section budgets; resolve P-003. *Done when:* experiment 7 (recurring incidents) is published.

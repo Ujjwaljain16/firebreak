@@ -349,12 +349,13 @@ Effort figures are rough guesses for focused part-time work, used only to spot o
 ### M5: MCP behind the same tools (~1.5 weeks; detailed 2026-11-29, D-074)
 **Goal:** telemetry can come through Grafana's MCP server instead of direct HTTP, behind the tool interface the agents already use. A pinned manifest decides what may be called, and an eval shows whether anything changed. Firebreak also gets its own MCP server for the gym.
 
-- [ ] **M5.1 An MCP client inside the tool gateway.**
+- [x] **M5.1 An MCP client inside the tool gateway.**
   - The `mcp` Python SDK, pinned at the task (the 2.x line; no langchain-mcp-adapters, D-047), over streamable HTTP.
   - `tools/list` is joined against a local `config/tools.manifest.yaml`. Each entry names the server tool, its side-effect class, and a **pinned hash of its input schema**.
   - A tool missing from the manifest, or whose schema changed since it was pinned, is disabled and logged. The server's own annotations (read-only hints) are never trusted for policy.
 
   *Tests first:* against an in-process MCP server: the join, a missing tool, schema drift disabling a tool, and a non-read tool refused.
+  - Met: `tools/mcp_client.py` (`McpTools.join`, `call`), with `mcp` 2.3.0 pinned. 4 tests against an in-process `MCPServer`: only pinned read tools are callable; schema drift disables a tool; a tool error is raised, not returned as data; the schema hash ignores key order. *Deviation:* the manifest is TOML (`config/tools.manifest.toml`), since the root project has no YAML dependency and `tomllib` is in the standard library.
 - [ ] **M5.2 Grafana MCP as a telemetry backend.**
   - Setup: `grafana/mcp-grafana` in compose (profile `gym`, image pinned by digest), started with `--disable-write`, limited to the gym's Prometheus, Loki and Tempo datasources through a read-only service account.
   - `McpPrometheus`, `McpLoki` and `McpTempo` implement the same methods as the HTTP clients and return the same types, so the normalisers, the ToolSpecs and the agents are unchanged.

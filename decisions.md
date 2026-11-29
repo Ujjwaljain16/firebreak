@@ -936,6 +936,22 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Decision:** the MVP is tagged with these gaps recorded, not hidden. The two "partly" items each need live model time (the team on gym-v0) or a later milestone (injection in M9). Neither changes what the MVP demonstrates.
 - **Next:** the usual phases resume (M5 onward). The parked Verifier recalibration and the M3 follow-ups (gym-v2, adaptive single→team) stay on the list.
 
+
+## D-074: M5's shape: MCP as a backend, a pinned manifest, GitHub MCP deferred
+- **Date:** 2026-11-29 · **Status:** Accepted
+- **Context:** D-012 kept native HTTP telemetry tools first, with MCP later behind the same interface. The MVP is tagged (D-073), so the planned phases resume with M5.
+- **Decision:**
+  1. **MCP enters as a telemetry backend, not as new tools.** The Grafana MCP server supplies the same data the HTTP clients do, through classes with the same methods and return types. Normalisers, ToolSpecs, prompts and agents don't change, so a parity eval measures the transport and nothing else.
+  2. **The `mcp` SDK, not langchain-mcp-adapters.** Our code imports no LangChain (D-047). The 2.x line is current (2.3.0 at the time of planning); the exact pin is set when it enters at M5.1.
+  3. **A local manifest is the only authority.**
+     - Each MCP tool Firebreak uses is listed with its side-effect class and a hash of its input schema.
+     - A tool missing from the manifest, or whose schema hash changed, is disabled at start-up. That catches a server quietly redefining a tool, an agentic supply-chain risk.
+     - Server annotations such as "read-only" are hints, never policy (report §11.1).
+  4. **Grafana MCP runs read-only** (`--disable-write`), scoped to the gym's datasources through a read-only service account. Its exact image digest and flag set are confirmed with `--help` when it enters, since the flags differ between versions.
+  5. **The gym-control MCP server is for the eval runner only.** It can reveal ground truth, so the worker's manifest never lists it.
+  6. **GitHub MCP is deferred.** The gym records its changes as deploy events, so a GitHub server would have nothing relevant to read. It enters with the first real system Firebreak watches, where commits and PRs are the change history.
+- **Revisit when:** the parity eval shows a difference the transport can't explain, or a real deployment brings a GitHub repository into scope.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

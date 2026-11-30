@@ -374,6 +374,7 @@ Effort figures are rough guesses for focused part-time work, used only to spot o
 
   It's scored on the outcome (an escalation that names the outage), not on AC@1, and kept out of gym-v1's G2 set.
   *Done when:* it passes in a live run.
+  - Built (D-077; e257cdb, 2411e7e, 3f8c821, ef4bec7): one MCP session per call (a dead server used to crash the run), the gateway's memory of what's down, a deterministic escalation for both agents, `outage_during_investigation` injected by the eval runner via gym-control `stop_service`, outcome scoring and a report section, suite `outage/tool-outage-01`. Rehearsed live with a scripted agent. **Open:** the live run with the model.
 - [ ] **M5.5 Eval parity, native vs MCP.** The single agent on gym-v0 and gym-v1 through each backend, paired by incident (two agents on the same runs), k=3. This needs a live model session.
   *Done when:* the report shows AC@1, fault class, calls and latency for both. A difference whose CI excludes zero is explained, or fixed.
 - **Deferred, with reason (D-074):** GitHub MCP. The gym's change history is its deploy pipeline in Loki, not a GitHub repository, so there's nothing for it to read yet. It comes with the first real system Firebreak watches.

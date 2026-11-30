@@ -24,6 +24,7 @@ from firebreak.tools.telemetry import (
     Tempo,
     Window,
     deploy_events,
+    step_edges,
 )
 
 # Metrics ---------------------------------------------------------------------------------------
@@ -312,3 +313,9 @@ async def test_backend_errors_become_telemetry_errors() -> None:
 def test_window_must_be_forward() -> None:
     with pytest.raises(ValueError, match="end after"):
         Window(10, 10)
+
+
+def test_range_samples_stay_inside_the_window_on_the_steps_grid() -> None:
+    assert step_edges(Window(1001, 1999), 15) == (1005, 1995)
+    assert step_edges(Window(1005, 1995), 15) == (1005, 1995)
+    assert step_edges(Window(1001, 1004), 15) is None  # no multiple of the step inside

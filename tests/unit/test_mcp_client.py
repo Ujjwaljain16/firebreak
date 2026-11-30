@@ -112,6 +112,26 @@ async def test_an_error_from_the_tool_is_raised_not_returned_as_data(tmp_path: P
             await tools.call("query_prometheus", {"expr": "bad("})
 
 
+async def test_a_client_can_allow_more_than_reads(tmp_path: Path) -> None:
+    # The eval runner may drive the gym; an investigator's client never gets that far
+    server = _server()
+    manifest = load_manifest(
+        _manifest(
+            tmp_path,
+            [
+                ("query_prometheus", "read", await _hash_of(server, "query_prometheus")),
+                ("update_dashboard", "gym", await _hash_of(server, "update_dashboard")),
+            ],
+        )
+    )
+    async with Client(server) as client:
+        reader = await McpTools.join("grafana", client, manifest)
+        driver = await McpTools.join("grafana", client, manifest, frozenset({"read", "gym"}))
+        assert reader.allowed == {"query_prometheus"}
+        assert driver.allowed == {"query_prometheus", "update_dashboard"}
+        assert await driver.call("update_dashboard", {"uid": "x"}) == {"result": "changed"}
+
+
 def test_the_schema_hash_ignores_key_order() -> None:
     assert schema_hash({"a": 1, "b": {"c": 2, "d": 3}}) == schema_hash(
         {"b": {"d": 3, "c": 2}, "a": 1}

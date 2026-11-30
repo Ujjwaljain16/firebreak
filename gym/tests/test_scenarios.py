@@ -271,3 +271,26 @@ def test_a_held_run_that_fails_still_cleans_up(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError, match="toxiproxy"):
         _runner(tmp_path, gym).run(_scenario(), hold=True)
     assert gym.calls[-2:] == ["stop_load", "reset"]
+
+
+def test_an_outage_during_the_investigation_is_recorded_for_the_eval_runner(
+    tmp_path: Path,
+) -> None:
+    # The scenario runner never applies it: it happens while the agents work, after they've
+    # found something, so they have partial findings to escalate with
+    outage = {"service": "mcp-grafana", "after_evidence": 2}
+    gym = FakeGym(FakeClock())
+    out = _runner(tmp_path, gym).run(_scenario(outage_during_investigation=outage))
+    assert [f.kind for _, f in gym.applied] == ["deploy", "proxy_down"]
+    run = json.loads((out / "run.json").read_text())
+    assert run["outage_during_investigation"] == outage
+    assert "outage" not in (out / "alert.json").read_text()
+    plain = _runner(tmp_path / "plain", FakeGym(FakeClock())).run(_scenario())
+    assert "outage_during_investigation" not in json.loads((plain / "run.json").read_text())
+
+
+def test_only_the_telemetry_mcp_server_can_be_taken_down() -> None:
+    with pytest.raises(ValidationError):
+        _scenario(outage_during_investigation={"service": "gateway", "after_evidence": 2})
+    with pytest.raises(ValidationError):
+        _scenario(outage_during_investigation={"service": "mcp-grafana", "after_evidence": 0})

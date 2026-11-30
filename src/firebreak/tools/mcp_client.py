@@ -33,6 +33,8 @@ class ManifestEntry:
 
 type Manifest = dict[str, dict[str, ManifestEntry]]
 
+READ_ONLY = frozenset({"read"})
+
 
 def load_manifest(path: Path) -> Manifest:
     data: dict[str, Any] = tomllib.loads(path.read_text(encoding="utf-8"))
@@ -66,7 +68,15 @@ class McpTools:
     missing: set[str] = field(default_factory=set[str])
 
     @classmethod
-    async def join(cls, server: str, session: Session, manifest: Manifest) -> "McpTools":
+    async def join(
+        cls,
+        server: str,
+        session: Session,
+        manifest: Manifest,
+        allow: frozenset[str] = READ_ONLY,
+    ) -> "McpTools":
+        """`allow` names the side-effect classes this client may call: investigators only read;
+        the eval runner may also drive the gym."""
         pinned = manifest.get(server, {})
         tools = cls(server, session)
         listed = (await session.list_tools()).tools
@@ -74,8 +84,11 @@ class McpTools:
             entry = pinned.get(tool.name)
             if entry is None:
                 tools.disabled[tool.name] = f"{server}.{tool.name} is not in the manifest"
-            elif entry.side_effect != "read":
-                tools.disabled[tool.name] = f"{server}.{tool.name} is not read-only"
+            elif entry.side_effect not in allow:
+                tools.disabled[tool.name] = (
+                    f"{server}.{tool.name} is not read-only ({entry.side_effect}), "
+                    "and this client doesn't allow that"
+                )
             elif schema_hash(tool.input_schema) != entry.schema_sha256:
                 tools.disabled[tool.name] = (
                     f"{server}.{tool.name}: its input schema changed since it was pinned"

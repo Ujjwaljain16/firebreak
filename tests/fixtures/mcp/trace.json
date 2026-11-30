@@ -1,0 +1,603 @@
+{
+ "args": {
+  "trace_id": "21a8f8a1a2d66b7f260be0368a1fe74"
+ },
+ "http": {
+  "/api/traces/21a8f8a1a2d66b7f260be0368a1fe74": {
+   "batches": [
+    {
+     "resource": {
+      "attributes": [
+       {
+        "key": "service.instance.id",
+        "value": {
+         "stringValue": "54c24377-c1fd-43af-bd95-662e352f51e7"
+        }
+       },
+       {
+        "key": "service.version",
+        "value": {
+         "stringValue": "1.4.0"
+        }
+       },
+       {
+        "key": "telemetry.auto.version",
+        "value": {
+         "stringValue": "0.66b2"
+        }
+       },
+       {
+        "key": "telemetry.sdk.language",
+        "value": {
+         "stringValue": "python"
+        }
+       },
+       {
+        "key": "telemetry.sdk.name",
+        "value": {
+         "stringValue": "opentelemetry"
+        }
+       },
+       {
+        "key": "telemetry.sdk.version",
+        "value": {
+         "stringValue": "1.45.2"
+        }
+       },
+       {
+        "key": "service.name",
+        "value": {
+         "stringValue": "gateway"
+        }
+       }
+      ]
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "opentelemetry.instrumentation.fastapi",
+        "version": "0.66b2"
+       },
+       "spans": [
+        {
+         "traceId": "AhqPihotZrfyYL4DaKH+dA==",
+         "spanId": "U19lQWmmL5w=",
+         "name": "POST /api/carts/{cart_id}/items",
+         "kind": "SPAN_KIND_SERVER",
+         "startTimeUnixNano": "1796042321667915052",
+         "endTimeUnixNano": "1796042321677545508",
+         "attributes": [
+          {
+           "key": "url.scheme",
+           "value": {
+            "stringValue": "http"
+           }
+          },
+          {
+           "key": "network.protocol.version",
+           "value": {
+            "stringValue": "1.1"
+           }
+          },
+          {
+           "key": "user_agent.original",
+           "value": {
+            "stringValue": "python-httpx/0.28.1"
+           }
+          },
+          {
+           "key": "client.address",
+           "value": {
+            "stringValue": "172.18.0.11"
+           }
+          },
+          {
+           "key": "client.port",
+           "value": {
+            "intValue": "34824"
+           }
+          },
+          {
+           "key": "error.type",
+           "value": {
+            "stringValue": "500"
+           }
+          },
+          {
+           "key": "http.request.method",
+           "value": {
+            "stringValue": "POST"
+           }
+          },
+          {
+           "key": "http.response.status_code",
+           "value": {
+            "intValue": "500"
+           }
+          },
+          {
+           "key": "url.path",
+           "value": {
+            "stringValue": "/api/carts/lg404-903/items"
+           }
+          },
+          {
+           "key": "server.address",
+           "value": {
+            "stringValue": "172.18.0.9:8000"
+           }
+          },
+          {
+           "key": "server.port",
+           "value": {
+            "intValue": "8000"
+           }
+          },
+          {
+           "key": "http.route",
+           "value": {
+            "stringValue": "/api/carts/{cart_id}/items"
+           }
+          }
+         ],
+         "status": {
+          "code": "STATUS_CODE_ERROR"
+         }
+        }
+       ]
+      },
+      {
+       "scope": {
+        "name": "opentelemetry.instrumentation.httpx",
+        "version": "0.66b2"
+       },
+       "spans": [
+        {
+         "traceId": "AhqPihotZrfyYL4DaKH+dA==",
+         "spanId": "w8PS8/UUBbc=",
+         "parentSpanId": "U19lQWmmL5w=",
+         "name": "POST",
+         "kind": "SPAN_KIND_CLIENT",
+         "startTimeUnixNano": "1796042321668952380",
+         "endTimeUnixNano": "1796042321676629763",
+         "attributes": [
+          {
+           "key": "url.full",
+           "value": {
+            "stringValue": "http://cart-svc:18002/carts/lg404-903/items"
+           }
+          },
+          {
+           "key": "network.peer.address",
+           "value": {
+            "stringValue": "cart-svc"
+           }
+          },
+          {
+           "key": "network.peer.port",
+           "value": {
+            "intValue": "18002"
+           }
+          },
+          {
+           "key": "error.type",
+           "value": {
+            "stringValue": "500"
+           }
+          },
+          {
+           "key": "network.protocol.version",
+           "value": {
+            "stringValue": "1.1"
+           }
+          },
+          {
+           "key": "http.request.method",
+           "value": {
+            "stringValue": "POST"
+           }
+          },
+          {
+           "key": "http.response.status_code",
+           "value": {
+            "intValue": "500"
+           }
+          },
+          {
+           "key": "server.address",
+           "value": {
+            "stringValue": "cart-svc"
+           }
+          },
+          {
+           "key": "server.port",
+           "value": {
+            "intValue": "18002"
+           }
+          }
+         ],
+         "status": {
+          "code": "STATUS_CODE_ERROR"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "resource": {
+      "attributes": [
+       {
+        "key": "service.instance.id",
+        "value": {
+         "stringValue": "c2998c56-68b6-4623-8368-99a640fc284c"
+        }
+       },
+       {
+        "key": "service.version",
+        "value": {
+         "stringValue": "1.4.0"
+        }
+       },
+       {
+        "key": "telemetry.auto.version",
+        "value": {
+         "stringValue": "0.66b2"
+        }
+       },
+       {
+        "key": "telemetry.sdk.language",
+        "value": {
+         "stringValue": "python"
+        }
+       },
+       {
+        "key": "telemetry.sdk.name",
+        "value": {
+         "stringValue": "opentelemetry"
+        }
+       },
+       {
+        "key": "telemetry.sdk.version",
+        "value": {
+         "stringValue": "1.45.2"
+        }
+       },
+       {
+        "key": "service.name",
+        "value": {
+         "stringValue": "cart"
+        }
+       }
+      ]
+     },
+     "scopeSpans": [
+      {
+       "scope": {
+        "name": "opentelemetry.instrumentation.fastapi",
+        "version": "0.66b2"
+       },
+       "spans": [
+        {
+         "traceId": "AhqPihotZrfyYL4DaKH+dA==",
+         "spanId": "dnNwr1WMjEA=",
+         "parentSpanId": "w8PS8/UUBbc=",
+         "name": "POST /carts/{cart_id}/items",
+         "kind": "SPAN_KIND_SERVER",
+         "startTimeUnixNano": "1796042321671209034",
+         "endTimeUnixNano": "1796042321676306493",
+         "attributes": [
+          {
+           "key": "url.scheme",
+           "value": {
+            "stringValue": "http"
+           }
+          },
+          {
+           "key": "network.protocol.version",
+           "value": {
+            "stringValue": "1.1"
+           }
+          },
+          {
+           "key": "user_agent.original",
+           "value": {
+            "stringValue": "python-httpx/0.28.1"
+           }
+          },
+          {
+           "key": "client.address",
+           "value": {
+            "stringValue": "172.18.0.3"
+           }
+          },
+          {
+           "key": "client.port",
+           "value": {
+            "intValue": "48602"
+           }
+          },
+          {
+           "key": "error.type",
+           "value": {
+            "stringValue": "500"
+           }
+          },
+          {
+           "key": "http.request.method",
+           "value": {
+            "stringValue": "POST"
+           }
+          },
+          {
+           "key": "http.response.status_code",
+           "value": {
+            "intValue": "500"
+           }
+          },
+          {
+           "key": "url.path",
+           "value": {
+            "stringValue": "/carts/lg404-903/items"
+           }
+          },
+          {
+           "key": "server.address",
+           "value": {
+            "stringValue": "172.18.0.10:8000"
+           }
+          },
+          {
+           "key": "server.port",
+           "value": {
+            "intValue": "8000"
+           }
+          },
+          {
+           "key": "http.route",
+           "value": {
+            "stringValue": "/carts/{cart_id}/items"
+           }
+          }
+         ],
+         "status": {
+          "code": "STATUS_CODE_ERROR"
+         }
+        }
+       ]
+      },
+      {
+       "scope": {
+        "name": "opentelemetry.instrumentation.redis",
+        "version": "0.66b2"
+       },
+       "spans": [
+        {
+         "traceId": "AhqPihotZrfyYL4DaKH+dA==",
+         "spanId": "qv0ZyFKqKgg=",
+         "parentSpanId": "dnNwr1WMjEA=",
+         "name": "HSET",
+         "kind": "SPAN_KIND_CLIENT",
+         "startTimeUnixNano": "1796042321672238402",
+         "endTimeUnixNano": "1796042321674143452",
+         "attributes": [
+          {
+           "key": "db.query.text",
+           "value": {
+            "stringValue": "HSET ? ? ?"
+           }
+          },
+          {
+           "key": "db.redis.args_length",
+           "value": {
+            "intValue": "4"
+           }
+          },
+          {
+           "key": "db.system.name",
+           "value": {
+            "stringValue": "redis"
+           }
+          },
+          {
+           "key": "network.transport",
+           "value": {
+            "stringValue": "tcp"
+           }
+          },
+          {
+           "key": "server.address",
+           "value": {
+            "stringValue": "cart-redis"
+           }
+          },
+          {
+           "key": "server.port",
+           "value": {
+            "intValue": "16379"
+           }
+          }
+         ],
+         "status": {
+          "message": "ConnectionError: Error 111 connecting to cart-redis:16379. Connect call failed ('172.18.0.3', 16379).",
+          "code": "STATUS_CODE_ERROR"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "mcp": [
+  {
+   "tool": "get_tempo_trace",
+   "arguments": {
+    "datasourceUid": "tempo",
+    "trace_id": "21a8f8a1a2d66b7f260be0368a1fe74"
+   },
+   "result": {
+    "traceId": "21a8f8a1a2d66b7f260be0368a1fe74",
+    "datasourceUid": "tempo",
+    "grafanaUrl": "http://localhost:3000/explore?panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22datasource%22%3A%7B%22uid%22%3A%22tempo%22%7D%2C%22query%22%3A%2221a8f8a1a2d66b7f260be0368a1fe74%22%2C%22queryType%22%3A%22traceId%22%2C%22refId%22%3A%22A%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%221796042261667%22%2C%22to%22%3A%221796042381678%22%7D%7D%7D&schemaVersion=1",
+    "spans": [
+     {
+      "id": "535f654169a62f9c",
+      "name": "POST /api/carts/{cart_id}/items",
+      "serviceName": "gateway",
+      "startTimeMs": 1796042321667.915,
+      "durationMs": 9.630456,
+      "status": "error",
+      "attributes": {
+       "client.address": "172.18.0.11",
+       "client.port": 34824,
+       "error.type": "500",
+       "http.request.method": "POST",
+       "http.response.status_code": 500,
+       "http.route": "/api/carts/{cart_id}/items",
+       "network.protocol.version": "1.1",
+       "resource.service.instance.id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+       "resource.service.name": "gateway",
+       "resource.service.version": "1.4.0",
+       "resource.telemetry.auto.version": "0.66b2",
+       "resource.telemetry.sdk.language": "python",
+       "resource.telemetry.sdk.name": "opentelemetry",
+       "resource.telemetry.sdk.version": "1.45.2",
+       "scope.name": "opentelemetry.instrumentation.fastapi",
+       "scope.version": "0.66b2",
+       "server.address": "172.18.0.9:8000",
+       "server.port": 8000,
+       "url.path": "/api/carts/lg404-903/items",
+       "url.scheme": "http",
+       "user_agent.original": "python-httpx/0.28.1"
+      }
+     },
+     {
+      "id": "c3c3d2f3f51405b7",
+      "parentId": "535f654169a62f9c",
+      "name": "POST",
+      "serviceName": "gateway",
+      "startTimeMs": 1796042321668.9524,
+      "durationMs": 7.677383,
+      "status": "error",
+      "attributes": {
+       "error.type": "500",
+       "http.request.method": "POST",
+       "http.response.status_code": 500,
+       "network.peer.address": "cart-svc",
+       "network.peer.port": 18002,
+       "network.protocol.version": "1.1",
+       "resource.service.instance.id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+       "resource.service.name": "gateway",
+       "resource.service.version": "1.4.0",
+       "resource.telemetry.auto.version": "0.66b2",
+       "resource.telemetry.sdk.language": "python",
+       "resource.telemetry.sdk.name": "opentelemetry",
+       "resource.telemetry.sdk.version": "1.45.2",
+       "scope.name": "opentelemetry.instrumentation.httpx",
+       "scope.version": "0.66b2",
+       "server.address": "cart-svc",
+       "server.port": 18002,
+       "url.full": "http://cart-svc:18002/carts/lg404-903/items"
+      }
+     },
+     {
+      "id": "767370af558c8c40",
+      "parentId": "c3c3d2f3f51405b7",
+      "name": "POST /carts/{cart_id}/items",
+      "serviceName": "cart",
+      "startTimeMs": 1796042321671.209,
+      "durationMs": 5.097459,
+      "status": "error",
+      "attributes": {
+       "client.address": "172.18.0.3",
+       "client.port": 48602,
+       "error.type": "500",
+       "http.request.method": "POST",
+       "http.response.status_code": 500,
+       "http.route": "/carts/{cart_id}/items",
+       "network.protocol.version": "1.1",
+       "resource.service.instance.id": "c2998c56-68b6-4623-8368-99a640fc284c",
+       "resource.service.name": "cart",
+       "resource.service.version": "1.4.0",
+       "resource.telemetry.auto.version": "0.66b2",
+       "resource.telemetry.sdk.language": "python",
+       "resource.telemetry.sdk.name": "opentelemetry",
+       "resource.telemetry.sdk.version": "1.45.2",
+       "scope.name": "opentelemetry.instrumentation.fastapi",
+       "scope.version": "0.66b2",
+       "server.address": "172.18.0.10:8000",
+       "server.port": 8000,
+       "url.path": "/carts/lg404-903/items",
+       "url.scheme": "http",
+       "user_agent.original": "python-httpx/0.28.1"
+      }
+     },
+     {
+      "id": "aafd19c852aa2a08",
+      "parentId": "767370af558c8c40",
+      "name": "HSET",
+      "serviceName": "cart",
+      "startTimeMs": 1796042321672.2383,
+      "durationMs": 1.90505,
+      "status": "error",
+      "attributes": {
+       "db.query.text": "HSET ? ? ?",
+       "db.redis.args_length": 4,
+       "db.system.name": "redis",
+       "network.transport": "tcp",
+       "resource.service.instance.id": "c2998c56-68b6-4623-8368-99a640fc284c",
+       "resource.service.name": "cart",
+       "resource.service.version": "1.4.0",
+       "resource.telemetry.auto.version": "0.66b2",
+       "resource.telemetry.sdk.language": "python",
+       "resource.telemetry.sdk.name": "opentelemetry",
+       "resource.telemetry.sdk.version": "1.45.2",
+       "scope.name": "opentelemetry.instrumentation.redis",
+       "scope.version": "0.66b2",
+       "server.address": "cart-redis",
+       "server.port": 16379
+      }
+     }
+    ]
+   }
+  },
+  {
+   "tool": "search_tempo_traces",
+   "arguments": {
+    "datasourceUid": "tempo",
+    "query": "{ trace:id = \"21a8f8a1a2d66b7f260be0368a1fe74\" && statusMessage != \"\" } | select(statusMessage)",
+    "start": "2026-11-30T12:38:41Z",
+    "end": "2026-11-30T12:38:43Z",
+    "limit": 1,
+    "spss": 100
+   },
+   "result": {
+    "traces": [
+     {
+      "traceID": "21a8f8a1a2d66b7f260be0368a1fe74",
+      "rootServiceName": "gateway",
+      "rootTraceName": "POST /api/carts/{cart_id}/items",
+      "startTimeMs": 1796042321667,
+      "durationMs": 9,
+      "spanSets": [
+       {
+        "spans": [
+         {
+          "spanID": "aafd19c852aa2a08",
+          "startTimeMs": 1796042321672,
+          "durationMs": 1.90505,
+          "attributes": {
+           "statusMessage": "ConnectionError: Error 111 connecting to cart-redis:16379. Connect call failed ('172.18.0.3', 16379)."
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

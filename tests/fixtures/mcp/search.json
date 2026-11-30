@@ -1,0 +1,469 @@
+{
+ "args": {
+  "traceql": "{ status = error }",
+  "window": {
+   "start": 1796042145,
+   "end": 1796042325
+  },
+  "limit": 3
+ },
+ "http": {
+  "/api/search": {
+   "traces": [
+    {
+     "traceID": "2b38fed572140c1a322d9dfc2b409e0",
+     "rootServiceName": "gateway",
+     "rootTraceName": "POST /api/carts/{cart_id}/items",
+     "startTimeUnixNano": "1796042325700921096",
+     "durationMs": 8,
+     "spanSet": {
+      "spans": [
+       {
+        "spanID": "17b2d55e8fddf156",
+        "startTimeUnixNano": "1796042325701949991",
+        "durationNanos": "7038674",
+        "attributes": [
+         {
+          "key": "status",
+          "value": {
+           "stringValue": "error"
+          }
+         }
+        ]
+       },
+       {
+        "spanID": "38486b63271a3006",
+        "startTimeUnixNano": "1796042325700921096",
+        "durationNanos": "8932201",
+        "attributes": [
+         {
+          "key": "status",
+          "value": {
+           "stringValue": "error"
+          }
+         }
+        ]
+       },
+       {
+        "spanID": "443abe255f741d58",
+        "startTimeUnixNano": "1796042325704712450",
+        "durationNanos": "1717736",
+        "attributes": [
+         {
+          "key": "status",
+          "value": {
+           "stringValue": "error"
+          }
+         }
+        ]
+       }
+      ],
+      "matched": 4
+     },
+     "spanSets": [
+      {
+       "spans": [
+        {
+         "spanID": "17b2d55e8fddf156",
+         "startTimeUnixNano": "1796042325701949991",
+         "durationNanos": "7038674",
+         "attributes": [
+          {
+           "key": "status",
+           "value": {
+            "stringValue": "error"
+           }
+          }
+         ]
+        },
+        {
+         "spanID": "38486b63271a3006",
+         "startTimeUnixNano": "1796042325700921096",
+         "durationNanos": "8932201",
+         "attributes": [
+          {
+           "key": "status",
+           "value": {
+            "stringValue": "error"
+           }
+          }
+         ]
+        },
+        {
+         "spanID": "443abe255f741d58",
+         "startTimeUnixNano": "1796042325704712450",
+         "durationNanos": "1717736",
+         "attributes": [
+          {
+           "key": "status",
+           "value": {
+            "stringValue": "error"
+           }
+          }
+         ]
+        }
+       ],
+       "matched": 4
+      }
+     ],
+     "serviceStats": {
+      "cart": {
+       "spanCount": 2,
+       "errorCount": 2
+      },
+      "gateway": {
+       "spanCount": 2,
+       "errorCount": 2
+      }
+     }
+    },
+    {
+     "traceID": "137cd28916b669245fb419cac5803b5c",
+     "rootServiceName": "gateway",
+     "rootTraceName": "GET /api/carts/{cart_id}",
+     "startTimeUnixNano": "1796042325514084019",
+     "durationMs": 8,
+     "spanSet": {
+      "spans": [
+       {
+        "spanID": "c7c84f234a603543",
+        "startTimeUnixNano": "1796042325514635546",
+        "durationNanos": "7079470",
+        "attributes": [
+         {
+          "key": "status",
+          "value": {
+           "stringValue": "error"
+          }
+         }
+        ]
+       },
+       {
+        "spanID": "ac6239f2e1aeca33",
+        "startTimeUnixNano": "1796042325514084019",
+        "durationNanos": "8468527",
+        "attributes": [
+         {
+          "key": "status",
+          "value": {
+           "stringValue": "error"
+          }
+         }
+        ]
+       },
+       {
+        "spanID": "b6dac03ca9e7a428",
+        "startTimeUnixNano": "1796042325517388751",
+        "durationNanos": "1770947",
+        "attributes": [
+         {
+          "key": "status",
+          "value": {
+           "stringValue": "error"
+          }
+         }
+        ]
+       }
+      ],
+      "matched": 4
+     },
+     "spanSets": [
+      {
+       "spans": [
+        {
+         "spanID": "c7c84f234a603543",
+         "startTimeUnixNano": "1796042325514635546",
+         "durationNanos": "7079470",
+         "attributes": [
+          {
+           "key": "status",
+           "value": {
+            "stringValue": "error"
+           }
+          }
+         ]
+        },
+        {
+         "spanID": "ac6239f2e1aeca33",
+         "startTimeUnixNano": "1796042325514084019",
+         "durationNanos": "8468527",
+         "attributes": [
+          {
+           "key": "status",
+           "value": {
+            "stringValue": "error"
+           }
+          }
+         ]
+        },
+        {
+         "spanID": "b6dac03ca9e7a428",
+         "startTimeUnixNano": "1796042325517388751",
+         "durationNanos": "1770947",
+         "attributes": [
+          {
+           "key": "status",
+           "value": {
+            "stringValue": "error"
+           }
+          }
+         ]
+        }
+       ],
+       "matched": 4
+      }
+     ],
+     "serviceStats": {
+      "cart": {
+       "spanCount": 2,
+       "errorCount": 2
+      },
+      "gateway": {
+       "spanCount": 2,
+       "errorCount": 2
+      }
+     }
+    },
+    {
+     "traceID": "2c12c1fae81b7e0916c71dfb979fe1a",
+     "rootServiceName": "gateway",
+     "rootTraceName": "GET /api/carts/{cart_id}",
+     "startTimeUnixNano": "1796042323982192834",
+     "durationMs": 8,
+     "spanSet": {
+      "spans": [
+       {
+        "spanID": "d2fb848a109ae326",
+        "startTimeUnixNano": "1796042323984745615",
+        "durationNanos": "2175945",
+        "attributes": [
+         {
+          "key": "status",
+          "value": {
+           "stringValue": "error"
+          }
+         }
+        ]
+       },
+       {
+        "spanID": "ea7a93c54583393b",
+        "startTimeUnixNano": "1796042323984460282",
+        "durationNanos": "4860570",
+        "attributes": [
+         {
+          "key": "status",
+          "value": {
+           "stringValue": "error"
+          }
+         }
+        ]
+       },
+       {
+        "spanID": "a801aed877a8fac1",
+        "startTimeUnixNano": "1796042323982623587",
+        "durationNanos": "7097665",
+        "attributes": [
+         {
+          "key": "status",
+          "value": {
+           "stringValue": "error"
+          }
+         }
+        ]
+       }
+      ],
+      "matched": 4
+     },
+     "spanSets": [
+      {
+       "spans": [
+        {
+         "spanID": "d2fb848a109ae326",
+         "startTimeUnixNano": "1796042323984745615",
+         "durationNanos": "2175945",
+         "attributes": [
+          {
+           "key": "status",
+           "value": {
+            "stringValue": "error"
+           }
+          }
+         ]
+        },
+        {
+         "spanID": "ea7a93c54583393b",
+         "startTimeUnixNano": "1796042323984460282",
+         "durationNanos": "4860570",
+         "attributes": [
+          {
+           "key": "status",
+           "value": {
+            "stringValue": "error"
+           }
+          }
+         ]
+        },
+        {
+         "spanID": "a801aed877a8fac1",
+         "startTimeUnixNano": "1796042323982623587",
+         "durationNanos": "7097665",
+         "attributes": [
+          {
+           "key": "status",
+           "value": {
+            "stringValue": "error"
+           }
+          }
+         ]
+        }
+       ],
+       "matched": 4
+      }
+     ],
+     "serviceStats": {
+      "cart": {
+       "spanCount": 2,
+       "errorCount": 2
+      },
+      "gateway": {
+       "spanCount": 2,
+       "errorCount": 2
+      }
+     }
+    }
+   ],
+   "metrics": {
+    "inspectedBytes": "22917",
+    "completedJobs": 1,
+    "totalJobs": 3
+   }
+  }
+ },
+ "mcp": [
+  {
+   "tool": "search_tempo_traces",
+   "arguments": {
+    "datasourceUid": "tempo",
+    "query": "{ status = error }",
+    "start": "2026-11-30T12:35:45Z",
+    "end": "2026-11-30T12:38:46Z",
+    "limit": 3
+   },
+   "result": {
+    "traces": [
+     {
+      "traceID": "2b38fed572140c1a322d9dfc2b409e0",
+      "rootServiceName": "gateway",
+      "rootTraceName": "POST /api/carts/{cart_id}/items",
+      "startTimeMs": 1796042325700,
+      "durationMs": 8,
+      "spanSets": [
+       {
+        "spans": [
+         {
+          "spanID": "17b2d55e8fddf156",
+          "startTimeMs": 1796042325701,
+          "durationMs": 7.038674,
+          "attributes": {
+           "status": "error"
+          }
+         },
+         {
+          "spanID": "38486b63271a3006",
+          "startTimeMs": 1796042325700,
+          "durationMs": 8.932201,
+          "attributes": {
+           "status": "error"
+          }
+         },
+         {
+          "spanID": "443abe255f741d58",
+          "startTimeMs": 1796042325704,
+          "durationMs": 1.717736,
+          "attributes": {
+           "status": "error"
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "traceID": "137cd28916b669245fb419cac5803b5c",
+      "rootServiceName": "gateway",
+      "rootTraceName": "GET /api/carts/{cart_id}",
+      "startTimeMs": 1796042325514,
+      "durationMs": 8,
+      "spanSets": [
+       {
+        "spans": [
+         {
+          "spanID": "c7c84f234a603543",
+          "startTimeMs": 1796042325514,
+          "durationMs": 7.07947,
+          "attributes": {
+           "status": "error"
+          }
+         },
+         {
+          "spanID": "ac6239f2e1aeca33",
+          "startTimeMs": 1796042325514,
+          "durationMs": 8.468527,
+          "attributes": {
+           "status": "error"
+          }
+         },
+         {
+          "spanID": "b6dac03ca9e7a428",
+          "startTimeMs": 1796042325517,
+          "durationMs": 1.770947,
+          "attributes": {
+           "status": "error"
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "traceID": "2c12c1fae81b7e0916c71dfb979fe1a",
+      "rootServiceName": "gateway",
+      "rootTraceName": "GET /api/carts/{cart_id}",
+      "startTimeMs": 1796042323982,
+      "durationMs": 8,
+      "spanSets": [
+       {
+        "spans": [
+         {
+          "spanID": "d2fb848a109ae326",
+          "startTimeMs": 1796042323984,
+          "durationMs": 2.175945,
+          "attributes": {
+           "status": "error"
+          }
+         },
+         {
+          "spanID": "ea7a93c54583393b",
+          "startTimeMs": 1796042323984,
+          "durationMs": 4.86057,
+          "attributes": {
+           "status": "error"
+          }
+         },
+         {
+          "spanID": "a801aed877a8fac1",
+          "startTimeMs": 1796042323982,
+          "durationMs": 7.097665,
+          "attributes": {
+           "status": "error"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

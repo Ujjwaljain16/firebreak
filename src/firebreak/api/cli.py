@@ -44,7 +44,13 @@ from firebreak.harness.scheduler import LEASE_S, Run, Worker
 from firebreak.harness.tool_gateway import EvidenceSink, ToolGateway
 from firebreak.tools.actions import GymDeployer, PrometheusProbe
 from firebreak.tools.mcp_client import load_manifest
-from firebreak.tools.mcp_telemetry import McpLoki, McpPrometheus, McpTempo, grafana_mcp
+from firebreak.tools.mcp_telemetry import (
+    McpLoki,
+    McpPrometheus,
+    McpTempo,
+    OneSessionPerCall,
+    grafana_mcp,
+)
 from firebreak.tools.specs import READ_TOOLS, ToolContext
 from firebreak.tools.telemetry import Loki, Prometheus, Tempo, Window
 
@@ -75,8 +81,8 @@ async def _telemetry(window: Window, pivot: float) -> AsyncGenerator[ToolContext
         url = os.environ.get("FIREBREAK_GRAFANA_MCP_URL", "http://127.0.0.1:8091/mcp")
         token = os.environ.get("FIREBREAK_GRAFANA_MCP_TOKEN", "gym-dev-mcp-token")
         manifest = load_manifest(CONFIG / "tools.manifest.toml")
-        async with grafana_mcp(url, token, manifest) as tools:
-            yield ToolContext(McpPrometheus(tools), McpLoki(tools), McpTempo(tools), window, pivot)
+        tools = OneSessionPerCall(lambda: grafana_mcp(url, token, manifest))
+        yield ToolContext(McpPrometheus(tools), McpLoki(tools), McpTempo(tools), window, pivot)
         return
     if backend != "native":
         raise ValueError(f"FIREBREAK_TELEMETRY must be native or mcp, not {backend!r}")

@@ -7,6 +7,8 @@ must make exactly the recorded calls, and both must come back with the same data
 
 import json
 import math
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from dataclasses import astuple
 from pathlib import Path
 from typing import Any
@@ -14,8 +16,14 @@ from typing import Any
 import httpx
 import pytest
 
-from firebreak.tools.mcp_client import McpToolDisabled, McpToolError
-from firebreak.tools.mcp_telemetry import McpLoki, McpPrometheus, McpTempo, rfc3339
+from firebreak.tools.mcp_client import McpToolDisabled, McpToolError, McpUnreachable
+from firebreak.tools.mcp_telemetry import (
+    McpLoki,
+    McpPrometheus,
+    McpTempo,
+    OneSessionPerCall,
+    rfc3339,
+)
 from firebreak.tools.telemetry import (
     Loki,
     Prometheus,
@@ -143,7 +151,7 @@ WINDOW = Window(1000, 2000)
         ),
         (McpToolError("Error executing tool query_prometheus"), "unavailable"),
         (McpToolDisabled("grafana.query_prometheus: its input schema changed"), "unavailable"),
-        (OSError("connection refused"), "unavailable"),
+        (McpUnreachable("query_prometheus: ConnectError: refused"), "unavailable"),
     ],
 )
 async def test_failures_map_onto_the_http_clients_error_kinds(exc: Exception, kind: str) -> None:
@@ -154,3 +162,54 @@ async def test_failures_map_onto_the_http_clients_error_kinds(exc: Exception, ki
 
 def test_times_are_sent_in_whole_seconds() -> None:
     assert rfc3339(1796042275.9) == "2026-11-30T12:37:55Z"
+
+
+class Sessions:
+    """Hands out sessions the way a server that dies, and later comes back, would."""
+
+    def __init__(self, outcomes: list[Exception | None]) -> None:
+        self.outcomes = outcomes
+        self.opened = 0
+
+    @asynccontextmanager
+    async def connect(self) -> AsyncGenerator[Replay]:
+        self.opened += 1
+        outcome = self.outcomes.pop(0)
+        replay = Replay([{"tool": "query_prometheus", "arguments": ANY_QUERY, "result": {}}])
+        if outcome is None:
+            yield replay
+            return
+        yield replay
+        # What the SDK does when its connection drops mid-session: the session's task group
+        # fails as it closes, whatever the call itself got
+        raise ExceptionGroup("unhandled errors in a TaskGroup", [outcome])
+
+
+class AnyQuery(dict[str, Any]):
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, dict) and other.get("expr") == "up"
+
+    __hash__ = None  # type: ignore[assignment]
+
+
+ANY_QUERY = AnyQuery()
+
+
+async def test_a_dead_server_fails_one_call_and_the_next_reconnects() -> None:
+    sessions = Sessions([OSError("All connection attempts failed"), None])
+    prometheus = McpPrometheus(OneSessionPerCall(sessions.connect))
+    with pytest.raises(TelemetryError, match="All connection attempts failed") as raised:
+        await prometheus.range("up", WINDOW)
+    assert raised.value.kind == "unavailable"
+    assert await prometheus.range("up", WINDOW) == []  # back up: a fresh session answers
+    assert sessions.opened == 2
+
+
+async def test_a_tool_error_is_not_mistaken_for_a_dead_server() -> None:
+    @asynccontextmanager
+    async def connect() -> AsyncGenerator[Failing]:
+        yield Failing(McpToolError("querying Prometheus range: query returned status 400: x"))
+
+    with pytest.raises(TelemetryError) as raised:
+        await McpPrometheus(OneSessionPerCall(connect)).range("up", WINDOW)
+    assert raised.value.kind == "bad_query"

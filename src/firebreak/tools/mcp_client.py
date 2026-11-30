@@ -24,6 +24,10 @@ class McpToolError(Exception):
     """The tool ran and reported an error (for example a query it couldn't parse)."""
 
 
+class McpUnreachable(Exception):
+    """The server couldn't be reached, or the session to it broke."""
+
+
 @dataclass(frozen=True)
 class ManifestEntry:
     name: str

@@ -28,6 +28,7 @@ from firebreak.domain.diagnosis import Diagnosis, Hypothesis
 from firebreak.domain.investigation import Finding, InvestigationTask, Signal, Verdict
 from firebreak.graph.investigator import brief_alert
 from firebreak.graph.loop import user
+from firebreak.graph.outage import escalate_if_blind
 from firebreak.graph.signals import InvestigatorResult, run_investigator
 from firebreak.graph.state import owned, upsert_by_id
 from firebreak.graph.verifier import verdict_id, verify
@@ -289,7 +290,12 @@ def without_verifier(state: TeamState, tools: ToolGateway) -> Diagnosis:
 
 
 def conclude(state: TeamState, tools: ToolGateway) -> Diagnosis:
-    """The final diagnosis. Only hypotheses whose citations all exist survive (D-013)."""
+    """The final diagnosis. Only hypotheses whose citations all exist survive (D-013), and a
+    run that lost telemetry escalates instead (D-077)."""
+    return escalate_if_blind(_conclude(state, tools), tools)
+
+
+def _conclude(state: TeamState, tools: ToolGateway) -> Diagnosis:
     cited = [
         h
         for h in state.get("hypotheses", [])

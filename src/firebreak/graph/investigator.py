@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from firebreak.domain.diagnosis import Diagnosis, DiagnosisStatus, Hypothesis
 from firebreak.graph.loop import InvestigationError as InvestigationError
 from firebreak.graph.loop import Submit, tool_loop
+from firebreak.graph.outage import escalate_if_blind
 from firebreak.harness.model_gateway import ModelGateway
 from firebreak.harness.tool_gateway import ToolGateway
 from firebreak.telemetry.tracing import span
@@ -111,7 +112,7 @@ async def investigate(
     async with span(
         "investigate", "chain", {"alert": brief_alert(alert)}, metadata=trace_metadata
     ) as traced:
-        diagnosis = await _investigate(alert, model, tools, max_steps)
+        diagnosis = escalate_if_blind(await _investigate(alert, model, tools, max_steps), tools)
         traced.finish({"diagnosis": diagnosis.model_dump(mode="json")})
         return diagnosis
 

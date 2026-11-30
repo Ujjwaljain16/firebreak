@@ -41,6 +41,9 @@ class Diagnosis(BaseModel):
     agent: str = Field(min_length=1)
     status: DiagnosisStatus
     hypotheses: tuple[Hypothesis, ...] = ()
+    # Telemetry the run lost and never got back. Set, the run is an escalation: its hypotheses
+    # are partial findings, not an answer
+    unavailable: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def _consistent(self) -> "Diagnosis":
@@ -48,6 +51,8 @@ class Diagnosis(BaseModel):
             raise ValueError("a diagnosed incident needs at least one hypothesis")
         if self.status == "no_fault" and self.hypotheses:
             raise ValueError("a no_fault diagnosis has no hypotheses")
+        if self.unavailable and self.status != "inconclusive":
+            raise ValueError("a run that lost telemetry can only be inconclusive")
         confidences = [h.confidence for h in self.hypotheses]
         if confidences != sorted(confidences, reverse=True):
             raise ValueError("hypotheses must be ranked by confidence, highest first")

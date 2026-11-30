@@ -952,6 +952,19 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   6. **GitHub MCP is deferred.** The gym records its changes as deploy events, so a GitHub server would have nothing relevant to read. It enters with the first real system Firebreak watches, where commits and PRs are the change history.
 - **Revisit when:** the parity eval shows a difference the transport can't explain, or a real deployment brings a GitHub repository into scope.
 
+## D-075: How the MCP backend matches the HTTP one exactly
+- **Date:** 2026-11-30 · **Status:** Accepted
+- **Context:** M5.2 puts `McpPrometheus`, `McpLoki` and `McpTempo` (`tools/mcp_telemetry.py`) behind the same methods as the HTTP clients. The done-when is identical normaliser summaries through either backend on a live gym. Probing `grafana/mcp-grafana` 2.4.0 against a running scenario showed five ways the two differ.
+- **Decision:**
+  1. **Whole-second windows.** The server's Prometheus tool rejects fractional RFC 3339 times, and its Loki tool truncates them. `incident_window` now floors the alert time and `now`, so both backends ask about the same seconds. A resumed run still gets the same window, since it's derived from the stored creation time.
+  2. **Range samples on the step's grid, inside the window.** Grafana moves a range query's start down to a multiple of the step, which shifts every sample and can put the first one before the window (against D-039). Both clients now send the first and last multiples of the step inside the window (`step_edges`), so Grafana has nothing to move. Native queries change by less than one step at each edge.
+  3. **Loki in its own format.** `query_loki_logs` is called with `format: "loki"`, which returns Loki's `streams` result with the full label set (including `detected_level`). The HTTP client's parser reads it unchanged. The server caps lines per call at 100 by default; compose raises it to 1000, the logs tool's own maximum (`-max-loki-log-limit`).
+  4. **Traces are mapped back to Tempo's shape.** `get_tempo_trace` returns its own flattened spans: hex ids (Tempo's API uses base64), ints as JSON numbers (OTLP JSON uses strings), resource and scope attributes mixed into the span's, and **no status message**. The status message usually names the exception behind an error (the cache-down golden test depends on it). So a second call, a TraceQL search `{ trace:id = "…" && statusMessage != "" } | select(statusMessage)`, fetches the messages exactly, and the mapper converts the rest. Rebuilding the message from exception events was rejected: in the probed trace, a server span carried the exception event but no status message.
+  5. **Search hits keep millisecond start times.** The server reports `startTimeMs`, not nanoseconds. Summaries round to the second, so nothing downstream changes.
+- **Errors:** a tool error that reports a 4xx from the datasource maps to `bad_query`, as a 4xx does over HTTP. Anything else (a 5xx, a disabled tool, a dropped connection) maps to `unavailable`, so the breaker and retries treat it as an outage. How a server killed mid-run surfaces is confirmed in M5.4.
+- **Checked:** contract tests replay recorded HTTP and MCP responses for each method (`tests/fixtures/mcp`, recorded by `tests/fixtures/record_mcp.py`). A live test (`tests/integration/test_mcp_parity.py`) compares the summaries of metrics, logs, traces and deploys from both backends on a scenario's telemetry. Both traces are fetched by the same ids, since two searches can pick different traces.
+- **Revisit when:** a newer mcp-grafana keeps status messages or nanosecond times (drop the extra call), or the parity eval finds a difference these don't explain.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

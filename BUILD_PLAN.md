@@ -356,13 +356,14 @@ Effort figures are rough guesses for focused part-time work, used only to spot o
 
   *Tests first:* against an in-process MCP server: the join, a missing tool, schema drift disabling a tool, and a non-read tool refused.
   - Met: `tools/mcp_client.py` (`McpTools.join`, `call`), with `mcp` 2.3.0 pinned. 4 tests against an in-process `MCPServer`: only pinned read tools are callable; schema drift disables a tool; a tool error is raised, not returned as data; the schema hash ignores key order. *Deviation:* the manifest is TOML (`config/tools.manifest.toml`), since the root project has no YAML dependency and `tomllib` is in the standard library.
-- [ ] **M5.2 Grafana MCP as a telemetry backend.**
+- [x] **M5.2 Grafana MCP as a telemetry backend.**
   - Setup: `grafana/mcp-grafana` in compose (profile `gym`, image pinned by digest), started with `--disable-write`, limited to the gym's Prometheus, Loki and Tempo datasources through a read-only service account.
   - `McpPrometheus`, `McpLoki` and `McpTempo` implement the same methods as the HTTP clients and return the same types, so the normalisers, the ToolSpecs and the agents are unchanged.
   - The backend is chosen per run (`FIREBREAK_TELEMETRY=native|mcp`).
 
   *Tests first:* contract tests per MCP tool used, against recorded MCP responses. Each returns what the HTTP client returns for the same query.
   *Done when:* the golden normaliser fixtures produce identical summaries through either backend on a live gym.
+  - Met (D-075; 91e7cf6, 099cfd0, 1b0b9d0, ffd28dc): `tools/mcp_telemetry.py`, selected with `FIREBREAK_TELEMETRY=mcp`. Contract tests replay recorded HTTP and MCP responses for all five methods. The live parity test gave identical metric, log, trace and deploy summaries on cache-down-01 and bad-deploy-01. *Deviations:* the server needed four adjustments to match (whole-second windows, step-aligned range queries, Loki's own format, and a TraceQL call for the status messages its trace view drops). The service account is Grafana's gym admin behind `--disable-write`, not a separate read-only one.
 - [ ] **M5.3 A gym-control MCP server** (the gym's own, built with the SDK's server side). It exposes `run_scenario`, `status`, `reset`, `deploy` and `end`, plus `ground_truth`, which only the eval runner may call. It's registered with the eval runner, never with the worker, so an investigating agent can't see the answers.
   *Tests first:* the server's tool list and schemas; the worker's manifest has no gym-control entry.
 - [ ] **M5.4 The `tool-outage` scenario.** Grafana MCP is stopped partway through an incident.

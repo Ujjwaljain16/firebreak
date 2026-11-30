@@ -37,6 +37,7 @@ class RunScore:
     output_tokens: int = 0
     cost_usd: float | None = None  # metered calls only; subscription use has no dollar cost
     agent_seconds: float | None = None
+    tool_ms: tuple[int, ...] = ()  # each successful tool call's latency, from the evidence
     # Outage runs only: did it escalate, naming what it lost? None for every other run
     escalated: bool | None = None
     unavailable: tuple[str, ...] = ()
@@ -110,11 +111,11 @@ def load_run(run_dir: Path, agent: str | None = None) -> RunScore:
     timing: dict[str, Any] = (
         json.loads(agent_file.read_text(encoding="utf-8")) if agent_file.exists() else {}
     )
+    evidence = _jsonl(records / "evidence.jsonl")
     return replace(
         score_run(truth, run, diagnosis),
-        evidence_valid=check_citations(
-            diagnosis, {e["id"] for e in _jsonl(records / "evidence.jsonl")}
-        ),
+        evidence_valid=check_citations(diagnosis, {e["id"] for e in evidence}),
+        tool_ms=tuple(int(e["latency_ms"]) for e in evidence if "latency_ms" in e),
         model_calls=len(calls),
         input_tokens=sum(int(c.get("input_tokens", 0)) for c in calls),
         output_tokens=sum(int(c.get("output_tokens", 0)) for c in calls),
@@ -222,6 +223,7 @@ class SuiteSummary:
     tokens: Spread | None = None
     cost_usd: Spread | None = None
     agent_seconds: Spread | None = None
+    tool_ms: Spread | None = None  # over every tool call, pooled across runs
 
 
 def summarise(scores: list[RunScore]) -> SuiteSummary:
@@ -270,6 +272,7 @@ def summarise(scores: list[RunScore]) -> SuiteSummary:
         tokens=spread([s.input_tokens + s.output_tokens for s in scores if s.model_calls]),
         cost_usd=spread([s.cost_usd for s in scores if s.cost_usd is not None]),
         agent_seconds=spread([s.agent_seconds for s in scores if s.agent_seconds is not None]),
+        tool_ms=spread([float(ms) for s in scores for ms in s.tool_ms]),
     )
 
 

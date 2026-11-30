@@ -44,6 +44,7 @@ def _usage(summary: SuiteSummary) -> list[str]:
         _row("Tokens (in + out)", summary.tokens, ",.0f", "n/a: no model calls"),
         _row("Cost (USD)", summary.cost_usd, ".4f", "n/a: no metered calls"),
         _row("Wall time (s)", summary.agent_seconds, ".0f", "n/a: not recorded"),
+        _row("Tool call (ms)", summary.tool_ms, ".0f", "n/a: no tool calls"),
         "",
     ]
 
@@ -208,6 +209,7 @@ def render_comparison(suite: str, k: int, agents: dict[str, list[RunScore]], git
         "| Wall time (s) | "
         + " | ".join(_p(summaries[n].agent_seconds, ".0f") for n in names)
         + " |",
+        "| Tool call (ms) | " + " | ".join(_p(summaries[n].tool_ms, ".0f") for n in names) + " |",
         "",
         "## AC@1 per scenario (right / runs)",
         "",

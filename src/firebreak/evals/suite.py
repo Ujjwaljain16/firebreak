@@ -54,6 +54,14 @@ def _single_agent(alert: dict[str, Any], records: Path) -> Diagnosis:
     return asyncio.run(cli.run(alert, records, records / "cassettes", metadata))
 
 
+def _single_agent_mcp(alert: dict[str, Any], records: Path) -> Diagnosis:
+    # The same agent with its telemetry through Grafana's MCP server: paired with
+    # single-agent on the same runs, a difference is the transport's (experiment M5.5)
+    run_dir = records.parent.parent
+    metadata = {"run": run_dir.name, "git": git_describe(), "telemetry": "mcp"}
+    return asyncio.run(cli.run(alert, records, records / "cassettes", metadata, telemetry="mcp"))
+
+
 def _graph_walk(alert: dict[str, Any], records: Path) -> Diagnosis:
     prometheus = heuristic.Prometheus(PROMETHEUS_URL)
     try:
@@ -139,6 +147,7 @@ AGENTS: dict[str, Agent] = {
     "heuristic": _heuristic,
     "graph-walk": _graph_walk,
     "single-agent": _single_agent,
+    "single-agent-mcp": _single_agent_mcp,
     "multi-agent": _multi_agent,
     "multi-agent-no-verifier": _multi_agent_no_verifier,
 }

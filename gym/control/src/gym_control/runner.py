@@ -195,5 +195,7 @@ class ScenarioRunner:
             "window": window,
             "git_sha": _git_sha(),
         }
+        if scenario.outage_during_investigation is not None:
+            run["outage_during_investigation"] = scenario.outage_during_investigation.model_dump()
         (out_dir / "run.json").write_text(json.dumps(run, indent=2), encoding="utf-8")
         return out_dir

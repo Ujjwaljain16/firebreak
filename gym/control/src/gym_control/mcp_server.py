@@ -18,7 +18,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from gym_control.gym import REPO_ROOT, Gym
+from gym_control.gym import REPO_ROOT, STOPPABLE, Gym
 from gym_control.runner import GymLike, PreflightError, ScenarioRunner
 from gym_control.scenarios import Scenario, find_scenario, load_scenario
 
@@ -33,6 +33,8 @@ class GymOps(GymLike, Protocol):
     def status(self) -> dict[str, Any]: ...
     def versions(self) -> dict[str, str]: ...
     def deploy(self, service: str, version: str) -> None: ...
+    def stop_service(self, service: str) -> None: ...
+    def start_service(self, service: str) -> None: ...
     def close(self) -> None: ...
 
 
@@ -41,6 +43,12 @@ type RunFn = Callable[[GymOps, Path, Scenario, bool, bool], Path]
 
 def _run(gym: GymOps, runs: Path, scenario: Scenario, allow_drift: bool, hold: bool) -> Path:
     return ScenarioRunner(gym, runs).run(scenario, allow_drift=allow_drift, hold=hold)
+
+
+def _stoppable(service: str) -> str:
+    if service not in STOPPABLE:
+        raise ToolError(f"only {', '.join(STOPPABLE)} can be stopped or started, not {service!r}")
+    return service
 
 
 def build_server(
@@ -103,6 +111,21 @@ def build_server(
             return gym.versions()
 
         return await with_gym(action)
+
+    @server.tool()
+    async def stop_service(service: str) -> dict[str, str]:
+        """Stop one of Firebreak's own tools mid-investigation, for an outage scenario. Only
+        mcp-grafana can be stopped; `start_service` or `reset` brings it back."""
+        stoppable = _stoppable(service)
+        await with_gym(lambda gym: gym.stop_service(stoppable))
+        return {"stopped": service}
+
+    @server.tool()
+    async def start_service(service: str) -> dict[str, str]:
+        """Start a service `stop_service` stopped, and wait until it's healthy."""
+        stoppable = _stoppable(service)
+        await with_gym(lambda gym: gym.start_service(stoppable))
+        return {"started": service}
 
     @server.tool()
     async def run_scenario(

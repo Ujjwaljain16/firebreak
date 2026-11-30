@@ -21,6 +21,8 @@ from gym_control.scenarios import (
 from gym_control.toxics import ToxiproxyClient
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
+# Services an outage scenario may stop: Firebreak's own tools, never part of an incident
+STOPPABLE = ("mcp-grafana",)
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,12 @@ class GymEndpoints:
     prometheus: str = "http://127.0.0.1:9090"
     compose_file: Path = REPO_ROOT / "deploy" / "compose.yaml"
     releases: Path = REPO_ROOT / "gym" / "releases.toml"
+
+
+def _stoppable(service: str) -> str:
+    if service not in STOPPABLE:
+        raise ValueError(f"only {', '.join(STOPPABLE)} can be stopped, not {service!r}")
+    return service
 
 
 class Gym:
@@ -87,12 +95,25 @@ class Gym:
         return {svc: self.deployer.running_version(svc) for svc in self.releases.services()}
 
     def reset(self) -> None:
-        """No toxics, every proxy enabled, every flag default, every service on baseline."""
+        """No toxics, every proxy enabled, every flag default, every service on baseline,
+        and nothing stopped."""
         self.toxics.reset()
         self.flags.clear_all()
         for service, version in self.versions().items():
             if version != self.releases.baseline:
                 self.deploy(service, self.releases.baseline)
+        self._run([*self._compose, "up", "-d", "--no-deps", "--wait", *STOPPABLE], dict(os.environ))
+
+    def stop_service(self, service: str) -> None:
+        # Killed, not stopped: an outage is a crash, and a graceful stop takes seconds, in
+        # which an agent can make the calls the outage was meant to take away
+        self._run([*self._compose, "kill", _stoppable(service)], dict(os.environ))
+
+    def start_service(self, service: str) -> None:
+        self._run(
+            [*self._compose, "up", "-d", "--no-deps", "--wait", _stoppable(service)],
+            dict(os.environ),
+        )
 
     # Environment ------------------------------------------------------------------------------
 

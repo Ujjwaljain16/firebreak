@@ -69,6 +69,15 @@ type Fault = Annotated[
 ]
 
 
+class InvestigationOutage(_Strict):
+    """A service that goes down while the agents investigate, once they've gathered this much
+    evidence. The eval runner applies it and the scenario runner only records it: it's an
+    outage of Firebreak's tools, not part of the incident."""
+
+    service: Literal["mcp-grafana"]
+    after_evidence: int = Field(ge=1)
+
+
 class TimelineEvent(_Strict):
     at_s: float = Field(ge=0, description="Seconds after load starts")
     role: Literal["cause", "red_herring"]
@@ -105,6 +114,7 @@ class Scenario(_Strict):
     alert: AlertRule
     ground_truth: GroundTruth
     observe_after_alert_s: float = Field(default=60, ge=0)
+    outage_during_investigation: InvestigationOutage | None = None
     tags: list[str] = []
 
     @model_validator(mode="after")

@@ -54,6 +54,12 @@ class FakeGym:
     def deploy(self, service: str, version: str) -> None:
         self.log.append(f"deploy {service} {version}")
 
+    def stop_service(self, service: str) -> None:
+        self.log.append(f"stop {service}")
+
+    def start_service(self, service: str) -> None:
+        self.log.append(f"start {service}")
+
     def close(self) -> None:
         self.log.append("close")
 
@@ -86,7 +92,16 @@ def _error(result: Any) -> str:
 async def test_the_tools_and_their_arguments(tmp_path: Path) -> None:
     async with Client(_server(tmp_path, [])) as client:
         tools = {t.name: t for t in (await client.list_tools()).tools}
-    assert set(tools) == {"run_scenario", "status", "reset", "deploy", "end", "ground_truth"}
+    assert set(tools) == {
+        "run_scenario",
+        "status",
+        "reset",
+        "deploy",
+        "end",
+        "ground_truth",
+        "stop_service",
+        "start_service",
+    }
     run = tools["run_scenario"].input_schema
     assert run["required"] == ["scenario_id"]
     assert set(run["properties"]) == {"scenario_id", "allow_drift", "hold"}
@@ -146,3 +161,13 @@ async def test_the_actions_reach_the_gym_and_close_it(tmp_path: Path) -> None:
         "close",
         "close",
     ]
+
+
+async def test_only_the_telemetry_mcp_server_can_be_stopped_and_started(tmp_path: Path) -> None:
+    log: list[str] = []
+    async with Client(_server(tmp_path, log)) as client:
+        _data(await client.call_tool("stop_service", {"service": "mcp-grafana"}))
+        _data(await client.call_tool("start_service", {"service": "mcp-grafana"}))
+        refused = _error(await client.call_tool("stop_service", {"service": "gym-postgres"}))
+        assert "only mcp-grafana" in refused
+    assert log == ["stop mcp-grafana", "close", "start mcp-grafana", "close"]

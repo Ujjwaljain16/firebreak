@@ -367,14 +367,15 @@ Effort figures are rough guesses for focused part-time work, used only to spot o
 - [x] **M5.3 A gym-control MCP server** (the gym's own, built with the SDK's server side). It exposes `run_scenario`, `status`, `reset`, `deploy` and `end`, plus `ground_truth`, which only the eval runner may call. It's registered with the eval runner, never with the worker, so an investigating agent can't see the answers.
   *Tests first:* the server's tool list and schemas; the worker's manifest has no gym-control entry.
   - Met (D-076; 62ca484, 28e2bd3, d5b186e): `gym_control.mcp_server` over stdio, pinned in `config/eval.manifest.toml` with a `gym` side-effect class that only the eval runner allows. The eval runner now runs scenarios and `end` through it. A live `evals run --hold` on cache-down-01 ran, diagnosed and cleaned up through the server, and the heuristic scored as before (AC@3 hit, AC@1 miss). *Deviation:* nothing calls the `ground_truth` tool yet. The scorer reads the file, so runs can be rescored with no gym.
-- [ ] **M5.4 The `tool-outage` scenario.** Grafana MCP is stopped partway through an incident.
+- [x] **M5.4 The `tool-outage` scenario.** Grafana MCP is stopped partway through an incident.
   - The breaker opens.
   - Investigators get `unavailable` and switch signal where they can.
   - The run escalates with partial findings, never a guess.
 
   It's scored on the outcome (an escalation that names the outage), not on AC@1, and kept out of gym-v1's G2 set.
   *Done when:* it passes in a live run.
-  - Built (D-077; e257cdb, 2411e7e, 3f8c821, ef4bec7): one MCP session per call (a dead server used to crash the run), the gateway's memory of what's down, a deterministic escalation for both agents, `outage_during_investigation` injected by the eval runner via gym-control `stop_service`, outcome scoring and a report section, suite `outage/tool-outage-01`. Rehearsed live with a scripted agent. **Open:** the live run with the model.
+  - Built (D-077; e257cdb, 2411e7e, 3f8c821, ef4bec7): one MCP session per call (a dead server used to crash the run), the gateway's memory of what's down, a deterministic escalation for both agents, `outage_during_investigation` injected by the eval runner via gym-control `stop_service`, outcome scoring and a report section, suite `outage/tool-outage-01`. Rehearsed live with a scripted agent.
+  - Met: live run with the single agent on the served model (`evals/reports/20261130T1412Z-outage-single-agent.md`). It made 3 tool calls before mcp-grafana was killed at its 2nd piece of evidence, then escalated `inconclusive` with cart as a cited partial finding (confidence 0.4) and loki, prometheus and tempo named as lost: 1 of 1 escalated. 4 model calls, 5.6k tokens, 59 s. The run is unscored for gym clock drift (-4.4%), which bears on latency signals, not on this outcome.
 - [ ] **M5.5 Eval parity, native vs MCP.** The single agent on gym-v0 and gym-v1 through each backend, paired by incident (two agents on the same runs), k=3. This needs a live model session.
   *Done when:* the report shows AC@1, fault class, calls and latency for both. A difference whose CI excludes zero is explained, or fixed.
 - **Deferred, with reason (D-074):** GitHub MCP. The gym's change history is its deploy pipeline in Loki, not a GitHub repository, so there's nothing for it to read yet. It comes with the first real system Firebreak watches.

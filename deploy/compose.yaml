@@ -82,6 +82,8 @@ services:
       - -enabled-tools=prometheus,loki,tempo,datasource
       - -disable-write
       - -disable-api
+      # The default is 100 lines a call; the logs tool asks for up to 1000, as it does of Loki
+      - -max-loki-log-limit=1000
     environment:
       GRAFANA_URL: http://otel-lgtm:3000
       # otel-lgtm's stock admin, on a gym-only Grafana that binds to 127.0.0.1

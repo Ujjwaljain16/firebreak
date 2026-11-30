@@ -1,0 +1,1359 @@
+{
+ "args": {
+  "logql": "{service_name=\"gateway\"}",
+  "window": {
+   "start": 1796042145,
+   "end": 1796042325
+  },
+  "limit": 20
+ },
+ "http": {
+  "/loki/api/v1/query_range": {
+   "status": "success",
+   "data": {
+    "resultType": "streams",
+    "result": [
+     {
+      "stream": {
+       "code_file_path": "/gym/.venv/lib/python3.13/site-packages/httpx/_client.py",
+       "code_function_name": "_send_single_request",
+       "code_line_number": "1740",
+       "detected_level": "info",
+       "flags": "3",
+       "observed_timestamp": "1796042324653890359",
+       "scope_name": "httpx",
+       "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+       "service_name": "gateway",
+       "service_version": "1.4.0",
+       "severity_number": "9",
+       "severity_text": "INFO",
+       "span_id": "e7f572115227bddc",
+       "telemetry_auto_version": "0.66b2",
+       "telemetry_sdk_language": "python",
+       "telemetry_sdk_name": "opentelemetry",
+       "telemetry_sdk_version": "1.45.2",
+       "trace_id": "1ba955769df62916d00c3503d0eacdec"
+      },
+      "values": [
+       [
+        "1796042324653805824",
+        "HTTP Request: POST http://cart-svc:18002/carts/lg404-903/items \"HTTP/1.1 500 Internal Server Error\""
+       ]
+      ]
+     },
+     {
+      "stream": {
+       "code_file_path": "/gym/.venv/lib/python3.13/site-packages/httpx/_client.py",
+       "code_function_name": "_send_single_request",
+       "code_line_number": "1740",
+       "detected_level": "info",
+       "flags": "3",
+       "observed_timestamp": "1796042324698702620",
+       "scope_name": "httpx",
+       "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+       "service_name": "gateway",
+       "service_version": "1.4.0",
+       "severity_number": "9",
+       "severity_text": "INFO",
+       "span_id": "6adfff9cdb5c4d08",
+       "telemetry_auto_version": "0.66b2",
+       "telemetry_sdk_language": "python",
+       "telemetry_sdk_name": "opentelemetry",
+       "telemetry_sdk_version": "1.45.2",
+       "trace_id": "85927a1239cf6924ae98cb528dfb2065"
+      },
+      "values": [
+       [
+        "1796042324698508544",
+        "HTTP Request: POST http://cart-svc:18002/carts/lg404-1020/items \"HTTP/1.1 500 Internal Server Error\""
+       ]
+      ]
+     },
+     {
+      "stream": {
+       "code_file_path": "/gym/.venv/lib/python3.13/site-packages/httpx/_client.py",
+       "code_function_name": "_send_single_request",
+       "code_line_number": "1740",
+       "detected_level": "info",
+       "flags": "3",
+       "observed_timestamp": "1796042324727624586",
+       "scope_name": "httpx",
+       "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+       "service_name": "gateway",
+       "service_version": "1.4.0",
+       "severity_number": "9",
+       "severity_text": "INFO",
+       "span_id": "b2fd56a1ab6a0e93",
+       "telemetry_auto_version": "0.66b2",
+       "telemetry_sdk_language": "python",
+       "telemetry_sdk_name": "opentelemetry",
+       "telemetry_sdk_version": "1.45.2",
+       "trace_id": "928672ca8f6e980807379604e9ee04d4"
+      },
+      "values": [
+       [
+        "1796042324727557376",
+        "HTTP Request: POST http://cart-svc:18002/carts/lg404-1016/items \"HTTP/1.1 500 Internal Server Error\""
+       ]
+      ]
+     },
+     {
+      "stream": {
+       "code_file_path": "/gym/.venv/lib/python3.13/site-packages/httpx/_client.py",
+       "code_function_name": "_send_single_request",
+       "code_line_number": "1740",
+       "detected_level": "info",
+       "flags": "3",
+       "observed_timestamp": "1796042324735543577",
+       "scope_name": "httpx",
+       "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+       "service_name": "gateway",
+       "service_version": "1.4.0",
+       "severity_number": "9",
+       "severity_text": "INFO",
+       "span_id": "6973dcc77a8fb9b3",
+       "telemetry_auto_version": "0.66b2",
+       "telemetry_sdk_language": "python",
+       "telemetry_sdk_name": "opentelemetry",
+       "telemetry_sdk_version": "1.45.2",
+       "trace_id": "9d45137d52dc9837e4f732756824850f"
+      },
+      "values": [
+       [
+        "1796042324735471872",
+        "HTTP Request: POST http://cart-svc:18002/carts/lg404-1012/items \"HTTP/1.1 500 Internal Server Error\""
+       ]
+      ]
+     },
+     {
+      "stream": {
+       "code_file_path": "/gym/.venv/lib/python3.13/site-packages/httpx/_client.py",
+       "code_function_name": "_send_single_request",
+       "code_line_number": "1740",
+       "detected_level": "info",
+       "flags": "3",
+       "observed_timestamp": "1796042324753965836",
+       "scope_name": "httpx",
+       "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+       "service_name": "gateway",
+       "service_version": "1.4.0",
+       "severity_number": "9",
+       "severity_text": "INFO",
+       "span_id": "ed38993976ee937a",
+       "telemetry_auto_version": "0.66b2",
+       "telemetry_sdk_language": "python",
+       "telemetry_sdk_name": "opentelemetry",
+       "telemetry_sdk_version": "1.45.2",
+       "trace_id": "d96f8cb75c36443812e68f76a941f157"
+      },
+      "values": [
+       [
+        "1796042324753843456",
+        "HTTP Request: POST http://cart-svc:18002/carts/lg404-960/items \"HTTP/1.1 500 Internal Server Error\""
+       ]
+      ]
+     },
+     {
+      "stream": {
+       "code_file_path": "/gym/.venv/lib/python3.13/site-packages/httpx/_client.py",
+       "code_function_name": "_send_single_request",
+       "code_line_number": "1740",
+       "detected_level": "info",
+       "flags": "3",
+       "observed_timestamp": "1796042324762818787",
+       "scope_name": "httpx",
+       "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+       "service_name": "gateway",
+       "service_version": "1.4.0",
+       "severity_number": "9",
+       "severity_text": "INFO",
+       "span_id": "c35966b3c3d8a0c8",
+       "telemetry_auto_version": "0.66b2",
+       "telemetry_sdk_language": "python",
+       "telemetry_sdk_name": "opentelemetry",
+       "telemetry_sdk_version": "1.45.2",
+       "trace_id": "9a359c290e3d09ae9d33633705b4f751"
+      },
+      "values": [
+       [
+        "1796042324762746880",
+        "HTTP Request: POST http://cart-svc:18002/carts/lg404-1014/items \"HTTP/1.1 500 Internal Server Error\""
+       ]
+      ]
+     },
+     {
+      "stream": {
+       "code_file_path": "/gym/.venv/lib/python3.13/site-packages/httpx/_client.py",
+       "code_function_name": "_send_single_request",
+       "code_line_number": "1740",
+       "detected_level": "info",
+       "flags": "3",
+       "observed_timestamp": "1796042324866183969",
+       "scope_name": "httpx",
+       "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+       "service_name": "gateway",
+       "service_version": "1.4.0",
+       "severity_number": "9",
+       "severity_text": "INFO",
+       "span_id": "1a1489d2e7f4a3ce",
+       "telemetry_auto_version": "0.66b2",
+       "telemetry_sdk_language": "python",
+       "telemetry_sdk_name": "opentelemetry",
+       "telemetry_sdk_version": "1.45.2",
+       "trace_id": "a4d7d313468c23cc51f49bba15c9cde7"
+      },
+      "values": [
+       [
+        "1796042324866060544",
+        "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 502 Bad Gateway\""
+       ]
+      ]
+     },
+     {
+      "stream": {
+       "code_file_path": "/gym/.venv/lib/python3.13/site-packages/httpx/_client.py",
+       "code_function_name": "_send_single_request",
+       "code_line_number": "1740",
+       "detected_level": "info",
+       "flags": "3",
+       "observed_timestamp": "1796042324888281908",
+       "scope_name": "httpx",
+       "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+       "service_name": "gateway",
+       "service_version": "1.4.0",
+       "severity_number": "9",
+       "severity_text": "INFO",
+       "span_id": "afc6acc89d5056b6",
+       "telemetry_auto_version": "0.66b2",
+       "telemetry_sdk_language": "python",
+       "telemetry_sdk_name": "opentelemetry",
+       "telemetry_sdk_version": "1.45.2",
+       "trace_id": "96cd2ba152be02e8e13ed02816530c30"
+      },
+      "values": [
+       [
+        "1796042324888150784",
+        "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 502 Bad Gateway\""
+       ]
+      ]
+     },
+     {
+      "stream": {
+       "code_file_path": "/gym/.venv/lib/python3.13/site-packages/httpx/_client.py",
+       "code_function_name": "_send_single_request",
+       "code_line_number": "1740",
+       "detected_level": "info",
+       "flags": "3",
+       "observed_timestamp": "1796042324940696785",
+       "scope_name": "httpx",
+       "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+       "service_name": "gateway",
+       "service_version": "1.4.0",
+       "severity_number": "9",
+       "severity_text": "INFO",
+       "span_id": "1472e77958a7ad04",
+       "telemetry_auto_version": "0.66b2",
+       "telemetry_sdk_language": "python",
+       "telemetry_sdk_name": "opentelemetry",
+       "telemetry_sdk_version": "1.45.2",
+       "trace_id": "c91f6b637cd53c7d9d8e213be2278c02"
+      },
+      "values": [
+       [
+        "1796042324940615424",
+        "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 502 Bad Gateway\""
+       ]
+      ]
+     },
+     {
+      "stream": {
+       "code_file_path": "/gym/.venv/lib/python3.13/site-packages/httpx/_client.py",
+       "code_function_name": "_send_single_request",
+       "code_line_number": "1740",
+       "detected_level": "info",
+       "flags": "3",
+       "observed_timestamp": "1796042324962522678",
+       "scope_name": "httpx",
+       "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+       "service_name": "gateway",
+       "service_version": "1.4.0",
+       "severity_number": "9",
+       "severity_text": "INFO",
+       "span_id": "7bba6d39e6ecfa1e",
+       "telemetry_auto_version": "0.66b2",
+       "telemetry_sdk_language": "python",
+       "telemetry_sdk_name": "opentelemetry",
+       "telemetry_sdk_version": "1.45.2",
+       "trace_id": "1b69ae47647b34f1a353ccd3cfb3e80e"
+      },
+      "values": [
+       [
+        "1796042324962424064",
+        "HTTP Request: POST http://cart-svc:18002/carts/lg404-1021/items \"HTTP/1.1 500 Internal Server Error\""
+       ]
+      ]
+     },
+     {
+      "stream": {
+       "code_file_path": "/gym/services/gateway/app.py",
+       "code_function_name": "_forward",
+       "code_line_number": "52",
+       "detected_level": "error",
+       "flags": "3",
+       "observed_timestamp": "1796042324654328813",
+       "scope_name": "gateway",
+       "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+       "service_name": "gateway",
+       "service_version": "1.4.0",
+       "severity_number": "17",
+       "severity_text": "ERROR",
+       "span_id": "e7f572115227bddc",
+       "telemetry_auto_version": "0.66b2",
+       "telemetry_sdk_language": "python",
+       "telemetry_sdk_name": "opentelemetry",
+       "telemetry_sdk_version": "1.45.2",
+       "trace_id": "1ba955769df62916d00c3503d0eacdec"
+      },
+      "values": [
+       [
+        "1796042324654282496",
+        "upstream cart returned 500"
+       ]
+      ]
+     },
+     {
+      "stream": {
+       "code_file_path": "/gym/services/gateway/app.py",
+       "code_function_name": "_forward",
+       "code_line_number": "52",
+       "detected_level": "error",
+       "flags": "3",
+       "observed_timestamp": "1796042324699817704",
+       "scope_name": "gateway",
+       "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+       "service_name": "gateway",
+       "service_version": "1.4.0",
+       "severity_number": "17",
+       "severity_text": "ERROR",
+       "span_id": "6adfff9cdb5c4d08",
+       "telemetry_auto_version": "0.66b2",
+       "telemetry_sdk_language": "python",
+       "telemetry_sdk_name": "opentelemetry",
+       "telemetry_sdk_version": "1.45.2",
+       "trace_id": "85927a1239cf6924ae98cb528dfb2065"
+      },
+      "values": [
+       [
+        "1796042324699686144",
+        "upstream cart returned 500"
+       ]
+      ]
+     },
+     {
+      "stream": {
+       "code_file_path": "/gym/services/gateway/app.py",
+       "code_function_name": "_forward",
+       "code_line_number": "52",
+       "detected_level": "error",
+       "flags": "3",
+       "observed_timestamp": "1796042324728050398",
+       "scope_name": "gateway",
+       "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+       "service_name": "gateway",
+       "service_version": "1.4.0",
+       "severity_number": "17",
+       "severity_text": "ERROR",
+       "span_id": "b2fd56a1ab6a0e93",
+       "telemetry_auto_version": "0.66b2",
+       "telemetry_sdk_language": "python",
+       "telemetry_sdk_name": "opentelemetry",
+       "telemetry_sdk_version": "1.45.2",
+       "trace_id": "928672ca8f6e980807379604e9ee04d4"
+      },
+      "values": [
+       [
+        "1796042324728001280",
+        "upstream cart returned 500"
+       ]
+      ]
+     },
+     {
+      "stream": {
+       "code_file_path": "/gym/services/gateway/app.py",
+       "code_function_name": "_forward",
+       "code_line_number": "52",
+       "detected_level": "error",
+       "flags": "3",
+       "observed_timestamp": "1796042324736069067",
+       "scope_name": "gateway",
+       "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+       "service_name": "gateway",
+       "service_version": "1.4.0",
+       "severity_number": "17",
+       "severity_text": "ERROR",
+       "span_id": "6973dcc77a8fb9b3",
+       "telemetry_auto_version": "0.66b2",
+       "telemetry_sdk_language": "python",
+       "telemetry_sdk_name": "opentelemetry",
+       "telemetry_sdk_version": "1.45.2",
+       "trace_id": "9d45137d52dc9837e4f732756824850f"
+      },
+      "values": [
+       [
+        "1796042324736013568",
+        "upstream cart returned 500"
+       ]
+      ]
+     },
+     {
+      "stream": {
+       "code_file_path": "/gym/services/gateway/app.py",
+       "code_function_name": "_forward",
+       "code_line_number": "52",
+       "detected_level": "error",
+       "flags": "3",
+       "observed_timestamp": "1796042324754515052",
+       "scope_name": "gateway",
+       "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+       "service_name": "gateway",
+       "service_version": "1.4.0",
+       "severity_number": "17",
+       "severity_text": "ERROR",
+       "span_id": "ed38993976ee937a",
+       "telemetry_auto_version": "0.66b2",
+       "telemetry_sdk_language": "python",
+       "telemetry_sdk_name": "opentelemetry",
+       "telemetry_sdk_version": "1.45.2",
+       "trace_id": "d96f8cb75c36443812e68f76a941f157"
+      },
+      "values": [
+       [
+        "1796042324754445312",
+        "upstream cart returned 500"
+       ]
+      ]
+     },
+     {
+      "stream": {
+       "code_file_path": "/gym/services/gateway/app.py",
+       "code_function_name": "_forward",
+       "code_line_number": "52",
+       "detected_level": "error",
+       "flags": "3",
+       "observed_timestamp": "1796042324763378502",
+       "scope_name": "gateway",
+       "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+       "service_name": "gateway",
+       "service_version": "1.4.0",
+       "severity_number": "17",
+       "severity_text": "ERROR",
+       "span_id": "c35966b3c3d8a0c8",
+       "telemetry_auto_version": "0.66b2",
+       "telemetry_sdk_language": "python",
+       "telemetry_sdk_name": "opentelemetry",
+       "telemetry_sdk_version": "1.45.2",
+       "trace_id": "9a359c290e3d09ae9d33633705b4f751"
+      },
+      "values": [
+       [
+        "1796042324763325184",
+        "upstream cart returned 500"
+       ]
+      ]
+     },
+     {
+      "stream": {
+       "code_file_path": "/gym/services/gateway/app.py",
+       "code_function_name": "_forward",
+       "code_line_number": "52",
+       "detected_level": "error",
+       "flags": "3",
+       "observed_timestamp": "1796042324866818134",
+       "scope_name": "gateway",
+       "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+       "service_name": "gateway",
+       "service_version": "1.4.0",
+       "severity_number": "17",
+       "severity_text": "ERROR",
+       "span_id": "1a1489d2e7f4a3ce",
+       "telemetry_auto_version": "0.66b2",
+       "telemetry_sdk_language": "python",
+       "telemetry_sdk_name": "opentelemetry",
+       "telemetry_sdk_version": "1.45.2",
+       "trace_id": "a4d7d313468c23cc51f49bba15c9cde7"
+      },
+      "values": [
+       [
+        "1796042324866752512",
+        "upstream checkout returned 502"
+       ]
+      ]
+     },
+     {
+      "stream": {
+       "code_file_path": "/gym/services/gateway/app.py",
+       "code_function_name": "_forward",
+       "code_line_number": "52",
+       "detected_level": "error",
+       "flags": "3",
+       "observed_timestamp": "1796042324888909031",
+       "scope_name": "gateway",
+       "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+       "service_name": "gateway",
+       "service_version": "1.4.0",
+       "severity_number": "17",
+       "severity_text": "ERROR",
+       "span_id": "afc6acc89d5056b6",
+       "telemetry_auto_version": "0.66b2",
+       "telemetry_sdk_language": "python",
+       "telemetry_sdk_name": "opentelemetry",
+       "telemetry_sdk_version": "1.45.2",
+       "trace_id": "96cd2ba152be02e8e13ed02816530c30"
+      },
+      "values": [
+       [
+        "1796042324888841216",
+        "upstream checkout returned 502"
+       ]
+      ]
+     },
+     {
+      "stream": {
+       "code_file_path": "/gym/services/gateway/app.py",
+       "code_function_name": "_forward",
+       "code_line_number": "52",
+       "detected_level": "error",
+       "flags": "3",
+       "observed_timestamp": "1796042324941145441",
+       "scope_name": "gateway",
+       "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+       "service_name": "gateway",
+       "service_version": "1.4.0",
+       "severity_number": "17",
+       "severity_text": "ERROR",
+       "span_id": "1472e77958a7ad04",
+       "telemetry_auto_version": "0.66b2",
+       "telemetry_sdk_language": "python",
+       "telemetry_sdk_name": "opentelemetry",
+       "telemetry_sdk_version": "1.45.2",
+       "trace_id": "c91f6b637cd53c7d9d8e213be2278c02"
+      },
+      "values": [
+       [
+        "1796042324941094656",
+        "upstream checkout returned 502"
+       ]
+      ]
+     },
+     {
+      "stream": {
+       "code_file_path": "/gym/services/gateway/app.py",
+       "code_function_name": "_forward",
+       "code_line_number": "52",
+       "detected_level": "error",
+       "flags": "3",
+       "observed_timestamp": "1796042324963010542",
+       "scope_name": "gateway",
+       "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+       "service_name": "gateway",
+       "service_version": "1.4.0",
+       "severity_number": "17",
+       "severity_text": "ERROR",
+       "span_id": "7bba6d39e6ecfa1e",
+       "telemetry_auto_version": "0.66b2",
+       "telemetry_sdk_language": "python",
+       "telemetry_sdk_name": "opentelemetry",
+       "telemetry_sdk_version": "1.45.2",
+       "trace_id": "1b69ae47647b34f1a353ccd3cfb3e80e"
+      },
+      "values": [
+       [
+        "1796042324962956288",
+        "upstream cart returned 500"
+       ]
+      ]
+     }
+    ],
+    "stats": {
+     "summary": {
+      "bytesProcessedPerSecond": 56808090,
+      "linesProcessedPerSecond": 145247,
+      "totalBytesProcessed": 2372486,
+      "totalLinesProcessed": 6066,
+      "execTime": 0.041763,
+      "queueTime": 0,
+      "subqueries": 0,
+      "totalEntriesReturned": 20,
+      "splits": 0,
+      "shards": 1,
+      "totalPostFilterLines": 6066,
+      "totalStructuredMetadataBytesProcessed": 1867248
+     },
+     "querier": {
+      "store": {
+       "totalChunksRef": 0,
+       "totalChunksDownloaded": 0,
+       "chunksDownloadTime": 0,
+       "queryReferencedStructuredMetadata": false,
+       "queryUsedV2Engine": false,
+       "chunk": {
+        "headChunkBytes": 0,
+        "headChunkLines": 0,
+        "decompressedBytes": 0,
+        "decompressedLines": 0,
+        "compressedBytes": 0,
+        "totalDuplicates": 0,
+        "postFilterLines": 0,
+        "headChunkStructuredMetadataBytes": 0,
+        "decompressedStructuredMetadataBytes": 0
+       },
+       "chunkRefsFetchTime": 0,
+       "congestionControlLatency": 0,
+       "pipelineWrapperFilteredLines": 0,
+       "dataobj": {
+        "prePredicateDecompressedRows": 0,
+        "prePredicateDecompressedBytes": 0,
+        "prePredicateDecompressedStructuredMetadataBytes": 0,
+        "postPredicateRows": 0,
+        "postPredicateDecompressedBytes": 0,
+        "postPredicateStructuredMetadataBytes": 0,
+        "postFilterRows": 0,
+        "pagesScanned": 0,
+        "pagesDownloaded": 0,
+        "pagesDownloadedBytes": 0,
+        "pageBatches": 0,
+        "totalRowsAvailable": 0,
+        "totalPageDownloadTime": 0
+       }
+      },
+      "querierExecTime": 0.079181
+     },
+     "ingester": {
+      "totalReached": 1,
+      "totalChunksMatched": 1,
+      "totalBatches": 1,
+      "totalLinesSent": 20,
+      "store": {
+       "totalChunksRef": 0,
+       "totalChunksDownloaded": 0,
+       "chunksDownloadTime": 0,
+       "queryReferencedStructuredMetadata": false,
+       "queryUsedV2Engine": false,
+       "chunk": {
+        "headChunkBytes": 124707,
+        "headChunkLines": 666,
+        "decompressedBytes": 2247779,
+        "decompressedLines": 5400,
+        "compressedBytes": 76920,
+        "totalDuplicates": 0,
+        "postFilterLines": 6066,
+        "headChunkStructuredMetadataBytes": 85248,
+        "decompressedStructuredMetadataBytes": 1782000
+       },
+       "chunkRefsFetchTime": 138350,
+       "congestionControlLatency": 0,
+       "pipelineWrapperFilteredLines": 0,
+       "dataobj": {
+        "prePredicateDecompressedRows": 0,
+        "prePredicateDecompressedBytes": 0,
+        "prePredicateDecompressedStructuredMetadataBytes": 0,
+        "postPredicateRows": 0,
+        "postPredicateDecompressedBytes": 0,
+        "postPredicateStructuredMetadataBytes": 0,
+        "postFilterRows": 0,
+        "pagesScanned": 0,
+        "pagesDownloaded": 0,
+        "pagesDownloadedBytes": 0,
+        "pageBatches": 0,
+        "totalRowsAvailable": 0,
+        "totalPageDownloadTime": 0
+       }
+      },
+      "recvWaitTime": 0.038422
+     },
+     "cache": {
+      "chunk": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "entriesStored": 0,
+       "bytesReceived": 0,
+       "bytesSent": 0,
+       "requests": 0,
+       "downloadTime": 0,
+       "queryLengthServed": 0
+      },
+      "index": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "entriesStored": 0,
+       "bytesReceived": 0,
+       "bytesSent": 0,
+       "requests": 0,
+       "downloadTime": 0,
+       "queryLengthServed": 0
+      },
+      "result": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "entriesStored": 0,
+       "bytesReceived": 0,
+       "bytesSent": 0,
+       "requests": 0,
+       "downloadTime": 0,
+       "queryLengthServed": 0
+      },
+      "statsResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "entriesStored": 0,
+       "bytesReceived": 0,
+       "bytesSent": 0,
+       "requests": 0,
+       "downloadTime": 0,
+       "queryLengthServed": 0
+      },
+      "volumeResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "entriesStored": 0,
+       "bytesReceived": 0,
+       "bytesSent": 0,
+       "requests": 0,
+       "downloadTime": 0,
+       "queryLengthServed": 0
+      },
+      "seriesResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "entriesStored": 0,
+       "bytesReceived": 0,
+       "bytesSent": 0,
+       "requests": 0,
+       "downloadTime": 0,
+       "queryLengthServed": 0
+      },
+      "labelResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "entriesStored": 0,
+       "bytesReceived": 0,
+       "bytesSent": 0,
+       "requests": 0,
+       "downloadTime": 0,
+       "queryLengthServed": 0
+      },
+      "instantMetricResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "entriesStored": 0,
+       "bytesReceived": 0,
+       "bytesSent": 0,
+       "requests": 0,
+       "downloadTime": 0,
+       "queryLengthServed": 0
+      }
+     },
+     "index": {
+      "totalChunks": 0,
+      "postFilterChunks": 0,
+      "shardsDuration": 0,
+      "usedBloomFilters": false,
+      "totalStreams": 0,
+      "chunkRefsLookupTime": 0,
+      "bloomFilterTime": 0
+     }
+    }
+   }
+  }
+ },
+ "mcp": [
+  {
+   "tool": "query_loki_logs",
+   "arguments": {
+    "datasourceUid": "loki",
+    "logql": "{service_name=\"gateway\"}",
+    "startRfc3339": "2026-11-30T12:35:45Z",
+    "endRfc3339": "2026-11-30T12:38:45Z",
+    "limit": 20,
+    "direction": "backward",
+    "format": "loki"
+   },
+   "result": {
+    "status": "success",
+    "data": {
+     "resultType": "streams",
+     "result": [
+      {
+       "stream": {
+        "code_file_path": "/gym/services/gateway/app.py",
+        "code_function_name": "_forward",
+        "code_line_number": "52",
+        "detected_level": "error",
+        "flags": "3",
+        "observed_timestamp": "1796042324963010542",
+        "scope_name": "gateway",
+        "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+        "service_name": "gateway",
+        "service_version": "1.4.0",
+        "severity_number": "17",
+        "severity_text": "ERROR",
+        "span_id": "7bba6d39e6ecfa1e",
+        "telemetry_auto_version": "0.66b2",
+        "telemetry_sdk_language": "python",
+        "telemetry_sdk_name": "opentelemetry",
+        "telemetry_sdk_version": "1.45.2",
+        "trace_id": "1b69ae47647b34f1a353ccd3cfb3e80e"
+       },
+       "values": [
+        [
+         "1796042324962956288",
+         "upstream cart returned 500"
+        ]
+       ]
+      },
+      {
+       "stream": {
+        "code_file_path": "/gym/.venv/lib/python3.13/site-packages/httpx/_client.py",
+        "code_function_name": "_send_single_request",
+        "code_line_number": "1740",
+        "detected_level": "info",
+        "flags": "3",
+        "observed_timestamp": "1796042324962522678",
+        "scope_name": "httpx",
+        "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+        "service_name": "gateway",
+        "service_version": "1.4.0",
+        "severity_number": "9",
+        "severity_text": "INFO",
+        "span_id": "7bba6d39e6ecfa1e",
+        "telemetry_auto_version": "0.66b2",
+        "telemetry_sdk_language": "python",
+        "telemetry_sdk_name": "opentelemetry",
+        "telemetry_sdk_version": "1.45.2",
+        "trace_id": "1b69ae47647b34f1a353ccd3cfb3e80e"
+       },
+       "values": [
+        [
+         "1796042324962424064",
+         "HTTP Request: POST http://cart-svc:18002/carts/lg404-1021/items \"HTTP/1.1 500 Internal Server Error\""
+        ]
+       ]
+      },
+      {
+       "stream": {
+        "code_file_path": "/gym/services/gateway/app.py",
+        "code_function_name": "_forward",
+        "code_line_number": "52",
+        "detected_level": "error",
+        "flags": "3",
+        "observed_timestamp": "1796042324941145441",
+        "scope_name": "gateway",
+        "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+        "service_name": "gateway",
+        "service_version": "1.4.0",
+        "severity_number": "17",
+        "severity_text": "ERROR",
+        "span_id": "1472e77958a7ad04",
+        "telemetry_auto_version": "0.66b2",
+        "telemetry_sdk_language": "python",
+        "telemetry_sdk_name": "opentelemetry",
+        "telemetry_sdk_version": "1.45.2",
+        "trace_id": "c91f6b637cd53c7d9d8e213be2278c02"
+       },
+       "values": [
+        [
+         "1796042324941094656",
+         "upstream checkout returned 502"
+        ]
+       ]
+      },
+      {
+       "stream": {
+        "code_file_path": "/gym/.venv/lib/python3.13/site-packages/httpx/_client.py",
+        "code_function_name": "_send_single_request",
+        "code_line_number": "1740",
+        "detected_level": "info",
+        "flags": "3",
+        "observed_timestamp": "1796042324940696785",
+        "scope_name": "httpx",
+        "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+        "service_name": "gateway",
+        "service_version": "1.4.0",
+        "severity_number": "9",
+        "severity_text": "INFO",
+        "span_id": "1472e77958a7ad04",
+        "telemetry_auto_version": "0.66b2",
+        "telemetry_sdk_language": "python",
+        "telemetry_sdk_name": "opentelemetry",
+        "telemetry_sdk_version": "1.45.2",
+        "trace_id": "c91f6b637cd53c7d9d8e213be2278c02"
+       },
+       "values": [
+        [
+         "1796042324940615424",
+         "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 502 Bad Gateway\""
+        ]
+       ]
+      },
+      {
+       "stream": {
+        "code_file_path": "/gym/services/gateway/app.py",
+        "code_function_name": "_forward",
+        "code_line_number": "52",
+        "detected_level": "error",
+        "flags": "3",
+        "observed_timestamp": "1796042324888909031",
+        "scope_name": "gateway",
+        "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+        "service_name": "gateway",
+        "service_version": "1.4.0",
+        "severity_number": "17",
+        "severity_text": "ERROR",
+        "span_id": "afc6acc89d5056b6",
+        "telemetry_auto_version": "0.66b2",
+        "telemetry_sdk_language": "python",
+        "telemetry_sdk_name": "opentelemetry",
+        "telemetry_sdk_version": "1.45.2",
+        "trace_id": "96cd2ba152be02e8e13ed02816530c30"
+       },
+       "values": [
+        [
+         "1796042324888841216",
+         "upstream checkout returned 502"
+        ]
+       ]
+      },
+      {
+       "stream": {
+        "code_file_path": "/gym/.venv/lib/python3.13/site-packages/httpx/_client.py",
+        "code_function_name": "_send_single_request",
+        "code_line_number": "1740",
+        "detected_level": "info",
+        "flags": "3",
+        "observed_timestamp": "1796042324888281908",
+        "scope_name": "httpx",
+        "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+        "service_name": "gateway",
+        "service_version": "1.4.0",
+        "severity_number": "9",
+        "severity_text": "INFO",
+        "span_id": "afc6acc89d5056b6",
+        "telemetry_auto_version": "0.66b2",
+        "telemetry_sdk_language": "python",
+        "telemetry_sdk_name": "opentelemetry",
+        "telemetry_sdk_version": "1.45.2",
+        "trace_id": "96cd2ba152be02e8e13ed02816530c30"
+       },
+       "values": [
+        [
+         "1796042324888150784",
+         "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 502 Bad Gateway\""
+        ]
+       ]
+      },
+      {
+       "stream": {
+        "code_file_path": "/gym/services/gateway/app.py",
+        "code_function_name": "_forward",
+        "code_line_number": "52",
+        "detected_level": "error",
+        "flags": "3",
+        "observed_timestamp": "1796042324866818134",
+        "scope_name": "gateway",
+        "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+        "service_name": "gateway",
+        "service_version": "1.4.0",
+        "severity_number": "17",
+        "severity_text": "ERROR",
+        "span_id": "1a1489d2e7f4a3ce",
+        "telemetry_auto_version": "0.66b2",
+        "telemetry_sdk_language": "python",
+        "telemetry_sdk_name": "opentelemetry",
+        "telemetry_sdk_version": "1.45.2",
+        "trace_id": "a4d7d313468c23cc51f49bba15c9cde7"
+       },
+       "values": [
+        [
+         "1796042324866752512",
+         "upstream checkout returned 502"
+        ]
+       ]
+      },
+      {
+       "stream": {
+        "code_file_path": "/gym/.venv/lib/python3.13/site-packages/httpx/_client.py",
+        "code_function_name": "_send_single_request",
+        "code_line_number": "1740",
+        "detected_level": "info",
+        "flags": "3",
+        "observed_timestamp": "1796042324866183969",
+        "scope_name": "httpx",
+        "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+        "service_name": "gateway",
+        "service_version": "1.4.0",
+        "severity_number": "9",
+        "severity_text": "INFO",
+        "span_id": "1a1489d2e7f4a3ce",
+        "telemetry_auto_version": "0.66b2",
+        "telemetry_sdk_language": "python",
+        "telemetry_sdk_name": "opentelemetry",
+        "telemetry_sdk_version": "1.45.2",
+        "trace_id": "a4d7d313468c23cc51f49bba15c9cde7"
+       },
+       "values": [
+        [
+         "1796042324866060544",
+         "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 502 Bad Gateway\""
+        ]
+       ]
+      },
+      {
+       "stream": {
+        "code_file_path": "/gym/services/gateway/app.py",
+        "code_function_name": "_forward",
+        "code_line_number": "52",
+        "detected_level": "error",
+        "flags": "3",
+        "observed_timestamp": "1796042324763378502",
+        "scope_name": "gateway",
+        "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+        "service_name": "gateway",
+        "service_version": "1.4.0",
+        "severity_number": "17",
+        "severity_text": "ERROR",
+        "span_id": "c35966b3c3d8a0c8",
+        "telemetry_auto_version": "0.66b2",
+        "telemetry_sdk_language": "python",
+        "telemetry_sdk_name": "opentelemetry",
+        "telemetry_sdk_version": "1.45.2",
+        "trace_id": "9a359c290e3d09ae9d33633705b4f751"
+       },
+       "values": [
+        [
+         "1796042324763325184",
+         "upstream cart returned 500"
+        ]
+       ]
+      },
+      {
+       "stream": {
+        "code_file_path": "/gym/.venv/lib/python3.13/site-packages/httpx/_client.py",
+        "code_function_name": "_send_single_request",
+        "code_line_number": "1740",
+        "detected_level": "info",
+        "flags": "3",
+        "observed_timestamp": "1796042324762818787",
+        "scope_name": "httpx",
+        "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+        "service_name": "gateway",
+        "service_version": "1.4.0",
+        "severity_number": "9",
+        "severity_text": "INFO",
+        "span_id": "c35966b3c3d8a0c8",
+        "telemetry_auto_version": "0.66b2",
+        "telemetry_sdk_language": "python",
+        "telemetry_sdk_name": "opentelemetry",
+        "telemetry_sdk_version": "1.45.2",
+        "trace_id": "9a359c290e3d09ae9d33633705b4f751"
+       },
+       "values": [
+        [
+         "1796042324762746880",
+         "HTTP Request: POST http://cart-svc:18002/carts/lg404-1014/items \"HTTP/1.1 500 Internal Server Error\""
+        ]
+       ]
+      },
+      {
+       "stream": {
+        "code_file_path": "/gym/services/gateway/app.py",
+        "code_function_name": "_forward",
+        "code_line_number": "52",
+        "detected_level": "error",
+        "flags": "3",
+        "observed_timestamp": "1796042324754515052",
+        "scope_name": "gateway",
+        "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+        "service_name": "gateway",
+        "service_version": "1.4.0",
+        "severity_number": "17",
+        "severity_text": "ERROR",
+        "span_id": "ed38993976ee937a",
+        "telemetry_auto_version": "0.66b2",
+        "telemetry_sdk_language": "python",
+        "telemetry_sdk_name": "opentelemetry",
+        "telemetry_sdk_version": "1.45.2",
+        "trace_id": "d96f8cb75c36443812e68f76a941f157"
+       },
+       "values": [
+        [
+         "1796042324754445312",
+         "upstream cart returned 500"
+        ]
+       ]
+      },
+      {
+       "stream": {
+        "code_file_path": "/gym/.venv/lib/python3.13/site-packages/httpx/_client.py",
+        "code_function_name": "_send_single_request",
+        "code_line_number": "1740",
+        "detected_level": "info",
+        "flags": "3",
+        "observed_timestamp": "1796042324753965836",
+        "scope_name": "httpx",
+        "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+        "service_name": "gateway",
+        "service_version": "1.4.0",
+        "severity_number": "9",
+        "severity_text": "INFO",
+        "span_id": "ed38993976ee937a",
+        "telemetry_auto_version": "0.66b2",
+        "telemetry_sdk_language": "python",
+        "telemetry_sdk_name": "opentelemetry",
+        "telemetry_sdk_version": "1.45.2",
+        "trace_id": "d96f8cb75c36443812e68f76a941f157"
+       },
+       "values": [
+        [
+         "1796042324753843456",
+         "HTTP Request: POST http://cart-svc:18002/carts/lg404-960/items \"HTTP/1.1 500 Internal Server Error\""
+        ]
+       ]
+      },
+      {
+       "stream": {
+        "code_file_path": "/gym/services/gateway/app.py",
+        "code_function_name": "_forward",
+        "code_line_number": "52",
+        "detected_level": "error",
+        "flags": "3",
+        "observed_timestamp": "1796042324736069067",
+        "scope_name": "gateway",
+        "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+        "service_name": "gateway",
+        "service_version": "1.4.0",
+        "severity_number": "17",
+        "severity_text": "ERROR",
+        "span_id": "6973dcc77a8fb9b3",
+        "telemetry_auto_version": "0.66b2",
+        "telemetry_sdk_language": "python",
+        "telemetry_sdk_name": "opentelemetry",
+        "telemetry_sdk_version": "1.45.2",
+        "trace_id": "9d45137d52dc9837e4f732756824850f"
+       },
+       "values": [
+        [
+         "1796042324736013568",
+         "upstream cart returned 500"
+        ]
+       ]
+      },
+      {
+       "stream": {
+        "code_file_path": "/gym/.venv/lib/python3.13/site-packages/httpx/_client.py",
+        "code_function_name": "_send_single_request",
+        "code_line_number": "1740",
+        "detected_level": "info",
+        "flags": "3",
+        "observed_timestamp": "1796042324735543577",
+        "scope_name": "httpx",
+        "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+        "service_name": "gateway",
+        "service_version": "1.4.0",
+        "severity_number": "9",
+        "severity_text": "INFO",
+        "span_id": "6973dcc77a8fb9b3",
+        "telemetry_auto_version": "0.66b2",
+        "telemetry_sdk_language": "python",
+        "telemetry_sdk_name": "opentelemetry",
+        "telemetry_sdk_version": "1.45.2",
+        "trace_id": "9d45137d52dc9837e4f732756824850f"
+       },
+       "values": [
+        [
+         "1796042324735471872",
+         "HTTP Request: POST http://cart-svc:18002/carts/lg404-1012/items \"HTTP/1.1 500 Internal Server Error\""
+        ]
+       ]
+      },
+      {
+       "stream": {
+        "code_file_path": "/gym/services/gateway/app.py",
+        "code_function_name": "_forward",
+        "code_line_number": "52",
+        "detected_level": "error",
+        "flags": "3",
+        "observed_timestamp": "1796042324728050398",
+        "scope_name": "gateway",
+        "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+        "service_name": "gateway",
+        "service_version": "1.4.0",
+        "severity_number": "17",
+        "severity_text": "ERROR",
+        "span_id": "b2fd56a1ab6a0e93",
+        "telemetry_auto_version": "0.66b2",
+        "telemetry_sdk_language": "python",
+        "telemetry_sdk_name": "opentelemetry",
+        "telemetry_sdk_version": "1.45.2",
+        "trace_id": "928672ca8f6e980807379604e9ee04d4"
+       },
+       "values": [
+        [
+         "1796042324728001280",
+         "upstream cart returned 500"
+        ]
+       ]
+      },
+      {
+       "stream": {
+        "code_file_path": "/gym/.venv/lib/python3.13/site-packages/httpx/_client.py",
+        "code_function_name": "_send_single_request",
+        "code_line_number": "1740",
+        "detected_level": "info",
+        "flags": "3",
+        "observed_timestamp": "1796042324727624586",
+        "scope_name": "httpx",
+        "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+        "service_name": "gateway",
+        "service_version": "1.4.0",
+        "severity_number": "9",
+        "severity_text": "INFO",
+        "span_id": "b2fd56a1ab6a0e93",
+        "telemetry_auto_version": "0.66b2",
+        "telemetry_sdk_language": "python",
+        "telemetry_sdk_name": "opentelemetry",
+        "telemetry_sdk_version": "1.45.2",
+        "trace_id": "928672ca8f6e980807379604e9ee04d4"
+       },
+       "values": [
+        [
+         "1796042324727557376",
+         "HTTP Request: POST http://cart-svc:18002/carts/lg404-1016/items \"HTTP/1.1 500 Internal Server Error\""
+        ]
+       ]
+      },
+      {
+       "stream": {
+        "code_file_path": "/gym/services/gateway/app.py",
+        "code_function_name": "_forward",
+        "code_line_number": "52",
+        "detected_level": "error",
+        "flags": "3",
+        "observed_timestamp": "1796042324699817704",
+        "scope_name": "gateway",
+        "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+        "service_name": "gateway",
+        "service_version": "1.4.0",
+        "severity_number": "17",
+        "severity_text": "ERROR",
+        "span_id": "6adfff9cdb5c4d08",
+        "telemetry_auto_version": "0.66b2",
+        "telemetry_sdk_language": "python",
+        "telemetry_sdk_name": "opentelemetry",
+        "telemetry_sdk_version": "1.45.2",
+        "trace_id": "85927a1239cf6924ae98cb528dfb2065"
+       },
+       "values": [
+        [
+         "1796042324699686144",
+         "upstream cart returned 500"
+        ]
+       ]
+      },
+      {
+       "stream": {
+        "code_file_path": "/gym/.venv/lib/python3.13/site-packages/httpx/_client.py",
+        "code_function_name": "_send_single_request",
+        "code_line_number": "1740",
+        "detected_level": "info",
+        "flags": "3",
+        "observed_timestamp": "1796042324698702620",
+        "scope_name": "httpx",
+        "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+        "service_name": "gateway",
+        "service_version": "1.4.0",
+        "severity_number": "9",
+        "severity_text": "INFO",
+        "span_id": "6adfff9cdb5c4d08",
+        "telemetry_auto_version": "0.66b2",
+        "telemetry_sdk_language": "python",
+        "telemetry_sdk_name": "opentelemetry",
+        "telemetry_sdk_version": "1.45.2",
+        "trace_id": "85927a1239cf6924ae98cb528dfb2065"
+       },
+       "values": [
+        [
+         "1796042324698508544",
+         "HTTP Request: POST http://cart-svc:18002/carts/lg404-1020/items \"HTTP/1.1 500 Internal Server Error\""
+        ]
+       ]
+      },
+      {
+       "stream": {
+        "code_file_path": "/gym/services/gateway/app.py",
+        "code_function_name": "_forward",
+        "code_line_number": "52",
+        "detected_level": "error",
+        "flags": "3",
+        "observed_timestamp": "1796042324654328813",
+        "scope_name": "gateway",
+        "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+        "service_name": "gateway",
+        "service_version": "1.4.0",
+        "severity_number": "17",
+        "severity_text": "ERROR",
+        "span_id": "e7f572115227bddc",
+        "telemetry_auto_version": "0.66b2",
+        "telemetry_sdk_language": "python",
+        "telemetry_sdk_name": "opentelemetry",
+        "telemetry_sdk_version": "1.45.2",
+        "trace_id": "1ba955769df62916d00c3503d0eacdec"
+       },
+       "values": [
+        [
+         "1796042324654282496",
+         "upstream cart returned 500"
+        ]
+       ]
+      },
+      {
+       "stream": {
+        "code_file_path": "/gym/.venv/lib/python3.13/site-packages/httpx/_client.py",
+        "code_function_name": "_send_single_request",
+        "code_line_number": "1740",
+        "detected_level": "info",
+        "flags": "3",
+        "observed_timestamp": "1796042324653890359",
+        "scope_name": "httpx",
+        "service_instance_id": "54c24377-c1fd-43af-bd95-662e352f51e7",
+        "service_name": "gateway",
+        "service_version": "1.4.0",
+        "severity_number": "9",
+        "severity_text": "INFO",
+        "span_id": "e7f572115227bddc",
+        "telemetry_auto_version": "0.66b2",
+        "telemetry_sdk_language": "python",
+        "telemetry_sdk_name": "opentelemetry",
+        "telemetry_sdk_version": "1.45.2",
+        "trace_id": "1ba955769df62916d00c3503d0eacdec"
+       },
+       "values": [
+        [
+         "1796042324653805824",
+         "HTTP Request: POST http://cart-svc:18002/carts/lg404-903/items \"HTTP/1.1 500 Internal Server Error\""
+        ]
+       ]
+      }
+     ]
+    },
+    "metadata": {
+     "linesReturned": 20,
+     "maxLinesAllowed": 20,
+     "resultsTruncated": true,
+     "totalLinesScanned": 6066,
+     "startTime": "2026-11-30T12:35:45Z",
+     "endTime": "2026-11-30T12:38:45Z"
+    }
+   }
+  }
+ ]
+}

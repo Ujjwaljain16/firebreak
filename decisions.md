@@ -1005,6 +1005,16 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Not done:** "switch signal where they can" has nothing to switch to here. All three backends sit behind the one MCP server, so they go down together. The breaker's message already tells the model to try another signal for the case where only one backend fails.
 - **Revisit when:** a deployment mixes backends (some MCP, some HTTP), or the SDK starts reporting a dead server as a call error.
 
+## D-078: The parity eval: one agent, two backends, the same incidents
+- **Date:** 2026-11-30 · **Status:** Accepted
+- **Context:** M5.5 asks whether telemetry through Grafana's MCP server changes the single agent's results. M5.2 already showed both backends return identical tool summaries on a live gym (D-075).
+- **Decision:**
+  1. **Paired on the same runs.** `single-agent-mcp` is `single-agent` with `telemetry="mcp"` passed to `cli.run`. Both diagnose every incident, so the comparison report's paired differences and bootstrap CIs over scenarios apply unchanged.
+  2. **Both suites, k=3:** gym-v0 and gym-v1, 24 incidents and 48 agent runs. First a k=1 pilot to measure usage; its runs count toward k=3 through `evals compare`.
+  3. **Tool latency is measured per call** (`RunScore.tool_ms`, from each evidence record's `latency_ms`; the reports show p50/p95 over all calls). Wall time is mostly model time, so it would hide the transport's cost. One session per call (D-077) is expected to cost a handshake and a tool listing per call; the first MCP run measured about 100 ms a call.
+  4. **What counts as explained.** Since the tools return the same summaries, a difference in AC@1, fault class or calls can only come from the model's own variation, or from a tool failing on one side and not the other. An accuracy difference whose CI excludes zero gets its runs read side by side, failures first. A latency difference is the expected cost of D-077 and is reported, not fixed, unless it pushes calls into the gateway's timeouts.
+- **Serving:** `/serve-agent-parallel`, so the 48 investigations don't share one model context.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

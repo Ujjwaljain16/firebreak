@@ -378,6 +378,7 @@ Effort figures are rough guesses for focused part-time work, used only to spot o
   - Met: live run with the single agent on the served model (`evals/reports/20261130T1412Z-outage-single-agent.md`). It made 3 tool calls before mcp-grafana was killed at its 2nd piece of evidence, then escalated `inconclusive` with cart as a cited partial finding (confidence 0.4) and loki, prometheus and tempo named as lost: 1 of 1 escalated. 4 model calls, 5.6k tokens, 59 s. The run is unscored for gym clock drift (-4.4%), which bears on latency signals, not on this outcome.
 - [ ] **M5.5 Eval parity, native vs MCP.** The single agent on gym-v0 and gym-v1 through each backend, paired by incident (two agents on the same runs), k=3. This needs a live model session.
   *Done when:* the report shows AC@1, fault class, calls and latency for both. A difference whose CI excludes zero is explained, or fixed.
+  - Built (D-078; 829cc3c, c91985d): agent `single-agent-mcp`, and tool-call latency in both reports. **Open:** the k=1 pilot, then k=3 on gym-v0 and gym-v1 (needs `/serve-agent-parallel`).
 - **Deferred, with reason (D-074):** GitHub MCP. The gym's change history is its deploy pipeline in Loki, not a GitHub repository, so there's nothing for it to read yet. It comes with the first real system Firebreak watches.
 
 **Exit:** M5.1–M5.5 met; tag `m5-done`.

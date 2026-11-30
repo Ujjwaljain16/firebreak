@@ -120,6 +120,7 @@ class ToolGateway:
         self._backoff_s = backoff_s
         self._sleep = sleep
         self._breakers = {s.backend: Breaker(clock) for s in specs}
+        self._down: set[str] = set()
 
     def tool_params(self) -> list[dict[str, Any]]:
         """Tool definitions in the shape the Messages API takes."""
@@ -131,6 +132,11 @@ class ToolGateway:
             }
             for s in self._specs.values()
         ]
+
+    def unavailable(self) -> tuple[str, ...]:
+        """Backends whose latest call failed in a way only a recovery fixes: what this run
+        can't see right now."""
+        return tuple(sorted(self._down))
 
     def has_evidence(self, evidence_id: str) -> bool:
         return evidence_id in self._ids
@@ -230,6 +236,15 @@ class ToolGateway:
         return self._keep(evidence)
 
     async def _run(self, spec: ToolSpec, parsed: Any) -> dict[str, Any] | ToolResult:
+        result = await self._attempt(spec, parsed)
+        backend = spec.backend or spec.name
+        if not isinstance(result, ToolResult):
+            self._down.discard(backend)
+        elif result.kind in RETRYABLE:
+            self._down.add(backend)
+        return result
+
+    async def _attempt(self, spec: ToolSpec, parsed: Any) -> dict[str, Any] | ToolResult:
         """The backend call, retried while it fails in a way that can pass."""
         breaker = self._breakers[spec.backend]
         failure = ToolResult(error=f"{spec.name} was not attempted", kind="unavailable")

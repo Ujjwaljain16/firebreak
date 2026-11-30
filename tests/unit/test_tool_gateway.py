@@ -210,3 +210,25 @@ async def test_list_metrics_hides_pipeline_series_and_filters(tmp_path: Path) ->
     cents = await gateway.call("list_metrics", {"contains": "cents"})
     assert cents.evidence is not None
     assert len(cents.evidence.summary["metrics"]) == 2
+
+
+async def test_it_remembers_which_backends_are_still_down(tmp_path: Path) -> None:
+    status = {"code": 503}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status["code"], json={"data": {"result": []}})
+
+    async def no_wait(_: float) -> None: ...
+
+    sink: JsonlSink[Evidence] = JsonlSink(tmp_path / "evidence.jsonl")
+    gateway = ToolGateway(READ_TOOLS, _ctx(handler), sink, sleep=no_wait)
+    assert gateway.unavailable() == ()
+    failed = await gateway.call("query_metrics", {"promql": "up"})
+    assert failed.kind == "unavailable"
+    assert gateway.unavailable() == ("prometheus",)
+    status["code"] = 400  # a bad query says nothing about whether the backend is up
+    await gateway.call("query_logs", {"logql": "{"})
+    assert gateway.unavailable() == ("prometheus",)
+    status["code"] = 200  # back: it no longer counts as down
+    await gateway.call("query_metrics", {"promql": "up"})
+    assert gateway.unavailable() == ()

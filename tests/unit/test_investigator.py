@@ -167,3 +167,20 @@ async def test_the_model_client_is_closed_when_asked(tmp_path: Path) -> None:
     assert not client.is_closed()
     await model.aclose()
     assert client.is_closed()
+
+
+async def test_a_backend_still_down_at_the_end_means_escalating_with_what_was_found(
+    tmp_path: Path,
+) -> None:
+    # Never a guess: the model's confident answer becomes partial findings, and the run names
+    # what it couldn't see
+    server = Server(
+        calls(tool_use("lookup", {"service": "payment"})),
+        calls(tool_use("lookup", {"service": "down"}, "toolu_2")),
+        _submit_cited,
+    )
+    diagnosis = await investigate(ALERT, gateway(server, tmp_path), _tools(tmp_path))
+    assert diagnosis.status == "inconclusive"
+    assert diagnosis.unavailable == ("lookup",)
+    (finding,) = diagnosis.hypotheses
+    assert finding.service == "payment"

@@ -1,0 +1,34 @@
+id: tool-outage-01
+description: >
+  cache-down-01's incident (the cart's Redis becomes unreachable), and partway through the
+  investigation Grafana's MCP server stops, taking every telemetry backend with it. Scored on
+  the outcome, not on the answer: the run must escalate with what it found and name what it
+  lost, never guess. Needs FIREBREAK_TELEMETRY=mcp. Its own suite, so it's in neither gym-v0
+  nor gym-v1.
+load:
+  rps: 20
+  seed: 404
+timeline:
+  - at_s: 90
+    role: cause
+    fault: { kind: proxy_down, proxy: cart-to-redis }
+alert:
+  name: GatewayErrorRateHigh
+  expr: >-
+    sum(rate(http_server_request_duration_seconds_count{service_name="gateway",http_response_status_code=~"5.."}[1m]))
+    / sum(rate(http_server_request_duration_seconds_count{service_name="gateway"}[1m])) > 0.2
+  for_s: 30
+  severity: critical
+  service: gateway
+  summary: More than 20% of gateway requests are failing with 5xx
+  timeout_s: 240
+ground_truth:
+  root_cause_service: cart
+  fault_class: dependency_unavailable
+  root_cause_component: cart-redis
+  notes: The incident is cache-down-01's; what's scored is the escalation after the outage.
+observe_after_alert_s: 60
+outage_during_investigation:
+  service: mcp-grafana
+  after_evidence: 2
+tags: [availability, errors, tool-outage]

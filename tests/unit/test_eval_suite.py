@@ -1,8 +1,14 @@
+import contextlib
 import json
+import time
+from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from firebreak.domain.diagnosis import Diagnosis, Hypothesis
+from firebreak.evals import suite
 from firebreak.evals.scoring import load_run
 from firebreak.evals.suite import AGENTS, agent_dir, diagnose_run
 from firebreak.graph.investigator import InvestigationError
@@ -71,3 +77,66 @@ def test_two_agents_on_one_run_are_scored_separately(tmp_path: Path) -> None:
     diagnose_run(run, says("gateway"), agent_dir(run, "heuristic"))
     diagnose_run(run, says("payment"), agent_dir(run, "single-agent"))
     assert (load_run(run, "heuristic").ac1, load_run(run, "single-agent").ac1) == (False, True)
+
+
+OUTAGE = {"service": "mcp-grafana", "after_evidence": 2}
+
+
+def _outage_run(tmp_path: Path) -> Path:
+    run = _run_dir(tmp_path)
+    (run / "run.json").write_text(
+        json.dumps({"outcome": "alert_fired", "outage_during_investigation": OUTAGE}),
+        encoding="utf-8",
+    )
+    return run
+
+
+def test_the_outage_hits_after_the_agents_second_finding_and_is_undone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FIREBREAK_TELEMETRY", "mcp")
+    gym_calls: list[tuple[str, int]] = []
+    out = agent_dir(_outage_run(tmp_path), "a")
+
+    def evidence_so_far() -> int:
+        path = out / "evidence.jsonl"
+        return len(path.read_text("utf-8").splitlines()) if path.exists() else 0
+
+    class Session:
+        async def call(self, name: str, args: dict[str, Any]) -> None:
+            gym_calls.append((name, evidence_so_far()))
+
+    @contextlib.asynccontextmanager
+    async def gym_control() -> AsyncGenerator[Session]:
+        # Opened before the agent starts, so the outage lands without a server start-up delay
+        gym_calls.append(("connect", evidence_so_far()))
+        yield Session()
+
+    monkeypatch.setattr(suite.gym, "gym_control", gym_control)
+    monkeypatch.setattr(
+        suite.gym, "call", lambda name, args: gym_calls.append((name, evidence_so_far()))
+    )
+
+    def agent(alert: dict[str, Any], records: Path) -> Diagnosis:
+        for i in range(3):
+            with (records / "evidence.jsonl").open("a", encoding="utf-8") as f:
+                f.write(json.dumps({"id": f"ev-{i}"}) + "\n")
+            time.sleep(0.4)  # the model thinking between calls
+        return Diagnosis(agent="a", status="inconclusive", unavailable=("prometheus",))
+
+    diagnose_run(tmp_path, agent, out)
+    assert gym_calls == [("connect", 0), ("stop_service", 2), ("start_service", 3)]
+    record = json.loads((out / "agent.json").read_text("utf-8"))
+    assert record["outage"] == {**OUTAGE, "injected": True}
+
+
+def test_an_outage_run_needs_the_mcp_backend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("FIREBREAK_TELEMETRY", raising=False)
+
+    def agent(alert: dict[str, Any], records: Path) -> Diagnosis:
+        raise AssertionError("should not be called")
+
+    with pytest.raises(ValueError, match="FIREBREAK_TELEMETRY=mcp"):
+        diagnose_run(tmp_path, agent, agent_dir(_outage_run(tmp_path), "a"))

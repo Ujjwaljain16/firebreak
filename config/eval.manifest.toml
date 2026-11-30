@@ -1,0 +1,36 @@
+# MCP tools the eval runner may call (decisions.md D-074, D-076). The worker never reads this
+# file: its own manifest, tools.manifest.toml, has no gym-control entry.
+# side_effect "gym" changes the gym (faults, deploys, load); only the eval runner allows it.
+# schema_sha256 pins each tool's input schema: a changed tool stops evals until it's re-pinned.
+
+[servers.gym-control]
+
+[[servers.gym-control.tools]]
+name = "run_scenario"
+side_effect = "gym"
+schema_sha256 = "4dd5c88d310644c6c4f61c16df095e76d92a71c3518f2a6db4c7476cbf397b1e"
+
+[[servers.gym-control.tools]]
+name = "status"
+side_effect = "read"
+schema_sha256 = "a1112e5773fb049011603d86c58f6cb9f0cd55b2d910107e09a7f0ab8febee54"
+
+[[servers.gym-control.tools]]
+name = "reset"
+side_effect = "gym"
+schema_sha256 = "3ac73e44858b6ec28be4d198dc29c14fceb831b3b90677ff358edc77432b2b9f"
+
+[[servers.gym-control.tools]]
+name = "deploy"
+side_effect = "gym"
+schema_sha256 = "2ff97bf6583beebcb36ba4fce1e8517b1416a318f09bb6aaef5880041eb2454b"
+
+[[servers.gym-control.tools]]
+name = "end"
+side_effect = "gym"
+schema_sha256 = "b13a50f97d8bff7348bb2ddc9cb4b05a0251c049ed08d829e58af5641eebc23e"
+
+[[servers.gym-control.tools]]
+name = "ground_truth"
+side_effect = "read"
+schema_sha256 = "6a4b7e1f04816e0625d19bb52460856a7df08f4e4b7bc224ce0c9d1ac4a6590b"

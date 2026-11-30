@@ -179,7 +179,8 @@ async def test_queries_cannot_leave_the_incident_window(tmp_path: Path) -> None:
     assert result.error is not None  # the window is not the model's to choose
     await gateway.call("query_metrics", {"promql": "up"})
     (url,) = seen
-    assert (float(url.params["start"]), float(url.params["end"])) == (1000, 2000)
+    # Inside the window, on the step's grid (15 s by default)
+    assert (float(url.params["start"]), float(url.params["end"])) == (1005, 1995)
 
 
 async def test_list_metrics_hides_pipeline_series_and_filters(tmp_path: Path) -> None:

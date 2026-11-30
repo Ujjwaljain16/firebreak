@@ -5,9 +5,10 @@ job, and evidence is the tool gateway's. Every query takes an explicit time wind
 investigation must stay inside the incident window (D-039).
 """
 
+import math
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Literal, cast
+from typing import Any, Literal, Protocol, cast
 
 import httpx
 
@@ -72,6 +73,22 @@ class TelemetryError(Exception):
         self.kind: Literal["unavailable", "bad_query"] = kind
 
 
+class Metrics(Protocol):
+    async def metric_names(self, window: Window) -> list[str]: ...
+
+    async def range(self, expr: str, window: Window, step_s: float = 15.0) -> list[Series]: ...
+
+
+class Logs(Protocol):
+    async def query(self, logql: str, window: Window, limit: int = 1000) -> list[LogLine]: ...
+
+
+class Traces(Protocol):
+    async def search(self, traceql: str, window: Window, limit: int = 20) -> list[TraceHit]: ...
+
+    async def trace(self, trace_id: str) -> list[Span]: ...
+
+
 async def _get(client: httpx.AsyncClient, url: str, params: dict[str, Any]) -> Any:
     try:
         resp = await client.get(url, params=params)
@@ -83,6 +100,18 @@ async def _get(client: httpx.AsyncClient, url: str, params: dict[str, Any]) -> A
         kind = "unavailable" if resp.status_code >= 500 else "bad_query"
         raise TelemetryError(f"{url} returned {resp.status_code}: {resp.text[:300]}", kind=kind)
     return resp.json()
+
+
+def step_edges(window: Window, step_s: float) -> tuple[float, float] | None:
+    """The first and last multiples of the step inside the window, or None if there are none.
+
+    Range samples then sit on the same grid whichever backend runs the query (Grafana moves a
+    range's start down to a multiple of the step, which would also put a sample before the
+    window) and wherever the window's edges fall.
+    """
+    start = math.ceil(window.start / step_s) * step_s
+    end = math.floor(window.end / step_s) * step_s
+    return (start, end) if start <= end else None
 
 
 class Prometheus:
@@ -99,16 +128,24 @@ class Prometheus:
         return sorted(str(n) for n in cast(list[Any], data.get("data", [])))
 
     async def range(self, expr: str, window: Window, step_s: float = 15.0) -> list[Series]:
+        edges = step_edges(window, step_s)
+        if edges is None:
+            return []
         data = await _get(
             self._client,
             f"{self._base}/api/v1/query_range",
-            {"query": expr, "start": window.start, "end": window.end, "step": step_s},
+            {"query": expr, "start": edges[0], "end": edges[1], "step": step_s},
         )
-        out: list[Series] = []
-        for series in cast(list[dict[str, Any]], data["data"]["result"]):
-            points = [(float(t), float(v)) for t, v in series["values"] if float(v) == float(v)]
-            out.append(Series(labels=dict(series["metric"]), points=points))
-        return out
+        return parse_matrix(data["data"]["result"])
+
+
+def parse_matrix(result: list[dict[str, Any]]) -> list[Series]:
+    """A Prometheus range result (`resultType: matrix`) as series."""
+    out: list[Series] = []
+    for series in result:
+        points = [(float(t), float(v)) for t, v in series["values"] if float(v) == float(v)]
+        out.append(Series(labels=dict(series["metric"]), points=points))
+    return out
 
 
 class Loki:
@@ -127,12 +164,17 @@ class Loki:
                 "direction": "backward",
             },
         )
-        lines = [
-            LogLine(labels=dict(stream["stream"]), at=int(ts) / 1e9, line=line)
-            for stream in cast(list[dict[str, Any]], data["data"]["result"])
-            for ts, line in stream["values"]
-        ]
-        return sorted(lines, key=lambda line: line.at)
+        return parse_streams(data["data"]["result"])
+
+
+def parse_streams(result: list[dict[str, Any]]) -> list[LogLine]:
+    """A Loki range result (`resultType: streams`) as log lines, oldest first."""
+    lines = [
+        LogLine(labels=dict(stream["stream"]), at=int(ts) / 1e9, line=line)
+        for stream in result
+        for ts, line in stream["values"]
+    ]
+    return sorted(lines, key=lambda line: line.at)
 
 
 def _attrs(items: list[dict[str, Any]]) -> dict[str, Any]:
@@ -149,42 +191,52 @@ class Tempo:
             f"{self._base}/api/search",
             {"q": traceql, "start": int(window.start), "end": int(window.end) + 1, "limit": limit},
         )
-        return [
-            TraceHit(
-                trace_id=t["traceID"],
-                root_service=t.get("rootServiceName", ""),
-                root_name=t.get("rootTraceName", ""),
-                start=int(t["startTimeUnixNano"]) / 1e9,
-                duration_ms=float(t.get("durationMs", 0)),
-            )
-            for t in cast(list[dict[str, Any]], data.get("traces", []))
-        ]
+        return parse_trace_hits(cast(list[dict[str, Any]], data.get("traces", [])))
 
     async def trace(self, trace_id: str) -> list[Span]:
         data = await _get(self._client, f"{self._base}/api/traces/{trace_id}", {})
-        batches = cast(list[dict[str, Any]], data.get("batches", data.get("resourceSpans", [])))
-        spans: list[Span] = []
-        for batch in batches:
-            service = str(_attrs(batch["resource"].get("attributes", [])).get("service.name", ""))
-            for scope in batch.get("scopeSpans", []):
-                for s in scope.get("spans", []):
-                    start, end = int(s["startTimeUnixNano"]), int(s["endTimeUnixNano"])
-                    status = s.get("status", {})
-                    spans.append(
-                        Span(
-                            trace_id=trace_id,
-                            span_id=s["spanId"],
-                            parent_id=s.get("parentSpanId") or None,
-                            service=service,
-                            name=s["name"],
-                            start=start / 1e9,
-                            duration_ms=(end - start) / 1e6,
-                            error=status.get("code") in ("STATUS_CODE_ERROR", 2),
-                            attributes=_attrs(s.get("attributes", [])),
-                            status_message=str(status.get("message", "")),
-                        )
+        return parse_trace(trace_id, data)
+
+
+def parse_trace_hits(traces: list[dict[str, Any]]) -> list[TraceHit]:
+    """Tempo search results (`/api/search`'s `traces`)."""
+    return [
+        TraceHit(
+            trace_id=t["traceID"],
+            root_service=t.get("rootServiceName", ""),
+            root_name=t.get("rootTraceName", ""),
+            start=int(t["startTimeUnixNano"]) / 1e9,
+            duration_ms=float(t.get("durationMs", 0)),
+        )
+        for t in traces
+    ]
+
+
+def parse_trace(trace_id: str, data: dict[str, Any]) -> list[Span]:
+    """A Tempo trace in OTLP JSON, whether its spans sit under `batches` or `resourceSpans`."""
+    batches = cast(list[dict[str, Any]], data.get("batches", data.get("resourceSpans", [])))
+    spans: list[Span] = []
+    for batch in batches:
+        service = str(_attrs(batch["resource"].get("attributes", [])).get("service.name", ""))
+        for scope in batch.get("scopeSpans", []):
+            for s in scope.get("spans", []):
+                start, end = int(s["startTimeUnixNano"]), int(s["endTimeUnixNano"])
+                status = s.get("status", {})
+                spans.append(
+                    Span(
+                        trace_id=trace_id,
+                        span_id=s["spanId"],
+                        parent_id=s.get("parentSpanId") or None,
+                        service=service,
+                        name=s["name"],
+                        start=start / 1e9,
+                        duration_ms=(end - start) / 1e6,
+                        error=status.get("code") in ("STATUS_CODE_ERROR", 2),
+                        attributes=_attrs(s.get("attributes", [])),
+                        status_message=str(status.get("message", "")),
                     )
-        return spans
+                )
+    return spans
 
 
 @dataclass(frozen=True)
@@ -195,7 +247,7 @@ class DeployEvent:
     previous_version: str
 
 
-async def deploy_events(loki: Loki, window: Window) -> list[DeployEvent]:
+async def deploy_events(loki: Logs, window: Window) -> list[DeployEvent]:
     """Change history, as the gym's CD pipeline reports it (D-037)."""
     events: list[DeployEvent] = []
     for line in await loki.query('{service_name="deploy-pipeline"}', window):

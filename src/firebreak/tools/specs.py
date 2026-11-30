@@ -17,7 +17,7 @@ from firebreak.tools.normalize import (
     summarize_series,
     summarize_trace,
 )
-from firebreak.tools.telemetry import Loki, Prometheus, Tempo, Window, deploy_events
+from firebreak.tools.telemetry import Logs, Metrics, Traces, Window, deploy_events
 
 # Relative change is measured against at least these (D-048)
 LATENCY_FLOOR_S = 0.005
@@ -26,9 +26,9 @@ RATE_FLOOR = 0.01
 
 @dataclass(frozen=True)
 class ToolContext:
-    prometheus: Prometheus
-    loki: Loki
-    tempo: Tempo
+    prometheus: Metrics
+    loki: Logs
+    tempo: Traces
     window: Window
     pivot: float  # a little before the alert: logs after it count as new
 

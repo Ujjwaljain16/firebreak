@@ -12,16 +12,22 @@ are sent truncated to the second; incident windows are whole seconds already.
 import base64
 import math
 import re
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncGenerator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any, Protocol, cast
 
-from mcp import Client, MCPError
+from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared._httpx_utils import create_mcp_http_client
 
-from firebreak.tools.mcp_client import Manifest, McpToolDisabled, McpToolError, McpTools
+from firebreak.tools.mcp_client import (
+    Manifest,
+    McpToolDisabled,
+    McpToolError,
+    McpTools,
+    McpUnreachable,
+)
 from firebreak.tools.telemetry import (
     LogLine,
     Series,
@@ -57,12 +63,8 @@ async def _call(tools: Tools, name: str, arguments: dict[str, Any]) -> Any:
     except McpToolError as exc:
         kind = "bad_query" if _CLIENT_ERROR.search(str(exc)) else "unavailable"
         raise TelemetryError(str(exc), kind=kind) from exc
-    except McpToolDisabled as exc:
+    except (McpToolDisabled, McpUnreachable) as exc:
         raise TelemetryError(str(exc), kind="unavailable") from exc
-    except (MCPError, OSError) as exc:
-        raise TelemetryError(
-            f"grafana mcp {name} failed: {type(exc).__name__}", kind="unavailable"
-        ) from exc
     if isinstance(result, str):
         raise TelemetryError(f"grafana mcp {name} answered: {result[:300]}", kind="unavailable")
     return result
@@ -228,6 +230,36 @@ class McpTempo:
                     if message:
                         messages[str(span["spanID"])] = str(message)
         return messages
+
+
+def _root_cause(exc: BaseException) -> BaseException:
+    # The SDK reports a dropped connection as a group of groups around the real error
+    while inner := getattr(exc, "exceptions", None):
+        exc = cast(BaseException, inner[0])
+    return exc
+
+
+class OneSessionPerCall:
+    """A fresh MCP session for every call.
+
+    When the server dies, the SDK tears down the whole session: the call in flight is
+    cancelled and the session fails as it closes. A session per call keeps that inside one
+    call, which then fails as `unavailable`, and the next call reconnects once the server is
+    back. The cost is a handshake and a tool listing per call, on a local server.
+    """
+
+    def __init__(self, connect: Callable[[], AbstractAsyncContextManager[Tools]]) -> None:
+        self._connect = connect
+
+    async def call(self, name: str, arguments: dict[str, Any]) -> Any:
+        try:
+            async with self._connect() as tools:
+                return await tools.call(name, arguments)
+        except (McpToolError, McpToolDisabled):
+            raise
+        except Exception as exc:  # anything else means the session couldn't do its job
+            cause = _root_cause(exc)
+            raise McpUnreachable(f"{name}: {type(cause).__name__}: {cause}") from exc
 
 
 @asynccontextmanager

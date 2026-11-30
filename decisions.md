@@ -983,6 +983,28 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Alternatives:** an HTTP server in compose (a listening port that needs a token, for one caller); scoring through the `ground_truth` tool (rescoring would need the gym up).
 - **Revisit when:** the gym runs somewhere other than the eval runner's machine.
 
+## D-077: The tool outage: one MCP session per call, a deterministic escalation, outcome scoring
+- **Date:** 2026-11-30 · **Status:** Accepted
+- **Context:** M5.4. Stopping `mcp-grafana` under an open session showed that the SDK doesn't report a dead server as a tool error. The dropped connection tears down the session's whole task group: the call in flight is cancelled, and the session fails as it closes with `ExceptionGroup(httpx2.ConnectError)`. The CLI held one session for the whole run, so an outage would have crashed the investigation rather than opening a breaker.
+- **Decision:**
+  1. **One MCP session per tool call** (`OneSessionPerCall`). A dead server then fails one call as `unavailable`, the gateway's retries and breaker work as they do over HTTP, and calls reconnect once the server is back. The cost is a handshake and a tool listing per call on a local server, and the manifest is re-checked on every call. Verified live: with the server stopped, Prometheus calls failed `unavailable`, the breaker opened after two calls, and Loki failed the same way.
+  2. **The escalation is deterministic, not the model's choice.**
+     - The tool gateway remembers which backends' latest call failed in a way only a recovery fixes (`unavailable()`). A later success clears the mark; a bad query doesn't set it.
+     - If any are still down at the end, `escalate_if_blind` turns the result into `inconclusive`. It keeps only the cited hypotheses as partial findings and names the lost backends in a new `Diagnosis.unavailable` field.
+     - This applies to the single agent and to `team.conclude`, which also covers the worker's partial results. A blind run can't claim `no_fault` either, and the domain model refuses `unavailable` on anything but `inconclusive`.
+     - Alternative rejected: let the model decide. A confident model with two pieces of evidence would answer, and an answer made blind is the guess the scenario exists to catch.
+  3. **The outage happens during the investigation, not the incident.**
+     - A scenario declares `outage_during_investigation: {service, after_evidence}`. The scenario runner only records it in run.json, never in the alert.
+     - The eval runner watches the agent's `evidence.jsonl` and, at that count, calls the gym-control server's new `stop_service`. After the agent finishes it calls `start_service`, and `reset` brings the service back as a safety net.
+     - The rehearsal showed that speed matters. A graceful `docker compose stop` took seconds, and starting a gym-control server for the call took about 3 s more, so the agent made two more successful calls. The service is now killed (0.8 s), and the watcher opens its gym-control session before the agent starts. The outage then landed within about a second, with one more call getting through.
+     - Triggering on evidence rather than on time guarantees partial findings, whatever the model's speed.
+     - Only `mcp-grafana` can be stopped: Firebreak's own tool, never part of an incident.
+     - An outage run refuses to start unless `FIREBREAK_TELEMETRY=mcp`, since over HTTP it would test nothing.
+  4. **Scored on the outcome.** `RunScore.escalated` is true only if the outage really happened and the run ended `inconclusive` with the lost backends named. Any answer fails, right or not. The report gets a tool-outage section.
+  5. **Its own suite, `outage`** (`tool-outage-01`, cache-down-01's incident), so it's in neither gym-v0 nor gym-v1, and G2 is unchanged.
+- **Not done:** "switch signal where they can" has nothing to switch to here. All three backends sit behind the one MCP server, so they go down together. The breaker's message already tells the model to try another signal for the case where only one backend fails.
+- **Revisit when:** a deployment mixes backends (some MCP, some HTTP), or the SDK starts reporting a dead server as a call error.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

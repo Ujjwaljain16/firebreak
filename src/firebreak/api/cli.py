@@ -74,9 +74,12 @@ def incident_window(alert: dict[str, Any], now: float) -> tuple[Window, float]:
 
 
 @asynccontextmanager
-async def _telemetry(window: Window, pivot: float) -> AsyncGenerator[ToolContext]:
-    """The telemetry backends, over HTTP or through Grafana's MCP server (FIREBREAK_TELEMETRY)."""
-    backend = os.environ.get("FIREBREAK_TELEMETRY", "native")
+async def _telemetry(
+    window: Window, pivot: float, backend: str | None = None
+) -> AsyncGenerator[ToolContext]:
+    """The telemetry backends, over HTTP or through Grafana's MCP server: `backend` when given,
+    else FIREBREAK_TELEMETRY."""
+    backend = backend or os.environ.get("FIREBREAK_TELEMETRY", "native")
     if backend == "mcp":
         url = os.environ.get("FIREBREAK_GRAFANA_MCP_URL", "http://127.0.0.1:8091/mcp")
         token = os.environ.get("FIREBREAK_GRAFANA_MCP_TOKEN", "gym-dev-mcp-token")
@@ -103,6 +106,7 @@ async def run(
     metadata: dict[str, Any] | None = None,
     *,
     multi_agent: bool = False,
+    telemetry: str | None = None,
 ) -> Diagnosis:
     window, pivot = incident_window(alert, time.time())
     budget = Budget(JsonlSink[LlmCall](out / "llm_calls.jsonl"))
@@ -112,7 +116,7 @@ async def run(
         Cassettes.from_env(cassettes),
         Prices.load(CONFIG / "prices.toml"),
     )
-    async with _telemetry(window, pivot) as ctx:
+    async with _telemetry(window, pivot, telemetry) as ctx:
         tools = ToolGateway(READ_TOOLS, ctx, JsonlSink[Evidence](out / "evidence.jsonl"))
         try:
             if not multi_agent:

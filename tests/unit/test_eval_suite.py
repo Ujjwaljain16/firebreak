@@ -140,3 +140,21 @@ def test_an_outage_run_needs_the_mcp_backend(
 
     with pytest.raises(ValueError, match="FIREBREAK_TELEMETRY=mcp"):
         diagnose_run(tmp_path, agent, agent_dir(_outage_run(tmp_path), "a"))
+
+
+@pytest.mark.parametrize(("name", "backend"), [("single-agent", None), ("single-agent-mcp", "mcp")])
+def test_the_single_agent_runs_over_either_backend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, backend: str | None
+) -> None:
+    seen: dict[str, Any] = {}
+
+    async def run(
+        alert: dict[str, Any], out: Path, cassettes: Path, *args: Any, **kw: Any
+    ) -> Diagnosis:
+        seen.update(kw)
+        return Diagnosis(agent="a", status="no_fault")
+
+    monkeypatch.setattr(suite.cli, "run", run)
+    monkeypatch.setattr(suite, "git_describe", lambda: "abc")
+    AGENTS[name](ALERT, agent_dir(tmp_path, name))
+    assert seen.get("telemetry") == backend

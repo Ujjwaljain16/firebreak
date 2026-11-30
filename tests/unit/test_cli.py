@@ -2,7 +2,9 @@ from datetime import UTC, datetime
 
 import pytest
 
-from firebreak.api.cli import incident_window, main
+from firebreak.api.cli import _telemetry, incident_window, main  # pyright: ignore[reportPrivateUsage]
+from firebreak.tools.mcp_telemetry import McpPrometheus
+from firebreak.tools.telemetry import Prometheus, Window
 
 STARTED = datetime(2026, 11, 25, 18, 52, 49, tzinfo=UTC).timestamp()
 ALERT = {"alerts": [{"startsAt": "2026-11-25T18:52:49Z"}, {"startsAt": "2026-11-25T18:53:30Z"}]}
@@ -29,3 +31,15 @@ def test_the_window_is_in_whole_seconds() -> None:
 def test_investigate_needs_an_alert() -> None:
     with pytest.raises(SystemExit):
         main(["investigate"])
+
+
+async def test_the_telemetry_backend_can_be_chosen_per_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FIREBREAK_TELEMETRY", "native")
+    window = Window(STARTED - 600, STARTED)
+    async with _telemetry(window, STARTED - 120, "mcp") as ctx:
+        assert isinstance(ctx.prometheus, McpPrometheus)
+    async with _telemetry(window, STARTED - 120) as ctx:
+        assert isinstance(ctx.prometheus, Prometheus)
+    with pytest.raises(ValueError, match="native or mcp"):
+        async with _telemetry(window, STARTED - 120, "grpc"):
+            pass

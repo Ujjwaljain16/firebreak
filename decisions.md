@@ -965,6 +965,24 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Checked:** contract tests replay recorded HTTP and MCP responses for each method (`tests/fixtures/mcp`, recorded by `tests/fixtures/record_mcp.py`). A live test (`tests/integration/test_mcp_parity.py`) compares the summaries of metrics, logs, traces and deploys from both backends on a scenario's telemetry. Both traces are fetched by the same ids, since two searches can pick different traces.
 - **Revisit when:** a newer mcp-grafana keeps status messages or nanosecond times (drop the extra call), or the parity eval finds a difference these don't explain.
 
+## D-076: The gym-control MCP server: stdio, its own manifest, the eval runner as its client
+- **Date:** 2026-11-30 · **Status:** Accepted
+- **Context:** M5.3. The eval runner drove the gym by running the `gym_control` CLI in the gym's environment. The server must be reachable by the eval runner and never by the worker, since one of its tools reveals what broke.
+- **Decision:**
+  1. **It lives in the gym workspace** (`gym_control.mcp_server`), with `mcp` added to the gym-control package at the root's version. Firebreak still never imports gym_control (D-037).
+  2. **stdio, not HTTP.** The only client is the process that starts the server, so there's no port for anything else on the machine to call and no token to manage. Grafana's server is HTTP because it's a shared container; this one has a single user.
+  3. **Six tools:** `run_scenario`, `status`, `reset`, `deploy`, `end` and `ground_truth`.
+     - `run_scenario` returns the run record and its id, never the ground truth.
+     - `ground_truth` takes a run id matching the runner's directory names, never a path, and scenario ids are checked the same way.
+     - Failures the caller should read (a drift refusal, an unknown scenario) are raised as `ToolError`, since the SDK hides the text of any other exception.
+  4. **Its own manifest, `config/eval.manifest.toml`,** with a new side-effect class, `gym`. `McpTools.join` now takes the classes a client allows: the default is reads only, and the eval runner adds `gym`. A missing or re-shaped tool stops an eval before any run starts. The worker's manifest has no gym-control entry, and only `evals/gym.py` reads the eval manifest. Tests check both.
+  5. **The eval runner is its first client.** `run_scenario` and `end` go through it, one server per call (about 3 s to start, against minutes per run).
+     - The scorer still reads `ground_truth.json` from disk, so old runs can be rescored with no gym running.
+     - Nothing calls the `ground_truth` tool yet. It's there for a runner that doesn't share the gym's disk, such as a remote gym.
+  6. Gym-side async tests use anyio's pytest plugin, which comes with `mcp`, rather than a new test dependency.
+- **Alternatives:** an HTTP server in compose (a listening port that needs a token, for one caller); scoring through the `ground_truth` tool (rescoring would need the gym up).
+- **Revisit when:** the gym runs somewhere other than the eval runner's machine.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

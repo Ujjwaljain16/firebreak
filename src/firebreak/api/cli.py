@@ -8,6 +8,7 @@ FIREBREAK_MODEL_PROFILE and replay from FIREBREAK_CASSETTES (decisions.md D-047)
 import argparse
 import asyncio
 import json
+import math
 import os
 import socket
 import sys
@@ -42,6 +43,8 @@ from firebreak.harness.remediation import Remediation
 from firebreak.harness.scheduler import LEASE_S, Run, Worker
 from firebreak.harness.tool_gateway import EvidenceSink, ToolGateway
 from firebreak.tools.actions import GymDeployer, PrometheusProbe
+from firebreak.tools.mcp_client import load_manifest
+from firebreak.tools.mcp_telemetry import McpLoki, McpPrometheus, McpTempo, grafana_mcp
 from firebreak.tools.specs import READ_TOOLS, ToolContext
 from firebreak.tools.telemetry import Loki, Prometheus, Tempo, Window
 
@@ -56,21 +59,35 @@ PIVOT_BEFORE_ALERT_S = 120  # logs first seen after this count as new (D-048)
 
 
 def incident_window(alert: dict[str, Any], now: float) -> tuple[Window, float]:
-    started = min(
-        datetime.fromisoformat(a["startsAt"]).timestamp() for a in alert.get("alerts", [])
+    # Whole seconds, since Grafana's MCP server takes nothing finer, so both backends ask the same
+    started = math.floor(
+        min(datetime.fromisoformat(a["startsAt"]).timestamp() for a in alert.get("alerts", []))
     )
-    window = Window(started - LOOKBACK_S, min(now, started + LOOKAHEAD_S))
+    window = Window(started - LOOKBACK_S, min(math.floor(now), started + LOOKAHEAD_S))
     return window, started - PIVOT_BEFORE_ALERT_S
 
 
-def _telemetry(client: httpx.AsyncClient, window: Window, pivot: float) -> ToolContext:
-    return ToolContext(
-        Prometheus(client, os.environ.get("FIREBREAK_PROMETHEUS_URL", "http://127.0.0.1:9090")),
-        Loki(client, os.environ.get("FIREBREAK_LOKI_URL", "http://127.0.0.1:3100")),
-        Tempo(client, os.environ.get("FIREBREAK_TEMPO_URL", "http://127.0.0.1:3200")),
-        window,
-        pivot,
-    )
+@asynccontextmanager
+async def _telemetry(window: Window, pivot: float) -> AsyncGenerator[ToolContext]:
+    """The telemetry backends, over HTTP or through Grafana's MCP server (FIREBREAK_TELEMETRY)."""
+    backend = os.environ.get("FIREBREAK_TELEMETRY", "native")
+    if backend == "mcp":
+        url = os.environ.get("FIREBREAK_GRAFANA_MCP_URL", "http://127.0.0.1:8091/mcp")
+        token = os.environ.get("FIREBREAK_GRAFANA_MCP_TOKEN", "gym-dev-mcp-token")
+        manifest = load_manifest(CONFIG / "tools.manifest.toml")
+        async with grafana_mcp(url, token, manifest) as tools:
+            yield ToolContext(McpPrometheus(tools), McpLoki(tools), McpTempo(tools), window, pivot)
+        return
+    if backend != "native":
+        raise ValueError(f"FIREBREAK_TELEMETRY must be native or mcp, not {backend!r}")
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        yield ToolContext(
+            Prometheus(client, os.environ.get("FIREBREAK_PROMETHEUS_URL", "http://127.0.0.1:9090")),
+            Loki(client, os.environ.get("FIREBREAK_LOKI_URL", "http://127.0.0.1:3100")),
+            Tempo(client, os.environ.get("FIREBREAK_TEMPO_URL", "http://127.0.0.1:3200")),
+            window,
+            pivot,
+        )
 
 
 async def run(
@@ -89,8 +106,7 @@ async def run(
         Cassettes.from_env(cassettes),
         Prices.load(CONFIG / "prices.toml"),
     )
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        ctx = _telemetry(client, window, pivot)
+    async with _telemetry(window, pivot) as ctx:
         tools = ToolGateway(READ_TOOLS, ctx, JsonlSink[Evidence](out / "evidence.jsonl"))
         try:
             if not multi_agent:
@@ -120,13 +136,13 @@ async def live_gateways(
         Cassettes.from_env(REPO_ROOT / "evals" / "cassettes" / run.id),
         Prices.load(CONFIG / "prices.toml"),
     )
-    async with httpx.AsyncClient(timeout=30.0) as client:
+    async with _telemetry(window, pivot) as ctx:
         try:
             yield (
                 model,
                 ToolGateway(
                     READ_TOOLS,
-                    _telemetry(client, window, pivot),
+                    ctx,
                     evidence,
                     prior=prior,
                     tag=graph_tag,

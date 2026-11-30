@@ -19,6 +19,13 @@ def test_the_window_never_reaches_past_now() -> None:
     assert window.end == STARTED + 30
 
 
+def test_the_window_is_in_whole_seconds() -> None:
+    # Grafana's MCP server only takes whole seconds; both backends must ask about the same window
+    alert = {"alerts": [{"startsAt": "2026-11-25T18:52:49.751296Z"}]}
+    window, pivot = incident_window(alert, now=STARTED + 30.6)
+    assert (window.start, window.end, pivot) == (STARTED - 600, STARTED + 30, STARTED - 120)
+
+
 def test_investigate_needs_an_alert() -> None:
     with pytest.raises(SystemExit):
         main(["investigate"])

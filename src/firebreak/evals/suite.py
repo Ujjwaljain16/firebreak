@@ -1,8 +1,8 @@
 """Run a scenario suite against an agent and report the scores.
 
-The gym is driven through its own environment (`uv run --directory gym ...`): Firebreak cannot
-import gym_control, by design (decisions.md D-037). An agent sees only `alert.json` and live
-telemetry; `ground_truth.json` is read by the scorer alone.
+The gym is driven through its MCP server, which runs in the gym's own environment: Firebreak
+cannot import gym_control, by design (decisions.md D-037, D-076). An agent sees only
+`alert.json` and live telemetry; `ground_truth.json` is read by the scorer alone.
 """
 
 import asyncio
@@ -23,6 +23,7 @@ import httpx
 from firebreak.api import cli
 from firebreak.baselines import graph_walk, heuristic
 from firebreak.domain.diagnosis import Diagnosis
+from firebreak.evals import gym
 from firebreak.evals.report import render, render_comparison
 from firebreak.evals.scoring import RunScore, load_run, summarise
 from firebreak.graph.investigator import InvestigationError
@@ -149,29 +150,17 @@ def scenario_ids(suite: str) -> list[str]:
 
 
 def _run(argv: list[str], cwd: Path | None = None) -> str:
-    # The gym has its own venv; an inherited VIRTUAL_ENV only makes uv warn
-    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
-    result = subprocess.run(  # noqa: S603 - argv built from constants and validated ids
-        argv, capture_output=True, text=True, check=True, env=env, cwd=cwd
+    result = subprocess.run(  # noqa: S603 - argv built from constants
+        argv, capture_output=True, text=True, check=True, cwd=cwd
     )
     return result.stdout
 
 
-def _gym_control(*args: str) -> str:
-    uv = shutil.which("uv")
-    if uv is None:
-        raise RuntimeError("uv not found on PATH")
-    base = [uv, "run", "--directory", str(GYM_DIR), "--frozen", "--all-packages"]
-    return _run([*base, "python", "-m", "gym_control", *args])
-
-
 def run_scenario(scenario_id: str, allow_drift: bool, hold: bool = False) -> Path:
-    args = ["run", scenario_id]
-    if allow_drift:
-        args.append("--allow-drift")
-    if hold:
-        args.append("--hold")
-    return Path(json.loads(_gym_control(*args))["out_dir"])
+    record = gym.call(
+        "run_scenario", {"scenario_id": scenario_id, "allow_drift": allow_drift, "hold": hold}
+    )
+    return Path(record["out_dir"])
 
 
 def agent_dir(run_dir: Path, agent: str) -> Path:
@@ -260,7 +249,7 @@ def run_suite(
                     diagnose_run(run_dir, chosen[name], agent_dir(run_dir, name))
             finally:
                 if hold:  # the incident was left live for the agents to fix; now clean up
-                    _gym_control("end")
+                    gym.call("end", {})
             run_dirs.append(run_dir)
     reports = [write_report(suite, name, k, run_dirs) for name in agents]
     if len(agents) > 1:

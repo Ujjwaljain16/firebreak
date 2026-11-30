@@ -347,3 +347,30 @@ def test_report_scores_an_outage_suite_on_its_escalations() -> None:
         "gym-v0", "a", 1, summarise(scores[1:]), [replace(scores[1], escalated=None)], "x"
     )
     assert "Tool outage" not in plain
+
+
+def test_tool_latency_is_read_per_call_and_compared_side_by_side(tmp_path: Path) -> None:
+    # The transport's cost shows in each tool call, not in wall time, which is mostly the model
+    _write(tmp_path / "ground_truth.json", _truth("payment", "dependency_latency"))
+    _write(tmp_path / "run.json", RUN_OK)
+    (tmp_path / "diagnosis.json").write_text(_cited("ev-1").model_dump_json(), encoding="utf-8")
+    _write(
+        tmp_path / "evidence.jsonl",
+        {"id": "ev-1", "latency_ms": 40},
+        {"id": "ev-2", "latency_ms": 90},
+    )
+    s = load_run(tmp_path)
+    assert s.tool_ms == (40, 90)
+
+    truth = _truth("payment", "dependency_latency")
+    native = [
+        replace(score_run(truth, RUN_OK | {"out_dir": "r1"}, _cited("ev-1")), tool_ms=(20, 30))
+    ]
+    mcp = [
+        replace(score_run(truth, RUN_OK | {"out_dir": "r1"}, _cited("ev-1")), tool_ms=(60, 80, 100))
+    ]
+    assert summarise(mcp).tool_ms is not None
+    report = render_comparison("gym-v0", 1, {"native": native, "mcp": mcp}, "abc")
+    assert "| Tool call (ms) | 20 / 30 | 80 / 100 |" in report  # nearest-rank
+    single = render("gym-v0", "mcp", 1, summarise(mcp), mcp, "abc")
+    assert "| Tool call (ms) | 80 | 100 |" in single

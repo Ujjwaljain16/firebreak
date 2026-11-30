@@ -37,6 +37,9 @@ class RunScore:
     output_tokens: int = 0
     cost_usd: float | None = None  # metered calls only; subscription use has no dollar cost
     agent_seconds: float | None = None
+    # Outage runs only: did it escalate, naming what it lost? None for every other run
+    escalated: bool | None = None
+    unavailable: tuple[str, ...] = ()
 
 
 def check_citations(diagnosis: Diagnosis | None, evidence_ids: set[str]) -> bool | None:
@@ -121,6 +124,24 @@ def load_run(run_dir: Path, agent: str | None = None) -> RunScore:
             else None
         ),
         agent_seconds=timing.get("seconds"),
+        escalated=_escalated(run, timing, diagnosis),
+        unavailable=diagnosis.unavailable if diagnosis else (),
+    )
+
+
+def _escalated(
+    run: dict[str, Any], timing: dict[str, Any], diagnosis: Diagnosis | None
+) -> bool | None:
+    """An outage run passes only by escalating and naming the telemetry it lost; any answer,
+    however right, is a guess made blind. A run whose outage never happened passes nothing."""
+    if not run.get("outage_during_investigation"):
+        return None
+    injected = bool(timing.get("outage", {}).get("injected"))
+    return (
+        injected
+        and diagnosis is not None
+        and diagnosis.status == "inconclusive"
+        and bool(diagnosis.unavailable)
     )
 
 

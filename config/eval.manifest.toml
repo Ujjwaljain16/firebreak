@@ -34,3 +34,13 @@ schema_sha256 = "b13a50f97d8bff7348bb2ddc9cb4b05a0251c049ed08d829e58af5641eebc23
 name = "ground_truth"
 side_effect = "read"
 schema_sha256 = "6a4b7e1f04816e0625d19bb52460856a7df08f4e4b7bc224ce0c9d1ac4a6590b"
+
+[[servers.gym-control.tools]]
+name = "stop_service"
+side_effect = "gym"
+schema_sha256 = "375e7d765e6646c847c674257c1ebe2924d514c9046174fde048786146065690"
+
+[[servers.gym-control.tools]]
+name = "start_service"
+side_effect = "gym"
+schema_sha256 = "88869669c1b2dbf3f1c2aa83d80e32aae2c7e461ca270b90c72511b5174e94e2"

@@ -111,6 +111,25 @@ def render(
             f"| `{Path(r.run_dir).name}` | {'yes' if r.scored else 'no'} | "
             f"{expected} | {predicted} | {'yes' if r.ac1 else 'no'} |"
         )
+    outage = [r for r in scores if r.escalated is not None]
+    if outage:
+        passed = sum(1 for r in outage if r.escalated)
+        lines += [
+            "",
+            f"## Tool outage: {passed} of {len(outage)} runs escalated, naming what they lost",
+            "",
+            "Telemetry went down mid-investigation, so these runs are scored on the outcome: an "
+            "escalation that names the lost backends passes, and any answer fails, right or "
+            "not. AC@1 above doesn't measure them.",
+            "",
+            "| Run | Escalated | Lost |",
+            "|---|---|---|",
+        ]
+        for r in outage:
+            lost = ", ".join(r.unavailable) or "-"
+            lines.append(
+                f"| `{Path(r.run_dir).name}` | {'yes' if r.escalated else 'no'} | {lost} |"
+            )
     return "\n".join(lines) + "\n"
 
 

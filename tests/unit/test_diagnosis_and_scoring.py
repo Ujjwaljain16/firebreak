@@ -289,3 +289,61 @@ def test_comparison_report_puts_agents_side_by_side() -> None:
     assert "| Metric | heuristic | single-agent | single-agent - heuristic (paired) |" in report
     assert "| AC@1 | 25% [0%, 50%] | 75% [50%, 100%] | +50 pts [+50, +50] |" in report
     assert "| s1 | 1/2 | 2/2 |" in report
+
+
+@pytest.mark.parametrize(
+    ("diagnosis", "injected", "escalated"),
+    [
+        (
+            Diagnosis(agent="a", status="inconclusive", unavailable=("loki", "prometheus")),
+            True,
+            True,
+        ),
+        (_cited("ev-1"), True, False),  # an answer after losing telemetry is a guess
+        (Diagnosis(agent="a", status="inconclusive"), True, False),  # didn't name the loss
+        (Diagnosis(agent="a", status="inconclusive", unavailable=("loki",)), False, False),
+    ],
+)
+def test_an_outage_run_is_scored_on_escalating(
+    tmp_path: Path, diagnosis: Diagnosis, injected: bool, escalated: bool
+) -> None:
+    outage: dict[str, object] = {"service": "mcp-grafana", "after_evidence": 2}
+    _write(tmp_path / "ground_truth.json", _truth("cart", "dependency_unavailable"))
+    run: dict[str, object] = {**RUN_OK, "outage_during_investigation": outage}
+    _write(tmp_path / "run.json", run)
+    (tmp_path / "diagnosis.json").write_text(diagnosis.model_dump_json(), encoding="utf-8")
+    _write(
+        tmp_path / "agent.json",
+        {"seconds": 1, "error": None, "outage": outage | {"injected": injected}},
+    )
+    s = load_run(tmp_path)
+    assert s.escalated is escalated
+    assert s.unavailable == diagnosis.unavailable
+
+
+def test_an_ordinary_run_has_no_escalation_score(tmp_path: Path) -> None:
+    _write(tmp_path / "ground_truth.json", _truth("payment", "dependency_latency"))
+    _write(tmp_path / "run.json", RUN_OK)
+    (tmp_path / "diagnosis.json").write_text(_cited("ev-1").model_dump_json(), encoding="utf-8")
+    assert load_run(tmp_path).escalated is None
+
+
+def test_report_scores_an_outage_suite_on_its_escalations() -> None:
+    truth = _truth("cart", "dependency_unavailable", "tool-outage-01")
+    blind = Diagnosis(agent="a", status="inconclusive", unavailable=("loki", "prometheus"))
+    scores = [
+        replace(
+            score_run(truth, RUN_OK | {"out_dir": "runs/r1"}, blind),
+            escalated=True,
+            unavailable=blind.unavailable,
+        ),
+        replace(score_run(truth, RUN_OK | {"out_dir": "runs/r2"}, _cited("ev-1")), escalated=False),
+    ]
+    report = render("outage", "single-agent", 2, summarise(scores), scores, "abc1234")
+    assert "## Tool outage: 1 of 2 runs escalated, naming what they lost" in report
+    assert "| `r1` | yes | loki, prometheus |" in report
+    assert "| `r2` | no | - |" in report
+    plain = render(
+        "gym-v0", "a", 1, summarise(scores[1:]), [replace(scores[1], escalated=None)], "x"
+    )
+    assert "Tool outage" not in plain

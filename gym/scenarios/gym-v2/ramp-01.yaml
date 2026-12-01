@@ -1,0 +1,44 @@
+id: ramp-01
+description: >
+  Payment's database link degrades in two steps. Between them, a campaign doubles the traffic.
+  The alert fires after the traffic jump, but checkouts were already getting slower before it.
+load:
+  rps: 20
+  seed: 505
+timeline:
+  - at_s: 60
+    role: cause
+    fault:
+      kind: toxic
+      proxy: payment-to-postgres
+      type: latency
+      attributes: { latency: 40, jitter: 5 }
+  - at_s: 150
+    role: red_herring
+    fault: { kind: load, rps: 40, seed: 505 }
+  - at_s: 180
+    role: cause
+    fault:
+      kind: toxic
+      proxy: payment-to-postgres
+      type: latency
+      stream: upstream
+      attributes: { latency: 60, jitter: 5 }
+alert:
+  name: GatewayCheckoutSlow
+  expr: >-
+    histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_name="gateway",http_route="/api/checkout"}[1m]))) > 0.3
+  for_s: 30
+  severity: warning
+  service: gateway
+  summary: p95 latency of POST /api/checkout at the gateway is above 300 ms
+  timeout_s: 360
+ground_truth:
+  root_cause_service: payment
+  fault_class: dependency_latency
+  root_cause_component: payment-db
+  notes: >
+    The latency starts rising 90 s before the traffic doubles and steps up again after it. The
+    extra traffic is real and handled; payment's slower INSERTs are the cause.
+observe_after_alert_s: 60
+tags: [latency, red_herring, gradual]

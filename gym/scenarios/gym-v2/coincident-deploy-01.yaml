@@ -1,0 +1,37 @@
+id: coincident-deploy-01
+description: >
+  Cart's store link slows down in the same second a routine checkout release goes out. Checkouts
+  get slower right after the release, which lines up perfectly; but the release changes nothing,
+  and the extra time is spent in cart.
+load:
+  rps: 20
+  seed: 404
+timeline:
+  - at_s: 120
+    role: cause
+    fault:
+      kind: toxic
+      proxy: cart-to-redis
+      type: latency
+      attributes: { latency: 80, jitter: 10 }
+  - at_s: 120
+    role: red_herring
+    fault: { kind: deploy, service: checkout, version: "1.4.2" }
+alert:
+  name: GatewayCheckoutSlow
+  expr: >-
+    histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_name="gateway",http_route="/api/checkout"}[1m]))) > 0.2
+  for_s: 30
+  severity: warning
+  service: gateway
+  summary: p95 latency of POST /api/checkout at the gateway is above 200 ms
+  timeout_s: 240
+ground_truth:
+  root_cause_service: cart
+  fault_class: dependency_latency
+  root_cause_component: cart-redis
+  notes: >
+    Checkout reads and clears the cart, each now about 80 ms slower in Redis. Checkout 1.4.2 is
+    behaviourally identical to 1.4.0; its own work is unchanged.
+observe_after_alert_s: 60
+tags: [latency, red_herring, deploy_decoy]

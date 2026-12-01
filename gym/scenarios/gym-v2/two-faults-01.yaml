@@ -1,0 +1,43 @@
+id: two-faults-01
+description: >
+  Two unrelated things go wrong within a minute. Payment's database link slows first, so the
+  checkouts that get through take longer. Then cart's store starts failing a share of reads and
+  writes, and adding to cart, viewing carts and checking out fail loudly at the gateway. The cart
+  errors explain the alert; they don't explain the slower checkouts.
+load:
+  rps: 20
+  seed: 202
+timeline:
+  - at_s: 80
+    role: cause
+    fault:
+      kind: toxic
+      proxy: payment-to-postgres
+      type: latency
+      attributes: { latency: 40, jitter: 5 }
+  - at_s: 100
+    role: cause
+    fault: { kind: flags, service: cart, flags: { error_rate: 0.3 } }
+alert:
+  name: GatewayErrorRateHigh
+  expr: >-
+    sum(rate(http_server_request_duration_seconds_count{service_name="gateway",http_response_status_code=~"5.."}[1m]))
+    / sum(rate(http_server_request_duration_seconds_count{service_name="gateway"}[1m])) > 0.15
+  for_s: 30
+  severity: critical
+  service: gateway
+  summary: More than 15% of gateway requests are failing with 5xx
+  timeout_s: 240
+ground_truth:
+  root_cause_service: cart
+  fault_class: dependency_unavailable
+  root_causes:
+    - { service: cart, fault_class: dependency_unavailable }
+    - { service: payment, fault_class: dependency_latency, component: payment-db }
+  notes: >
+    Cart fails about 30% of its requests with a store error, which is the alert. Separately,
+    payment's database round trips are about 40 ms slower, so successful checkouts are slower.
+    Fixing cart alone leaves checkout slow. (A first trial at 120 ms made payment's latency
+    louder than cart's errors: p95 19 ms -> 474 ms.)
+observe_after_alert_s: 60
+tags: [multi_cause, errors, latency]

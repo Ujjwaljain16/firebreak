@@ -1,0 +1,29 @@
+id: intermittent-01
+description: >
+  Payment's card processor starts failing a small share of charges. Most checkouts succeed, p50
+  latency doesn't move and most traces look healthy, but about one checkout in twenty fails.
+load:
+  rps: 20
+  seed: 303
+timeline:
+  - at_s: 90
+    role: cause
+    fault: { kind: flags, service: payment, flags: { error_rate: 0.05 } }
+alert:
+  name: GatewayCheckoutErrors
+  expr: >-
+    sum(rate(http_server_request_duration_seconds_count{service_name="gateway",http_route="/api/checkout",http_response_status_code=~"5.."}[1m]))
+    / sum(rate(http_server_request_duration_seconds_count{service_name="gateway",http_route="/api/checkout"}[1m])) > 0.03
+  for_s: 60
+  severity: warning
+  service: gateway
+  summary: More than 3% of POST /api/checkout requests at the gateway are failing with 5xx
+  timeout_s: 300
+ground_truth:
+  root_cause_service: payment
+  fault_class: dependency_unavailable
+  notes: >
+    About 5% of charges fail with a processor error; checkout turns each into a 502. The error
+    traces are rare but every one ends in payment.
+observe_after_alert_s: 60
+tags: [intermittent, errors]

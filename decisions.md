@@ -1025,6 +1025,29 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   4. **Per-cause recall:** each run records `causes_found` (true causes in its top three), and each scenario reports the share of runs that found each cause. Both reports add a "Causes found" table only when a suite has a multi-cause scenario; it shows which cause was missed, which AC@3 alone can't.
   5. **Older run records** have no `root_causes`; the scorer falls back to the one cause. Re-scoring all 160 recorded agent runs gave byte-identical reports before and after the change.
 
+## D-080: gym-v2's first four scenarios, and where the research designs had to change
+- **Date:** 2026-12-01 · **Status:** Accepted
+- **Context:** G2.2 builds the gym-v2 scenarios from `docs/research/adaptive-escalation-and-gym-v2.md`, each aimed at a way a single pass goes wrong. Each must pass G1 (the cause is in what the tools return) and G3 (no leaks), with both rule baselines recorded. G2 (rules must fail) doesn't apply: gym-v2 tests the agent's own failure modes, and a rule that ranks every anomalous service isn't fooled by "stopping at the first cause".
+- **Decision:** suite `gym/scenarios/gym-v2/` with four scenarios:
+  - **`two-faults-01`** (two causes, D-079): payment's database link +40 ms at 80 s, then cart failing 30% of requests at 100 s. The alert is the gateway's 5xx rate. *Changed from the note:* cart's Redis fully down would have hidden payment entirely, because checkout reads the cart before it charges, so no checkout would reach payment. Cart's `error_rate` flag fails a share of requests instead. *Tuned:* a first trial at +120 ms made payment louder than cart (p95 19 → 474 ms); at +40 ms it's 19 → 237 ms against cart's 5.8 errors/s.
+  - **`intermittent-01`:** payment's processor fails 5% of charges; alert at 3% of checkouts failing, held 60 s. *Changed from the note:* Toxiproxy decides `toxicity` per connection, and payment keeps 4–10 long-lived pooled connections, so a 10% timeout toxic would leave every connection healthy in about two runs of three (0.9⁴). Payment's `error_rate` flag fails individual charges instead.
+  - **`coincident-deploy-01`:** cart's Redis link +80 ms in the same second as a benign checkout 1.4.2 release.
+  - **`ramp-01`:** payment's database link +40 ms at 60 s and +60 ms more at 180 s, with traffic doubling at 150 s. Toxics are named by type and direction, so one link takes two latency steps at most.
+  - **Dropped: `shared-dependency-01`.** Checkout has no database, so no fault in this gym hurts two services through a shared dependency. It needs a gym change first.
+- **Gate evidence:**
+  - **Alerts:** all four fire after their causes are in place (164–220 s).
+  - **G1:** one oracle test per scenario on captured fixtures (`tests/unit/test_normalize_golden.py`):
+    - two-faults: cart's new store errors *and* payment as the top p95 changer, with slow traces ending in its INSERT;
+    - intermittent: payment errors at about 4% of its requests, with payment's and checkout's p95 unchanged;
+    - coincident-deploy: cart the top p95 changer, within 30 s of the release;
+    - ramp: payment's p95 change point about 140 s before the alert, before the traffic rose.
+  - **G3:** the leak gate passes on the alerts and fixtures.
+- **Baselines** (k=1, unscored: the gym clock drifted −8%; `evals/reports/20261201T0951Z-gym-v2-baselines.md`): heuristic AC@1 2/4, graph walk 3/4. Both blamed cart on ramp-01, and the heuristic blamed checkout on intermittent-01. Both found both causes of two-faults-01.
+- **Gotchas:**
+  - Each scenario recreates the telemetry container, so a fixture must be captured right after its own run. Three fixtures therefore come from runs separate from the baseline runs.
+  - Two scenario runs must never overlap. One started from a shell `&` kept running unseen (Git Bash's `ps` doesn't list native Windows processes). The two runs collided on the same toxic, and one run's cleanup stopped the other's load. A lock in the runner would prevent it; noted, not built.
+- **Revisit when:** G2.4's pilot shows whether these scenarios open the gap (H1), or the gym gains a shared dependency.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

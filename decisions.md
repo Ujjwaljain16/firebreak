@@ -1048,6 +1048,16 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - Two scenario runs must never overlap. One started from a shell `&` kept running unseen (Git Bash's `ps` doesn't list native Windows processes). The two runs collided on the same toxic, and one run's cleanup stopped the other's load. A lock in the runner would prevent it; noted, not built.
 - **Revisit when:** G2.4's pilot shows whether these scenarios open the gap (H1), or the gym gains a shared dependency.
 
+## D-081: Routing signals on every run, judged offline by AUROC
+- **Date:** 2026-12-01 · **Status:** Accepted
+- **Context:** the adaptive single→team agent would escalate when the single agent's answer looks shaky (H3 in `docs/research/adaptive-escalation-and-gym-v2.md`). Which signal can tell that has to be measured on recorded runs before any router is built. G2.3 asks for the signals to be logged on every run.
+- **Decision:**
+  1. **Per-run signals** on `RunScore`, all read from records the agents already write: the top answer's confidence; its **margin** over the best rival *service* (a second hypothesis about the same service isn't a rival; with no rival, the margin is the confidence itself); steps used (model calls); an inconclusive ending; and a **hard failure**: `out_of_steps`, `no_submission`, or `blind` (escalated after losing telemetry).
+  2. **Running out of steps is its own error type,** `OutOfSteps`, and the eval runner records the failure kind in `agent.json`. Older records only have the message, so the scorer reads "no submission within" as out of steps.
+  3. **The analysis** (`evals routing`): each signal's AUROC for predicting a top-1 miss, ties counting half, with every signal oriented so higher means more doubtful. A run with no answer counts as maximally doubtful. The CI resamples whole scenarios, as the scorer does, skipping draws that hold only one kind of run. Only runs whose alert fired, and that aren't outage runs, count. Below 10 errors the report says it's a smoke test, not a result.
+  4. **Left for G2.4:** agreement across repeated single-agent runs and a Verifier check (both need new runs), and the risk–coverage and cost curves for H4 (they need the team's runs on the same incidents).
+- **First run on recorded data:** 46 single-agent runs over 8 scenarios, with 3 misses: two confident wrong answers (false-alarm-01 at 0.85, noisy-neighbour-01 at 0.65) and one bad-deploy-01 run that never submitted. The research note counted 44 of 46 right because it looked only at runs with a diagnosis. AUROCs were 0.64–0.67 with intervals spanning most of 0 to 1: three errors can't separate the signals, which is what gym-v2 is for.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

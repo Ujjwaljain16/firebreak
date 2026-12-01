@@ -366,6 +366,50 @@ def test_reports_show_per_cause_recall_only_for_multi_cause_scenarios() -> None:
     assert "Causes found" not in plain
 
 
+# Routing signals ---------------------------------------------------------------------------
+
+
+def test_the_margin_is_between_the_top_two_services() -> None:
+    def scored(*hyps: Hypothesis) -> RunScore:
+        d = Diagnosis(agent="a", status="diagnosed", hypotheses=hyps)
+        return score_run(_truth("payment", "dependency_latency"), RUN_OK, d)
+
+    s = scored(_hyp("payment", 0.7), _hyp("cart", 0.5))
+    assert (s.top_confidence, s.margin) == (0.7, pytest.approx(0.2))
+    # A second hypothesis about the same service isn't a rival
+    s = scored(_hyp("payment", 0.7), _hyp("payment", 0.6, "resource_exhaustion"), _hyp("cart", 0.1))
+    assert s.margin == pytest.approx(0.6)
+    assert scored(_hyp("payment", 0.8)).margin == pytest.approx(0.8)  # no rival at all
+    none = score_run(_truth(None, "no_fault"), RUN_OK, Diagnosis(agent="a", status="no_fault"))
+    assert (none.top_confidence, none.margin) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("agent", "diagnosis", "failure"),
+    [
+        ({"seconds": 1, "error": "x", "failure": "out_of_steps"}, None, "out_of_steps"),
+        # Records from before the failure kind was kept: read it from the message
+        ({"seconds": 1, "error": "no submission within 8 model calls"}, None, "out_of_steps"),
+        ({"seconds": 1, "error": "diagnosis rejected twice: x"}, None, "no_submission"),
+        (
+            {"seconds": 1, "error": None},
+            Diagnosis(agent="a", status="inconclusive", unavailable=("loki",)),
+            "blind",
+        ),
+        ({"seconds": 1, "error": None}, _cited("ev-1"), None),
+    ],
+)
+def test_a_hard_failure_is_read_from_the_agents_records(
+    tmp_path: Path, agent: dict[str, object], diagnosis: Diagnosis | None, failure: str | None
+) -> None:
+    _write(tmp_path / "ground_truth.json", _truth("payment", "dependency_latency"))
+    _write(tmp_path / "run.json", RUN_OK)
+    _write(tmp_path / "agent.json", agent)
+    if diagnosis is not None:
+        (tmp_path / "diagnosis.json").write_text(diagnosis.model_dump_json(), encoding="utf-8")
+    assert load_run(tmp_path).hard_failure == failure
+
+
 # Paired comparison ---------------------------------------------------------------------------
 
 

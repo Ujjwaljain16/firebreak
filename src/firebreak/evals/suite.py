@@ -27,8 +27,10 @@ from firebreak.baselines import graph_walk, heuristic
 from firebreak.domain.diagnosis import Diagnosis
 from firebreak.evals import gym
 from firebreak.evals.report import render, render_comparison
+from firebreak.evals.routing import render_routing
 from firebreak.evals.scoring import RunScore, load_run, summarise
 from firebreak.graph.investigator import InvestigationError
+from firebreak.graph.loop import OutOfSteps
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 GYM_DIR = REPO_ROOT / "gym"
@@ -260,12 +262,18 @@ def diagnose_run(run_dir: Path, agent: Agent, out: Path) -> Diagnosis | None:
     started = time.perf_counter()
     diagnosis: Diagnosis | None = None
     error: str | None = None
+    failure: str | None = None
     with outage:
         try:
             diagnosis = agent(alert, out)
         except InvestigationError as exc:
             error = str(exc)  # no diagnosis: the scorer counts the run as a miss
-    record: dict[str, Any] = {"seconds": round(time.perf_counter() - started, 1), "error": error}
+            failure = "out_of_steps" if isinstance(exc, OutOfSteps) else "no_submission"
+    record: dict[str, Any] = {
+        "seconds": round(time.perf_counter() - started, 1),
+        "error": error,
+        "failure": failure,
+    }
     if isinstance(outage, Outage):
         record["outage"] = {**(spec or {}), "injected": outage.injected}
     (out / "agent.json").write_text(json.dumps(record) + "\n", encoding="utf-8", newline="\n")
@@ -294,6 +302,15 @@ def write_report(suite: str, agent: str, k: int, run_dirs: list[Path]) -> Path:
     path.write_text(
         render(suite, agent, k, summary, scores, git_describe()), encoding="utf-8", newline="\n"
     )
+    return path
+
+
+def write_routing(suite: str, agent: str, run_dirs: list[Path]) -> Path:
+    """How well each routing signal predicts this agent's misses on these runs."""
+    scores = [load_run(d, agent) for d in run_dirs]
+    REPORTS.mkdir(parents=True, exist_ok=True)
+    path = REPORTS / f"{datetime.now(UTC):%Y%m%dT%H%MZ}-{suite}-routing-{agent}.md"
+    path.write_text(render_routing(agent, scores, git_describe()), encoding="utf-8", newline="\n")
     return path
 
 

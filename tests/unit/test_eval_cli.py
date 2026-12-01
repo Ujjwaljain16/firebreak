@@ -49,6 +49,18 @@ def test_score_with_one_agent_as_the_ci_workflow_calls_it(
     assert "| AC@1 | 100% |" in report.read_text(encoding="utf-8")
 
 
+def test_routing_writes_one_report_per_agent(tmp_path: Path, reports: Path) -> None:
+    runs = [
+        _run(tmp_path, "r1", "s1", {"single-agent": "payment"}),
+        _run(tmp_path, "r2", "s2", {"single-agent": "cart"}),
+    ]
+    argv = ["routing", "--suite", "gym-v2", "--agent", "single-agent", *map(str, runs)]
+    assert cli.main(argv) == 0
+    (report,) = reports.iterdir()
+    assert report.name.endswith("-gym-v2-routing-single-agent.md")
+    assert "1 errors in 2 runs" in report.read_text(encoding="utf-8")
+
+
 def test_compare_writes_one_paired_report(tmp_path: Path, reports: Path) -> None:
     runs = [
         _run(tmp_path, "r1", "s1", {"heuristic": "cart", "single-agent": "payment"}),

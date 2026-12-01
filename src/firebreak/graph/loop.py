@@ -20,6 +20,10 @@ class InvestigationError(Exception):
     """An agent's loop ended without an acceptable submission."""
 
 
+class OutOfSteps(InvestigationError):
+    """The step budget ran out before a submission."""
+
+
 @dataclass(frozen=True)
 class Submit[T]:
     """How an agent finishes: the tool it calls, and the check its payload must pass."""
@@ -122,4 +126,4 @@ async def tool_loop[T](
             )
         messages.append(user(results))
 
-    raise InvestigationError(f"no submission within {max_steps} model calls")
+    raise OutOfSteps(f"no submission within {max_steps} model calls")

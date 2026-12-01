@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from firebreak.domain.records import Evidence
 from firebreak.graph.investigator import SUBMIT, InvestigationError, investigate
+from firebreak.graph.loop import OutOfSteps
 from firebreak.harness.records import JsonlSink
 from firebreak.harness.tool_gateway import ToolGateway
 from firebreak.tools.specs import ToolContext, ToolSpec
@@ -153,7 +154,8 @@ async def test_a_reply_without_tools_is_nudged_once(tmp_path: Path) -> None:
 async def test_the_step_budget_ends_the_investigation(tmp_path: Path) -> None:
     looping = [calls(tool_use("lookup", {"service": f"s{i}"})) for i in range(4)]
     server = Server(*looping)
-    with pytest.raises(InvestigationError, match="4 model calls"):
+    # Its own type, so an eval can record running out of steps as a routing signal
+    with pytest.raises(OutOfSteps, match="4 model calls"):
         await investigate(ALERT, gateway(server, tmp_path), _tools(tmp_path), max_steps=4)
     # The last call was told to submit
     assert "submit" in json.dumps(server.bodies[-1]["messages"][-1]).lower()

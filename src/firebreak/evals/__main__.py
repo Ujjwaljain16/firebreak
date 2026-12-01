@@ -1,6 +1,7 @@
 """python -m firebreak.evals run --suite gym-v0 --agent heuristic [--agent single-agent] -k 5
 python -m firebreak.evals score --suite gym-v0 --agent heuristic -k 5 <run_dir>...
 python -m firebreak.evals compare --agent heuristic --agent single-agent [--name m2] <run_dir>...
+python -m firebreak.evals routing --suite gym-v2 --agent single-agent <run_dir>...
 
 With several --agent, each diagnoses every run (a paired comparison) and gets its own report.
 """
@@ -16,13 +17,14 @@ from firebreak.evals.suite import (
     scenario_ids,
     write_comparison,
     write_report,
+    write_routing,
 )
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="firebreak.evals")
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("run", "score", "compare"):
+    for name in ("run", "score", "compare", "routing"):
         cmd = sub.add_parser(name)
         cmd.add_argument("--suite", default="gym-v0")
         cmd.add_argument("--agent", action="append", choices=sorted(AGENTS))
@@ -51,6 +53,7 @@ def main(argv: list[str] | None = None) -> int:
         "--name", help="Report file name (default: <suite>-comparison)"
     )
     sub.choices["compare"].add_argument("run_dirs", nargs="+", type=Path)
+    sub.choices["routing"].add_argument("run_dirs", nargs="+", type=Path)
     args = parser.parse_args(argv)
 
     if args.command == "run" and args.list:
@@ -71,6 +74,8 @@ def main(argv: list[str] | None = None) -> int:
         if len(agents) < 2:
             parser.error("compare needs at least two --agent (the first is the baseline)")
         reports = [write_comparison(args.suite, agents, args.k, args.run_dirs, args.name)]
+    elif args.command == "routing":
+        reports = [write_routing(args.suite, a, args.run_dirs) for a in agents]
     else:
         reports = [write_report(args.suite, a, args.k, args.run_dirs) for a in agents]
     sys.stdout.write("".join(f"{r}\n" for r in reports))

@@ -12,6 +12,7 @@ from firebreak.evals import suite
 from firebreak.evals.scoring import load_run
 from firebreak.evals.suite import AGENTS, agent_dir, diagnose_run
 from firebreak.graph.investigator import InvestigationError
+from firebreak.graph.loop import OutOfSteps
 
 ALERT = {"alerts": [{"startsAt": "2026-11-25T18:52:49Z"}]}
 
@@ -48,6 +49,24 @@ def test_a_failed_investigation_is_recorded_and_scores_as_a_miss(tmp_path: Path)
     assert not (out / "diagnosis.json").exists()
     record = json.loads((out / "agent.json").read_text("utf-8"))
     assert record["error"] == "diagnosis rejected twice: hypothesis 0 cites ev-x"
+
+
+@pytest.mark.parametrize(
+    ("error", "failure"),
+    [
+        (OutOfSteps("no submission within 8 model calls"), "out_of_steps"),
+        (InvestigationError("diagnosis rejected twice: x"), "no_submission"),
+    ],
+)
+def test_how_an_investigation_failed_is_recorded(
+    tmp_path: Path, error: InvestigationError, failure: str
+) -> None:
+    def agent(alert: dict[str, Any], records: Path) -> Diagnosis:
+        raise error
+
+    out = agent_dir(_run_dir(tmp_path), "a")
+    diagnose_run(tmp_path, agent, out)
+    assert json.loads((out / "agent.json").read_text("utf-8"))["failure"] == failure
 
 
 def test_a_run_without_an_alert_is_not_diagnosed(tmp_path: Path) -> None:

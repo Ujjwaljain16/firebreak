@@ -44,6 +44,11 @@ class RunScore:
     # Every true cause as (service, fault class), and those the top three named
     expected_causes: tuple[tuple[str, str], ...] = ()
     causes_found: tuple[str, ...] = ()
+    # Signals a router could use to send a run on to the team (gym-v2 research): the top
+    # answer's confidence, its lead over the best rival service, and how the run failed, if it did
+    top_confidence: float | None = None
+    margin: float | None = None
+    hard_failure: str | None = None  # "out_of_steps", "no_submission" or "blind"
 
     @property
     def expected_services(self) -> tuple[str, ...]:
@@ -81,6 +86,29 @@ def _ac_at(k: int, predicted: tuple[str, ...], causes: dict[str, str]) -> bool:
     return len(causes.keys() & set(predicted[:k])) >= min(k, len(causes))
 
 
+def _confidence_and_margin(diagnosis: Diagnosis | None) -> tuple[float | None, float | None]:
+    """Hypotheses are ranked, so each service's first is its best; a second hypothesis about
+    the same service isn't a rival."""
+    if diagnosis is None or not diagnosis.hypotheses:
+        return None, None
+    best: dict[str, float] = {}
+    for h in diagnosis.hypotheses:
+        best.setdefault(h.service, h.confidence)
+    top, *rest = best.values()
+    return top, top - (rest[0] if rest else 0.0)
+
+
+def _hard_failure(timing: dict[str, Any], diagnosis: Diagnosis | None) -> str | None:
+    if failure := timing.get("failure"):
+        return str(failure)
+    if error := timing.get("error"):
+        # Records from before the failure kind was kept
+        return "out_of_steps" if "no submission within" in str(error) else "no_submission"
+    if diagnosis is not None and diagnosis.unavailable:
+        return "blind"
+    return None
+
+
 def score_run(truth: dict[str, Any], run: dict[str, Any], diagnosis: Diagnosis | None) -> RunScore:
     gt: dict[str, Any] = truth["ground_truth"]
     expected: str | None = gt["root_cause_service"]
@@ -90,6 +118,7 @@ def score_run(truth: dict[str, Any], run: dict[str, Any], diagnosis: Diagnosis |
     status = "none"
     predicted: tuple[str, ...] = ()
     found: tuple[str, ...] = ()
+    top_confidence, margin = _confidence_and_margin(diagnosis)
     ac1 = ac3 = class_ok = False
     # No alert means no incident was handed to the agent: it counts as a miss, never skipped
     if run["outcome"] == "alert_fired" and diagnosis is not None:
@@ -120,6 +149,8 @@ def score_run(truth: dict[str, Any], run: dict[str, Any], diagnosis: Diagnosis |
         fault_class_ok=class_ok,
         expected_causes=tuple(causes.items()),
         causes_found=found,
+        top_confidence=top_confidence,
+        margin=margin,
     )
 
 
@@ -158,6 +189,7 @@ def load_run(run_dir: Path, agent: str | None = None) -> RunScore:
         agent_seconds=timing.get("seconds"),
         escalated=_escalated(run, timing, diagnosis),
         unavailable=diagnosis.unavailable if diagnosis else (),
+        hard_failure=_hard_failure(timing, diagnosis),
     )
 
 

@@ -178,6 +178,72 @@ def test_timeout_mismatch_the_errors_point_one_hop_down() -> None:
     assert _top(out, "p95_by_service") != "cart"
 
 
+def _changes(out: dict[str, Any], metric: str) -> dict[str, dict[str, float]]:
+    return {r["service_name"]: r["change"] for r in out["metrics"][metric]["series"]}
+
+
+def test_coincident_deploy_the_release_lines_up_but_the_time_is_spent_in_cart() -> None:
+    out = _load("coincident-deploy-01")
+    (deploy,) = out["deploys"]["deploys"]
+    assert (deploy["service"], deploy["version"]) == ("checkout", "1.4.2")
+    p95 = _changes(out, "p95_by_service")
+    assert _top(out, "p95_by_service") == "cart"
+    assert abs(p95["cart"]["at"] - deploy["at"]) <= 30  # the decoy lines up in time
+    assert p95["payment"]["relative"] < 0.5
+    slow = [t for t in out["traces"].values() if t["duration_ms"] > 500 and not t["errors"]]
+    assert slow
+    for trace in slow:
+        last = trace["slowest_path"][-1]
+        assert (last["service"], last["name"]) == ("cart", "HGETALL")
+
+
+def test_intermittent_a_few_charges_fail_and_nothing_slows_down() -> None:
+    out = _load("intermittent-01")
+    errors, rates = _changes(out, "errors_by_service"), _changes(out, "rate_by_service")
+    assert 0 < errors["payment"]["after"] / rates["payment"]["after"] < 0.1  # rare, but there
+    assert errors["cart"]["after"] == 0
+    p95 = _changes(out, "p95_by_service")
+    assert p95["payment"]["relative"] < 0.5  # the failing service doesn't get slower
+    assert p95["checkout"]["relative"] < 0.5
+    templates = {(t["service"], t["template"]) for t in out["logs"]["templates"]}
+    assert ("payment", "charge failed: processor returned an unexpected error") in templates
+    assert ("checkout", "order failed: payment returned 500") in templates
+
+
+def test_two_faults_both_causes_are_visible() -> None:
+    out = _load("two-faults-01")
+    # The loud one: cart's store errors, which the alert is about
+    new = {(t["service"], t["template"]) for t in _new_errors(out)}
+    assert ("cart", "cart lookup failed: unexpected response from store") in new
+    errors = _changes(out, "errors_by_service")
+    assert errors["cart"]["after"] > 1.0
+    assert errors["payment"]["after"] == 0
+    # The quiet one: payment is where latency rose, and the slow traces end in its INSERTs
+    p95 = _changes(out, "p95_by_service")
+    assert _top(out, "p95_by_service") == "payment"
+    assert p95["cart"]["relative"] < 0.5
+    slow = [t for t in out["traces"].values() if t["duration_ms"] > 1000]
+    assert slow
+    for trace in slow:
+        last = trace["slowest_path"][-1]
+        assert (last["service"], last["name"]) == ("payment", "INSERT")
+
+
+def test_ramp_payment_slowed_before_the_traffic_rose() -> None:
+    data = json.loads((FIXTURES / "ramp-01" / "telemetry.json").read_text(encoding="utf-8"))
+    alert = datetime.fromisoformat(data["alert_starts_at"]).timestamp()
+    out = _load("ramp-01")
+    assert _top(out, "p95_by_service") == "payment"
+    # The traffic doubles about 70 s before the alert; payment's latency moved well before that
+    assert _changes(out, "p95_by_service")["payment"]["at"] < alert - 100
+    assert all(c["after"] == 0 for c in _changes(out, "errors_by_service").values())
+    slow = [t for t in out["traces"].values() if t["duration_ms"] > 1000]
+    assert slow
+    for trace in slow:
+        last = trace["slowest_path"][-1]
+        assert (last["service"], last["name"]) == ("payment", "INSERT")
+
+
 def test_silent_failure_shows_only_in_the_business_metric_and_the_deploy() -> None:
     out = _load("silent-failure-01")
     (deploy,) = out["deploys"]["deploys"]

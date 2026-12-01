@@ -51,5 +51,32 @@ class HashingEmbedder:
         return out
 
 
+class SentenceEmbedder:
+    """A `sentence-transformers` model, on the GPU when torch can see one (D-082). Needs the
+    `embeddings` extra; imported lazily so the default install never loads torch."""
+
+    def __init__(self, model: str, device: str | None = None) -> None:
+        import importlib
+
+        torch = importlib.import_module("torch")
+        st = importlib.import_module("sentence_transformers")
+        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        self._model = st.SentenceTransformer(model, device=self.device)
+        if self.device == "cuda":
+            self._model.half()  # fp16 halves the memory on a 6 GB card
+        self.name = model
+
+    def embed(self, texts: Sequence[str]) -> list[Vector | None]:
+        keep = [i for i, text in enumerate(texts) if text.strip()]
+        out: list[Vector | None] = [None] * len(texts)
+        if keep:
+            vectors = self._model.encode(
+                [texts[i] for i in keep], batch_size=32, normalize_embeddings=True
+            )
+            for i, v in zip(keep, vectors, strict=True):
+                out[i] = [float(x) for x in v]
+        return out
+
+
 def cosine(a: Vector, b: Vector) -> float:
     return sum(x * y for x, y in zip(a, b, strict=True))

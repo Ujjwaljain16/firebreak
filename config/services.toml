@@ -1,0 +1,18 @@
+# Who owns each service and what it promises. Traces show who calls whom; this is the part
+# only people know. `firebreak topology-sync` applies it to the service map.
+
+[gateway]
+owner = "storefront"
+slo = { p95_s = 0.5, error_rate = 0.01 }
+
+[cart]
+owner = "storefront"
+slo = { p95_s = 0.1, error_rate = 0.01 }
+
+[checkout]
+owner = "orders"
+slo = { p95_s = 0.75, error_rate = 0.01 }
+
+[payment]
+owner = "payments"
+slo = { p95_s = 0.3, error_rate = 0.005 }

@@ -392,8 +392,39 @@ Runs beside the milestones. It gives the adaptive single→team agent the data i
 - [ ] **G2.3 Routing signals on every run:** margin between the top two hypotheses, steps used, out of steps, ended inconclusive.
 - [ ] **G2.4 Pilot (serving).** Single agent and team on gym-v2, k=3, testing H1 and a first look at H2.
 
-### M5–M11 (coarse; detailed two milestones ahead)
-- **M6 Memory:** topology sync (temporal edges), episodic write policy + hybrid retrieval (pgvector + FTS + RRF), action catalogue tables, context assembler with section budgets; resolve P-003. *Done when:* experiment 7 (recurring incidents) is published.
+### Road to `m6-done` (planned 2026-12-01)
+Model-free work goes first. Serving is batched into a few sessions, run on weekends when there's quota to spare; until then the coding continues in this order.
+1. **Now, no model:** G2.2 (scenarios, live gym) → G2.3 (routing signals).
+2. **M6 build, no model:** M6.0–M6.8 below. Only M6.4's summary and M6.9 call a model, and their tests use fakes.
+3. **Serving session A:** M5.5 pilot k=1 then k=3 → tag `m5-done`. Then G2.4 (single agent vs team on gym-v2, k=3).
+4. **Serving session B:** the parked Verifier recalibration (re-record the team fixture, experiment 2 again) and the team on gym-v0.
+5. **Serving session C:** M6.9, experiment 7 → tag `m6-done`.
+
+Sessions A and B don't depend on M6, so they can happen whenever the user can serve; C needs M6.0–M6.8.
+
+### M6: Memory that measurably helps (~2 weeks; detailed 2026-12-01)
+Design: report §12.4, §13 and §14. Built on Firebreak's own Postgres, not a memory vendor: the write policy (verified only, dedup, supersede) is ours either way, incident telemetry stays local, and writes stay deterministic. Hosted memory products are built for conversational memory (decision in M6.0).
+- [ ] **M6.0 Plan and decisions.** Build vs buy (and whether to run a time-boxed Mem0 open-source comparison on M6.9's recall@3), P-003 (local `sentence-transformers` on the GPU vs provider embeddings), and how a single-tenant MVP carries `tenant_id` before M9's RLS.
+- [ ] **M6.1 Schema.** Swap Firebreak's Postgres to the pinned `pgvector/pgvector:pg17` image (it's plain `postgres:17-alpine` today). Migration for `topology_nodes`/`topology_edges` (`valid_from`/`valid_to`), `memory_episodes` (embedding, tsvector, `status`, `occurrences`, `superseded_by`), `runbooks`/`runbook_versions`/`playbooks`. Every table has `tenant_id`.
+  *Done when:* `poe migrate` from empty and from the current head both work; `poe test-db` covers the new tables.
+- [ ] **M6.2 Topology sync.** A deterministic job from Tempo's service graph (plus a small service manifest for owners and SLOs). It opens an edge when first seen and closes it (`valid_to`) when it's no longer observed. A 1–2-hop query by recursive CTE.
+  *Done when:* unit tests on open/close/re-open, and a live sync against the gym gives its real topology.
+- [ ] **M6.3 Embeddings (P-003).** Behind one interface, with a deterministic fake for tests. If local: the CUDA torch build in the venv (ask before the ~2.5 GB download), `device` chosen at runtime, fp16.
+  *Done when:* the symptom-signature embedding of every gym-v0/v1 fixture is computed, and the timing on GPU vs CPU is recorded from a real run.
+- [ ] **M6.4 Episodic write policy.** At the end of a run, deterministic rules: only a verified diagnosis is stored as `verified`; escalated or unverified ones as `unverified`, excluded from retrieval by default. The symptom signature (alert, affected services, error templates, change points), refuted hypotheses and decisive queries are stored as structured fields; never raw log text. Dedup on `(root_cause_service, fault_class)` plus signature similarity → a recurrence; a contradicting newer verified episode supersedes the old one. A summary written by the cheap tier from the structured fields only.
+  *Tests first:* write/skip per status; recurrence vs new episode; supersession; a log line phrased as an instruction never reaches memory.
+- [ ] **M6.5 Hybrid retrieval.** Tenant filter, then pgvector cosine plus full-text search fused by RRF (k=60), re-scored by recency, outcome weight and topology overlap; top 3. A cross-encoder reranker only if M6.9's labelled set shows a gain.
+  *Done when:* recall@3 on a labelled set built from the recorded gym runs, reported in the decision log.
+- [ ] **M6.6 Context assembler.** `harness/context.py`: named sections with token budgets and deterministic overflow ("N more omitted"), stable sections first. The single agent and the Lead get "similar past incidents" and topology sections.
+  *Done when:* per-section token counts recorded on every model call; a test that overflow is deterministic.
+- [ ] **M6.7 Procedural memory.** The action catalogue M7a hard-codes moves to versioned `runbooks`; human-authored `playbooks` read by the Lead. Nothing is written to them from a run.
+- [ ] **M6.8 Inspector and isolation.** `api/routers/memory.py`: what memory a run saw and why (sections, scores). A cross-tenant test: a second tenant's episodes never come back.
+- [ ] **M6.9 Experiment 7 (serving).** Recurring incidents: seed memory from one pass over gym-v0/v1, then re-run the same faults with new load seeds, with and without memory, paired, k=3. Report AC@1, time to diagnosis, calls and tokens.
+  *Done when:* the write-up is published, whatever the result.
+
+**Exit:** M6.0–M6.9 met; tag `m6-done`.
+
+### M7–M11 (coarse; detailed two milestones ahead)
 - **M7 Remediation + HITL:** Planner, policy engine + autonomy matrix, approvals via `interrupt()`, action ledger with idempotency + reconciliation, durable timer, recovery probe, rollback. *Done when:* unsafe executed actions = 0 and a kill-during-execute test shows no duplicates.
 - **M8 Eval pipeline + observability:** nightly evals, OTel/Prometheus for the harness, Grafana dashboards for Firebreak itself, RCAEval RE2 replay + classical baselines; resolve P-008. *Done when:* experiment 6 (vs classical RCA) is published.
 - **M9 Security:** redaction hardening, Planner input stripping, adversarial suite as a CI gate, RBAC, RLS + cross-tenant test, hash-chained audit, Renovate/SBOM; resolve P-004. *Done when:* the adversarial gate is green and experiment 4 is published.

@@ -49,6 +49,11 @@ jobs:
       - name: Clock drift, container vs runner (decisions.md D-036)
         run: uv run --directory gym --frozen --all-packages python -m gym_control drift 30
 
+      # The MCP parity test reads a finished scenario's telemetry; it compares two backends on the
+      # same data, so clock drift doesn't matter here
+      - name: Record a scenario for the MCP parity test
+        run: uv run poe scenario cache-down-01 --allow-drift
+
       - name: Integration tests
         run: uv run poe test-int
 

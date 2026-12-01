@@ -390,7 +390,8 @@ Runs beside the milestones. It gives the adaptive single→team agent the data i
   - Met (D-079; c4f94d8, 9a3aa9c): all 160 recorded agent runs re-score to byte-identical reports. A ground truth written by the gym's model and scored by Firebreak, with only cart named, gave AC@1 yes, AC@3 no, found cart.
 - [x] **G2.2 The scenarios.** The five in the note (or the four the gym already supports first), each passing G1 on the live gym with heuristic and graph-walk baselines recorded.
   - Met with a deviation (D-080): four scenarios (`two-faults-01`, `intermittent-01`, `coincident-deploy-01`, `ramp-01`), each with an oracle test on a captured fixture and the leak gate passing. Baselines at k=1: heuristic 2/4, graph walk 3/4. `shared-dependency-01` is dropped until the gym has a shared dependency.
-- [ ] **G2.3 Routing signals on every run:** margin between the top two hypotheses, steps used, out of steps, ended inconclusive.
+- [x] **G2.3 Routing signals on every run:** margin between the top two hypotheses, steps used, out of steps, ended inconclusive.
+  - Met (D-081): the signals on every scored run, `OutOfSteps` recorded by the eval runner, and `evals routing` for each signal's AUROC with a scenario-bootstrap CI. On the 46 recorded single-agent runs it found 3 misses, too few to separate the signals, as expected.
 - [ ] **G2.4 Pilot (serving).** Single agent and team on gym-v2, k=3, testing H1 and a first look at H2.
 
 ### Road to `m6-done` (planned 2026-12-01)

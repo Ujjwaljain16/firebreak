@@ -1058,6 +1058,33 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   4. **Left for G2.4:** agreement across repeated single-agent runs and a Verifier check (both need new runs), and the risk–coverage and cost curves for H4 (they need the team's runs on the same incidents).
 - **First run on recorded data:** 46 single-agent runs over 8 scenarios, with 3 misses: two confident wrong answers (false-alarm-01 at 0.85, noisy-neighbour-01 at 0.65) and one bad-deploy-01 run that never submitted. The research note counted 44 of 46 right because it looked only at runs with a diagnosis. AUROCs were 0.64–0.67 with intervals spanning most of 0 to 1: three errors can't separate the signals, which is what gym-v2 is for.
 
+## D-082: M6's shape: memory on Firebreak's own Postgres, and its first tables
+- **Date:** 2026-12-01 · **Status:** Accepted
+- **Context:** M6 gives Firebreak memory of past incidents and of the service map (report §12.4, §13, §14). Before building, the owner asked whether a hosted memory product (Supermemory, Maximem, Mem0 and the like) should do it instead.
+- **Decision:**
+  1. **Build on Firebreak's Postgres, not a memory vendor:**
+     - **The hard part is ours anyway.** Those products remember facts from conversations, using a model to decide on every write what's worth keeping. Firebreak's memory follows deterministic rules (report §13.2): only verified diagnoses, recurrences linked, contradicted episodes superseded, never raw log text. That logic would be ours on top of any vendor.
+     - **Telemetry stays local.** Incident evidence would otherwise leave the machine, against M9's redaction and tenant isolation.
+     - **Writes stay deterministic,** so tests don't need a model.
+     - **Reproducibility.** Their published benchmarks (LongMemEval, LoCoMo) measure conversational recall, not incident retrieval, and at least one engine doesn't publish its embedder or reranker.
+
+     A vendor comparison isn't planned. If wanted, it's a time-boxed run of a self-hostable one (Mem0's open-source version) on M6.9's recall@3, not a hosted service.
+  2. **Embeddings (P-003): local `sentence-transformers`,** behind one interface with a deterministic fake for tests. It runs on the GPU when the CUDA build of torch is installed (the ~2.5 GB download is asked for first), otherwise on the CPU. A few hundred short signatures are cheap on either. The model is picked in M6.3 by recall@3 on a labelled set. Until then the `embedding` column has no fixed dimension and no approximate index: at this scale an exact scan is fast.
+  3. **Tenancy before M9:** every memory row has `tenant_id`, taken from the run's context (never from model output), and every query filters on it. Row-level security comes with M9; a cross-tenant test (M6.8) checks the filter until then.
+  4. **M6.1's schema:**
+     - **Where:** `firebreak.memory.tables`, on its own SQLAlchemy metadata, since the memory layer sits below the harness. The Alembic environment migrates both metadatas.
+     - **Tables:** `topology_nodes`; `topology_edges` with `valid_from`/`valid_to` and a partial unique index allowing one open interval per edge; `memory_episodes`, with structured JSON fields, a `status` check (`verified`/`unverified`), a generated `tsvector` (the `simple` configuration, so service names and templates stay whole) with a GIN index, and a pgvector `embedding`.
+     - **Deferred:** the runbook and playbook tables move to M6.7, their first user, rather than being created empty now.
+  5. **The database image** is `pgvector/pgvector:0.8.1-pg17`, pinned by digest, in compose and in CI. The Python `pgvector` package (0.5.1) enters here, as planned for M6.
+- **Moving an existing volume to it:**
+  - **Why it needs care:** the old image was Alpine (musl), the new one Debian (glibc). Text sorts differently, so text indexes such as `runs.id` can silently stop finding rows. Postgres can't warn, because musl databases record no collation version.
+  - **What was done locally:** `pg_dump` with the old image first; then the new image on the same volume; then `REINDEX DATABASE firebreak`; then a check that all 12 runs and their 234 evidence rows still join. `ALTER DATABASE … REFRESH COLLATION VERSION` errors here, harmlessly, because there's no old version to replace.
+  - **Anyone else** with a local volume runs the same REINDEX, or recreates the volume.
+- **Checks:**
+  - `alembic check` finds no drift between the tables and the hand-written migration.
+  - `poe test-db` migrates a fresh database from empty, and a test downgrades the memory revision and upgrades again.
+  - The local database was upgraded from the previous head.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)
@@ -1068,7 +1095,7 @@ Options: `drain3` (0.9.11 on PyPI, 2026-11-24; check maintenance activity and 3.
 ### P-002: Second model provider (M2/M3)
 Fallback needs ≥2 providers. **Depends on:** which API keys are available. MVP can ship with one provider and an explicit "fallback not configured" warning.
 
-### P-003: Embeddings and reranker (M6)
+### P-003: Embeddings and reranker (M6) · Decided by D-082 (the model is picked in M6.3, the reranker in M6.5)
 Local `sentence-transformers` on the RTX 3050 (CUDA build of torch in the project venv; ask before the ~2.5 GB download) vs provider embeddings. A reranker stays only if it improves recall@3 on the repeat-incident eval.
 
 ### P-004: Auth provider (M9)

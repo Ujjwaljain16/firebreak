@@ -1098,6 +1098,35 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 
 ---
 
+## D-084: The embedding model, and signatures built from the agent's own evidence
+- **Date:** 2026-12-01 · **Status:** Accepted
+- **Context:** M6.3 picks the embedding model for episode signatures (P-003, D-082), choosing by recall and with GPU and CPU timings from a real run.
+- **Decision:**
+  1. **A signature is built deterministically from the agent's evidence:**
+     - which services' latency, errors, traffic or other metrics moved by at least 50%;
+     - new error and warning log *templates* (never their sample lines, which are raw, untrusted text);
+     - deploys;
+     - where the slowest and failing traces ended.
+
+     Its text is one sentence per kind, in a fixed order, so the same incident always reads the same.
+  2. **Model: `sentence-transformers/all-MiniLM-L6-v2`** (384 dimensions), on the GPU in fp16 when torch sees one, otherwise on the CPU.
+  3. **The install is opt-in:** an `embeddings` extra (`uv sync --extra embeddings`), with torch from PyTorch's CUDA 12.8 index (resolved `2.11.0+cu128`). CI and the default install never download it. The module imports it lazily.
+- **Evidence:** leave-one-out over the 47 recorded single-agent runs (9 scenarios, 6 distinct causes). A hit is a same-cause run in the top 3. `evals/memory_recall.py` does the scoring.
+
+  | Embedder | recall@3, any scenario | recall@3, other scenarios only | ms per text |
+  |---|---|---|---|
+  | hashing, 256 buckets (no model) | 45/47 | 14/32 | 0.05 |
+  | all-MiniLM-L6-v2, GPU fp16 / CPU fp32 | 46/47 / 46/47 | 16/32 / 16/32 | 0.56 / 6.99 |
+  | bge-small-en-v1.5, GPU fp16 / CPU fp32 | 45/47 / 45/47 | 12/32 / 12/32 | 0.91 / 14.46 |
+
+  RTX 3050 Laptop, torch 2.11.0+cu128. fp16 on the GPU ranked exactly as fp32 on the CPU.
+- **How to read it:**
+  - **Reruns are easy.** Finding a rerun of the same incident is near the ceiling for every embedder.
+  - **Other scenarios are hard,** and that's the hard case for memory: a model with a different incident but the same cause finds a match about half the time.
+  - **The learned model beats hashing by only one or two hits,** well within noise at this size. So the full-text half of hybrid retrieval and the re-scoring (M6.5) probably matter as much as the model, and M6.5 has to show the hybrid beats either half alone.
+  - **The model is about 12× faster on the GPU,** but at a few hundred episodes either is fast enough. The GPU earns its keep only if memory grows.
+- **Follow-on:** an episode must record which model embedded it, so vectors from different models are never compared. That column comes with M6.4, the first writer.
+
 ## Pending decisions (decide at the named milestone, with data)
 
 ### P-001: Log template mining (M2) · Resolved by D-048

@@ -383,6 +383,15 @@ Effort figures are rough guesses for focused part-time work, used only to spot o
 
 **Exit:** M5.1–M5.5 met; tag `m5-done`.
 
+### gym-v2: incidents a single pass misses (research track; `docs/research/adaptive-escalation-and-gym-v2.md`)
+Runs beside the milestones. It gives the adaptive single→team agent the data it needs (H1–H4 in the note). Steps G2.1–G2.3 need no model.
+- [x] **G2.1 Multi-cause ground truth and scoring.** `GroundTruth.root_causes` in the gym, AC@k meaning all causes found (as many as k has room for), and per-cause recall in both reports.
+  *Done when:* old run records score unchanged, and a two-cause incident that names only the loud cause passes AC@1 and fails AC@3.
+  - Met (D-079; c4f94d8, 9a3aa9c): all 160 recorded agent runs re-score to byte-identical reports. A ground truth written by the gym's model and scored by Firebreak, with only cart named, gave AC@1 yes, AC@3 no, found cart.
+- [ ] **G2.2 The scenarios.** The five in the note (or the four the gym already supports first), each passing G1 on the live gym with heuristic and graph-walk baselines recorded.
+- [ ] **G2.3 Routing signals on every run:** margin between the top two hypotheses, steps used, out of steps, ended inconclusive.
+- [ ] **G2.4 Pilot (serving).** Single agent and team on gym-v2, k=3, testing H1 and a first look at H2.
+
 ### M5–M11 (coarse; detailed two milestones ahead)
 - **M6 Memory:** topology sync (temporal edges), episodic write policy + hybrid retrieval (pgvector + FTS + RRF), action catalogue tables, context assembler with section budgets; resolve P-003. *Done when:* experiment 7 (recurring incidents) is published.
 - **M7 Remediation + HITL:** Planner, policy engine + autonomy matrix, approvals via `interrupt()`, action ledger with idempotency + reconciliation, durable timer, recovery probe, rollback. *Done when:* unsafe executed actions = 0 and a kill-during-execute test shows no duplicates.

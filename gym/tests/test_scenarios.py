@@ -77,8 +77,8 @@ def test_scenario_file_references_only_real_gym_parts(path: Path) -> None:
             case LoadChange():
                 assert event.role == "red_herring", "a load change is never the cause"
     assert scenario.alert.service in RELEASES.services()
-    if scenario.ground_truth.root_cause_service is not None:
-        assert scenario.ground_truth.root_cause_service in RELEASES.services()
+    for cause in scenario.ground_truth.causes:
+        assert cause.service in RELEASES.services(), cause
 
 
 def test_fault_scenario_needs_a_cause_and_no_fault_scenario_must_not_have_one() -> None:
@@ -90,6 +90,89 @@ def test_fault_scenario_needs_a_cause_and_no_fault_scenario_must_not_have_one() 
         timeline=[], ground_truth={"root_cause_service": None, "fault_class": "no_fault"}
     )
     assert no_fault.first_cause_at_s is None
+
+
+TWO_CAUSES: dict[str, Any] = {
+    "root_cause_service": "cart",
+    "fault_class": "dependency_unavailable",
+    "root_cause_component": "cart-redis",
+    "root_causes": [
+        {"service": "cart", "fault_class": "dependency_unavailable", "component": "cart-redis"},
+        {"service": "payment", "fault_class": "dependency_latency", "component": "payment-db"},
+    ],
+}
+TWO_CAUSE_EVENTS: list[dict[str, Any]] = [
+    {"at_s": 20, "role": "cause", "fault": {"kind": "proxy_down", "proxy": "cart-to-redis"}},
+    {
+        "at_s": 20,
+        "role": "cause",
+        "fault": {
+            "kind": "toxic",
+            "proxy": "payment-to-postgres",
+            "type": "latency",
+            "attributes": {"latency": 300},
+        },
+    },
+]
+
+
+def test_a_single_cause_scenario_has_one_cause_from_its_primary_fields() -> None:
+    (cause,) = _scenario().ground_truth.causes
+    assert (cause.service, cause.fault_class, cause.component) == (
+        "cart",
+        "dependency_unavailable",
+        None,
+    )
+    no_fault = _scenario(
+        timeline=[], ground_truth={"root_cause_service": None, "fault_class": "no_fault"}
+    )
+    assert no_fault.ground_truth.causes == []
+
+
+def test_a_multi_cause_scenario_lists_every_cause() -> None:
+    scenario = _scenario(timeline=TWO_CAUSE_EVENTS, ground_truth=TWO_CAUSES)
+    assert [c.service for c in scenario.ground_truth.causes] == ["cart", "payment"]
+    assert scenario.ground_truth.causes[1].fault_class == "dependency_latency"
+
+
+@pytest.mark.parametrize(
+    ("change", "error"),
+    [
+        # One cause is what root_cause_service already says
+        ({"root_causes": TWO_CAUSES["root_causes"][:1]}, "at least two"),
+        (
+            {"root_causes": [TWO_CAUSES["root_causes"][0], TWO_CAUSES["root_causes"][0]]},
+            "distinct services",
+        ),
+        # The primary fields stay the first cause, so single-cause readers keep working
+        ({"root_cause_service": "payment"}, "first cause"),
+        ({"fault_class": "dependency_latency"}, "first cause"),
+        ({"root_cause_component": "payment-db"}, "first cause"),
+    ],
+)
+def test_multi_cause_ground_truth_is_checked(change: dict[str, Any], error: str) -> None:
+    with pytest.raises(ValidationError, match=error):
+        _scenario(timeline=TWO_CAUSE_EVENTS, ground_truth=TWO_CAUSES | change)
+
+
+def test_each_cause_needs_its_own_cause_event() -> None:
+    with pytest.raises(ValidationError, match="cause event for each"):
+        _scenario(ground_truth=TWO_CAUSES)  # the base timeline has one cause event
+
+
+def test_a_no_fault_scenario_has_no_causes_and_no_cause_is_no_fault() -> None:
+    with pytest.raises(ValidationError, match="no_fault"):
+        _scenario(
+            timeline=[],
+            ground_truth={
+                "root_cause_service": None,
+                "fault_class": "no_fault",
+                "root_causes": TWO_CAUSES["root_causes"],
+            },
+        )
+    bad = [TWO_CAUSES["root_causes"][0], {"service": "payment", "fault_class": "no_fault"}]
+    with pytest.raises(ValidationError, match="fault_class"):
+        _scenario(timeline=TWO_CAUSE_EVENTS, ground_truth=TWO_CAUSES | {"root_causes": bad})
 
 
 def test_unknown_keys_are_rejected() -> None:

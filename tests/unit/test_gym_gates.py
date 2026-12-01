@@ -53,7 +53,9 @@ def test_the_alert_text_does_not_give_the_answer_away(scenario: Path) -> None:
     truth = spec["ground_truth"]
     assert not LEAKS.search(alert), f"{scenario.stem} alert says {LEAKS.search(alert)!r}"
     # Naming the root cause in the alert hands the agent the answer (the alerted service is fine)
-    cause = truth.get("root_cause_component")
-    if cause:
-        assert cause not in alert, f"{scenario.stem} alert names {cause!r}"
-    assert truth["fault_class"] not in alert
+    causes = truth.get("root_causes", [])
+    components = [truth.get("root_cause_component"), *(c.get("component") for c in causes)]
+    for component in filter(None, components):
+        assert component not in alert, f"{scenario.stem} alert names {component!r}"
+    for fault_class in [truth["fault_class"], *(c["fault_class"] for c in causes)]:
+        assert fault_class not in alert

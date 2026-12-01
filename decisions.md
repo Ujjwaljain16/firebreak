@@ -1085,6 +1085,17 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - `poe test-db` migrates a fresh database from empty, and a test downgrades the memory revision and upgrades again.
   - The local database was upgraded from the previous head.
 
+## D-083: The service map: dated edges from Tempo's service graph
+- **Date:** 2026-12-01 · **Status:** Accepted
+- **Context:** M6.2 keeps the semantic memory (report §13.1) in step with the running system, deterministically.
+- **Decision:**
+  1. **Source:** Tempo's `traces_service_graph_request_total`, summed by client and server over 1 m. A call counts when it still has traffic at the end of a 5-minute window. Datastores (`cart-redis`, `payment-db`) and the external `user` client appear as nodes, because they're real hops an incident can start at.
+  2. **Dated edges:** a new call opens an edge, a seen one refreshes `last_seen`, and an open edge unseen for more than a grace period (15 minutes) closes at its `last_seen`, the last time it was actually seen. One missed scrape doesn't rewrite history, and a call that returns opens a new row, so "the map when this incident started" has an answer.
+  3. **Walked in Python, not with a recursive query.** The report suggested a recursive CTE. With tens of edges per tenant, reading the edges valid at a moment and walking them is simpler and easier to test, and nothing measurable is lost. Revisit if a tenant's map reaches thousands of edges.
+  4. **Owners and SLOs** come from `config/services.toml`, applied to services already in the map. A test keeps it in step with the gym's services.
+  5. **The layers:** the SQL lives in `firebreak.memory.topology`, and the Prometheus read lives in `firebreak.harness.topology_sync`, since the memory and tools layers can't import each other. `firebreak topology-sync` runs it.
+- **Live check:** against the running gym with load, the sync opened exactly the gym's seven calls, gateway→cart, gateway→checkout, checkout→cart, checkout→payment, cart→cart-redis, payment→payment-db and user→gateway, and set the manifest's owners and SLOs. The command was refactored afterwards to read the manifest before its event loop starts (a lint rule against blocking file reads in async code), which changes nothing it does.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

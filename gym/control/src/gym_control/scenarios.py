@@ -99,11 +99,58 @@ class AlertRule(_Strict):
     timeout_s: float = Field(default=300, gt=0)
 
 
+class Cause(_Strict):
+    service: str
+    fault_class: FaultClass
+    component: str | None = None
+
+    @model_validator(mode="after")
+    def _is_a_fault(self) -> "Cause":
+        if self.fault_class == "no_fault":
+            raise ValueError("a cause's fault_class can't be no_fault")
+        return self
+
+
 class GroundTruth(_Strict):
+    """The root cause, and for an incident with several, `root_causes` lists them all.
+
+    The primary fields always describe the first cause, so readers that know only one cause
+    (the memory's episodes, older run records) still see a true one.
+    """
+
     root_cause_service: str | None
     fault_class: FaultClass
     root_cause_component: str | None = None
+    root_causes: list[Cause] = []
     notes: str = ""
+
+    @model_validator(mode="after")
+    def _causes_agree(self) -> "GroundTruth":
+        if not self.root_causes:
+            return self
+        if self.fault_class == "no_fault":
+            raise ValueError("a no_fault scenario has no root_causes")
+        if len(self.root_causes) < 2:
+            raise ValueError("root_causes needs at least two; one cause is root_cause_service")
+        services = [c.service for c in self.root_causes]
+        if len(set(services)) != len(services):
+            # Scoring ranks services, so two causes in one service couldn't be told apart
+            raise ValueError("root_causes must name distinct services")
+        first = self.root_causes[0]
+        primary = (self.root_cause_service, self.fault_class, self.root_cause_component)
+        if (first.service, first.fault_class, first.component) != primary:
+            raise ValueError(
+                "root_cause_service, fault_class and component must be the first cause"
+            )
+        return self
+
+    @property
+    def causes(self) -> list[Cause]:
+        if self.root_causes:
+            return list(self.root_causes)
+        if self.root_cause_service is None or self.fault_class == "no_fault":
+            return []
+        return [Cause(service=self.root_cause_service, fault_class=self.fault_class)]
 
 
 class Scenario(_Strict):
@@ -125,6 +172,8 @@ class Scenario(_Strict):
                 raise ValueError("a no_fault scenario has no cause events and no root cause")
         elif not causes or self.ground_truth.root_cause_service is None:
             raise ValueError("a fault scenario needs a cause event and a root_cause_service")
+        elif len(causes) < len(self.ground_truth.causes):
+            raise ValueError("a multi-cause scenario needs a cause event for each root cause")
         return self
 
     @property

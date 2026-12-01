@@ -249,6 +249,123 @@ def test_ac_at_k_ranks_distinct_services() -> None:
     assert score_run(_truth("cart", "dependency_latency"), RUN_OK, diagnosis).ac3
 
 
+# Several causes ------------------------------------------------------------------------------
+
+
+def _two_causes(scenario: str = "two-faults-01") -> dict[str, object]:
+    """A loud cause (cart's Redis down) and a quiet one (payment's database slow)."""
+    return {
+        "scenario_id": scenario,
+        "ground_truth": {
+            "root_cause_service": "cart",
+            "fault_class": "dependency_unavailable",
+            "root_cause_component": "cart-redis",
+            "root_causes": [
+                {
+                    "service": "cart",
+                    "fault_class": "dependency_unavailable",
+                    "component": "cart-redis",
+                },
+                {
+                    "service": "payment",
+                    "fault_class": "dependency_latency",
+                    "component": "payment-db",
+                },
+            ],
+        },
+    }
+
+
+def _ranked(*hyps: tuple[str, str]) -> Diagnosis:
+    confidences = [0.6, 0.3, 0.1, 0.05]
+    return Diagnosis(
+        agent="a",
+        status="diagnosed",
+        hypotheses=tuple(_hyp(s, c, f) for (s, f), c in zip(hyps, confidences, strict=False)),
+    )
+
+
+CART_DOWN = ("cart", "dependency_unavailable")
+PAYMENT_SLOW = ("payment", "dependency_latency")
+GATEWAY = ("gateway", "dependency_latency")
+CHECKOUT = ("checkout", "deploy_regression")
+
+
+@pytest.mark.parametrize(
+    ("ranked", "ac1", "ac3", "found"),
+    [
+        ((CART_DOWN, PAYMENT_SLOW, GATEWAY), True, True, ("cart", "payment")),
+        ((PAYMENT_SLOW, GATEWAY, CART_DOWN), True, True, ("cart", "payment")),
+        # Stopped at the loud cause: the first place is right, but a cause is missing
+        ((CART_DOWN, GATEWAY, CHECKOUT), True, False, ("cart",)),
+        # A short list doesn't shrink what AC@3 asks for
+        ((CART_DOWN,), True, False, ("cart",)),
+        ((GATEWAY, CART_DOWN, PAYMENT_SLOW), False, True, ("cart", "payment")),
+        ((GATEWAY, CHECKOUT, PAYMENT_SLOW), False, False, ("payment",)),
+    ],
+)
+def test_with_several_causes_ac_at_k_needs_as_many_as_k_has_room_for(
+    ranked: tuple[tuple[str, str], ...], ac1: bool, ac3: bool, found: tuple[str, ...]
+) -> None:
+    s = score_run(_two_causes(), RUN_OK, _ranked(*ranked))
+    assert (s.ac1, s.ac3, s.causes_found) == (ac1, ac3, found)
+    assert s.expected_causes == (CART_DOWN, PAYMENT_SLOW)
+
+
+def test_with_several_causes_the_fault_class_is_judged_against_the_cause_named() -> None:
+    def class_ok(*ranked: tuple[str, str]) -> bool:
+        return score_run(_two_causes(), RUN_OK, _ranked(*ranked)).fault_class_ok
+
+    assert class_ok(PAYMENT_SLOW, CART_DOWN)
+    assert class_ok(CART_DOWN, PAYMENT_SLOW)
+    # payment's cause is latency: "unavailable" is cart's class, not payment's
+    assert not class_ok(("payment", "dependency_unavailable"), CART_DOWN)
+
+
+def test_a_single_cause_ground_truth_without_the_new_field_still_scores() -> None:
+    # Run directories recorded before multi-cause ground truth have no root_causes
+    s = score_run(_truth("payment", "dependency_latency"), RUN_OK, _ranked(PAYMENT_SLOW))
+    assert (s.ac1, s.expected_causes, s.causes_found) == (True, (PAYMENT_SLOW,), ("payment",))
+    none = score_run(_truth(None, "no_fault"), RUN_OK, Diagnosis(agent="a", status="no_fault"))
+    assert (none.ac1, none.expected_causes, none.causes_found) == (True, (), ())
+
+
+def _multi_cause_scores() -> list[RunScore]:
+    return [
+        score_run(_two_causes(), RUN_OK | {"out_dir": "runs/r1"}, _ranked(CART_DOWN, GATEWAY)),
+        score_run(_two_causes(), RUN_OK | {"out_dir": "runs/r2"}, _ranked(CART_DOWN, PAYMENT_SLOW)),
+        score_run(
+            _truth("payment", "dependency_latency", "db-latency-01"),
+            RUN_OK | {"out_dir": "runs/r3"},
+            _ranked(PAYMENT_SLOW),
+        ),
+    ]
+
+
+def test_summary_reports_recall_per_cause() -> None:
+    by_id = {s.scenario_id: s for s in summarise(_multi_cause_scores()).scenarios}
+    assert by_id["two-faults-01"].cause_recall == {"cart": 1.0, "payment": 0.5}
+    assert by_id["db-latency-01"].cause_recall == {"payment": 1.0}
+
+
+def test_reports_show_per_cause_recall_only_for_multi_cause_scenarios() -> None:
+    scores = _multi_cause_scores()
+    report = render("gym-v2", "single-agent", 1, summarise(scores), scores, "abc")
+    assert "## Causes found (in the top 3)" in report
+    assert "| two-faults-01 | cart / dependency_unavailable | 100% |" in report
+    assert "| two-faults-01 | payment / dependency_latency | 50% |" in report
+    assert "| db-latency-01 |" not in report.split("## Causes found")[1].split("## Runs")[0]
+    assert "| `r1` | yes | cart / dependency_unavailable + payment / dependency_latency |" in report
+
+    team = [replace(s, causes_found=s.expected_services) for s in scores]
+    both = render_comparison("gym-v2", 1, {"single-agent": scores, "team": team}, "abc")
+    assert "| two-faults-01 | payment / dependency_latency | 50% | 100% |" in both
+
+    single = scores[2:]
+    plain = render("gym-v1", "a", 1, summarise(single), single, "abc")
+    assert "Causes found" not in plain
+
+
 # Paired comparison ---------------------------------------------------------------------------
 
 

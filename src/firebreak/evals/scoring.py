@@ -41,6 +41,13 @@ class RunScore:
     # Outage runs only: did it escalate, naming what it lost? None for every other run
     escalated: bool | None = None
     unavailable: tuple[str, ...] = ()
+    # Every true cause as (service, fault class), and those the top three named
+    expected_causes: tuple[tuple[str, str], ...] = ()
+    causes_found: tuple[str, ...] = ()
+
+    @property
+    def expected_services(self) -> tuple[str, ...]:
+        return tuple(service for service, _ in self.expected_causes)
 
 
 def check_citations(diagnosis: Diagnosis | None, evidence_ids: set[str]) -> bool | None:
@@ -57,13 +64,32 @@ def _jsonl(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
 
 
+def _causes(gt: dict[str, Any]) -> dict[str, str]:
+    """Each true cause's service and fault class. Records from before multi-cause ground truth
+    have no `root_causes`, only the one cause."""
+    if gt.get("root_causes"):
+        return {c["service"]: c["fault_class"] for c in gt["root_causes"]}
+    if gt["root_cause_service"] is None:
+        return {}
+    return {gt["root_cause_service"]: gt["fault_class"]}
+
+
+def _ac_at(k: int, predicted: tuple[str, ...], causes: dict[str, str]) -> bool:
+    """AC@k with several causes: the top k holds as many true causes as k has room for, so
+    AC@1 asks for any cause first and AC@3 for all of them (up to three). With one cause it's
+    the usual AC@k."""
+    return len(causes.keys() & set(predicted[:k])) >= min(k, len(causes))
+
+
 def score_run(truth: dict[str, Any], run: dict[str, Any], diagnosis: Diagnosis | None) -> RunScore:
     gt: dict[str, Any] = truth["ground_truth"]
     expected: str | None = gt["root_cause_service"]
     expected_class: str = gt["fault_class"]
+    causes = _causes(gt)
 
     status = "none"
     predicted: tuple[str, ...] = ()
+    found: tuple[str, ...] = ()
     ac1 = ac3 = class_ok = False
     # No alert means no incident was handed to the agent: it counts as a miss, never skipped
     if run["outcome"] == "alert_fired" and diagnosis is not None:
@@ -72,10 +98,13 @@ def score_run(truth: dict[str, Any], run: dict[str, Any], diagnosis: Diagnosis |
         if expected_class == "no_fault":
             ac1 = ac3 = class_ok = diagnosis.status == "no_fault"
         else:
-            ac1 = predicted[:1] == (expected,)
-            ac3 = expected in predicted
+            found = tuple(s for s in causes if s in predicted)
+            ac1, ac3 = _ac_at(1, predicted, causes), _ac_at(3, predicted, causes)
             top = diagnosis.hypotheses[0] if diagnosis.hypotheses else None
-            class_ok = top is not None and top.fault_class == expected_class
+            # Judged against the cause the top hypothesis names, else the primary cause
+            class_ok = top is not None and top.fault_class == causes.get(
+                top.service, expected_class
+            )
 
     return RunScore(
         run_dir=str(run.get("out_dir", "")),
@@ -89,6 +118,8 @@ def score_run(truth: dict[str, Any], run: dict[str, Any], diagnosis: Diagnosis |
         ac1=ac1,
         ac3=ac3,
         fault_class_ok=class_ok,
+        expected_causes=tuple(causes.items()),
+        causes_found=found,
     )
 
 
@@ -189,6 +220,8 @@ class ScenarioSummary:
     fault_class: float
     pass_hat_k: float
     outcomes: dict[str, int]
+    # Share of runs whose top three named each cause, keyed by the cause's service
+    cause_recall: dict[str, float]
 
 
 @dataclass(frozen=True)
@@ -247,6 +280,10 @@ def summarise(scores: list[RunScore]) -> SuiteSummary:
                 fault_class=fmean(r.fault_class_ok for r in runs),
                 pass_hat_k=pass_hat_k(sum(r.ac1 for r in runs), len(runs), len(runs)),
                 outcomes=outcomes,
+                cause_recall={
+                    service: fmean(service in r.causes_found for r in runs)
+                    for service in runs[0].expected_services
+                },
             )
         )
 

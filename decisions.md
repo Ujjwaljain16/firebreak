@@ -1015,6 +1015,16 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   4. **What counts as explained.** Since the tools return the same summaries, a difference in AC@1, fault class or calls can only come from the model's own variation, or from a tool failing on one side and not the other. An accuracy difference whose CI excludes zero gets its runs read side by side, failures first. A latency difference is the expected cost of D-077 and is reported, not fixed, unless it pushes calls into the gateway's timeouts.
 - **Serving:** `/serve-agent-parallel`, so the 48 investigations don't share one model context.
 
+## D-079: Ground truth with several causes, and how AC@k scores it
+- **Date:** 2026-12-01 · **Status:** Accepted
+- **Context:** gym-v2's `two-faults-01` (`docs/research/adaptive-escalation-and-gym-v2.md`) has a loud cause and a quiet one, aimed at an agent that stops at the first convincing cause. Ground truth named one service, so the scorer couldn't tell "found both" from "found the loud one".
+- **Decision:**
+  1. **`GroundTruth.root_causes`**, a list of `{service, fault_class, component}`, used only when there are two or more. The primary fields (`root_cause_service`, `fault_class`, `root_cause_component`) must equal the first entry, so every reader that knows one cause still sees a true one, and the existing scenario files don't change. Causes name distinct services, because scoring ranks services. A multi-cause scenario needs at least one `cause` event per cause; `no_fault` has none.
+  2. **AC@k with several causes:** the top k distinct services hold at least min(k, number of causes) true causes. AC@1 asks for any cause first; AC@3 asks for all of them (up to three). With one cause this is the usual AC@k. It stays a pass/fail per run, not a fraction, so pass^k and the paired CIs work unchanged; partial credit is what per-cause recall (4) is for. An answer listing one service doesn't shrink what AC@3 asks for.
+  3. **Fault class** is judged against the cause the top hypothesis names, falling back to the primary cause. With one cause that's the old rule; with two, "unavailable" on payment doesn't pass because it happens to be cart's class.
+  4. **Per-cause recall:** each run records `causes_found` (true causes in its top three), and each scenario reports the share of runs that found each cause. Both reports add a "Causes found" table only when a suite has a multi-cause scenario; it shows which cause was missed, which AC@3 alone can't.
+  5. **Older run records** have no `root_causes`; the scorer falls back to the one cause. Re-scoring all 160 recorded agent runs gave byte-identical reports before and after the change.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

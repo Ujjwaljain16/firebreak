@@ -49,6 +49,32 @@ def _usage(summary: SuiteSummary) -> list[str]:
     ]
 
 
+def _causes_found(summaries: dict[str, SuiteSummary], scores: list[RunScore]) -> list[str]:
+    """Per-cause recall for incidents with several causes, where AC@3 alone can't say which
+    cause was missed. Nothing for suites where every incident has one."""
+    causes = {s.scenario_id: s.expected_causes for s in scores if len(s.expected_causes) > 1}
+    if not causes:
+        return []
+    names = list(summaries)
+    recall = {n: {s.scenario_id: s.cause_recall for s in summaries[n].scenarios} for n in names}
+    head = names if len(names) > 1 else ["Found"]
+    lines = [
+        "",
+        "## Causes found (in the top 3)",
+        "",
+        "Incidents with several causes: AC@3 needs all of them, so this shows which one was "
+        "missed.",
+        "",
+        "| Scenario | Cause | " + " | ".join(head) + " |",
+        "|---|---|" + "---|" * len(head),
+    ]
+    for scenario in sorted(causes):
+        for service, fault_class in causes[scenario]:
+            cells = [_pct(recall[n][scenario][service]) for n in names]
+            lines.append(f"| {scenario} | {service} / {fault_class} | " + " | ".join(cells) + " |")
+    return lines
+
+
 def render(
     suite: str, agent: str, k: int, summary: SuiteSummary, scores: list[RunScore], git: str
 ) -> str:
@@ -98,6 +124,7 @@ def render(
             f"| {s.scenario_id} | {s.runs} ({s.scored_runs}) | {_pct(s.ac1)} | {_pct(s.ac3)} | "
             f"{_pct(s.fault_class)} | {_pct(s.pass_hat_k)} | {outcomes} |"
         )
+    lines += _causes_found({agent: summary}, scores)
     lines += [
         "",
         "## Runs",
@@ -106,7 +133,9 @@ def render(
         "|---|---|---|---|---|",
     ]
     for r in scores:
-        expected = f"{r.expected_service or '-'} / {r.expected_fault_class}"
+        expected = " + ".join(f"{s} / {c}" for s, c in r.expected_causes) or (
+            f"{r.expected_service or '-'} / {r.expected_fault_class}"
+        )
         predicted = ", ".join(r.predicted_services) or r.diagnosis_status
         lines.append(
             f"| `{Path(r.run_dir).name}` | {'yes' if r.scored else 'no'} | "
@@ -222,4 +251,5 @@ def render_comparison(suite: str, k: int, agents: dict[str, list[RunScore]], git
             runs = [s for s in agents[n] if s.scenario_id == scenario]
             cells.append(f"{sum(s.ac1 for s in runs)}/{len(runs)}")
         lines.append(f"| {scenario} | " + " | ".join(cells) + " |")
+    lines += _causes_found(summaries, agents[base])
     return "\n".join(lines) + "\n"

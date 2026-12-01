@@ -23,6 +23,11 @@ dependencies = [
     "uvicorn>=0.54.0",
 ]
 
+[project.optional-dependencies]
+# Local embeddings for memory (D-082). Opt in with `uv sync --extra embeddings`: torch comes
+# from PyTorch's CUDA index, a ~2.5 GB download that CI and the default install never pull.
+embeddings = ["sentence-transformers>=3", "torch>=2.7"]
+
 [project.scripts]
 firebreak = "firebreak.api.cli:main"
 
@@ -163,3 +168,11 @@ sequence = [
 # Migrations for Firebreak's database; the URL comes from FIREBREAK_DB_URL (harness/db.py)
 script_location = "%(here)s/migrations"
 prepend_sys_path = ["."]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu128", extra = "embeddings" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true

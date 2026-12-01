@@ -80,6 +80,8 @@ memory_episodes = Table(
     # No fixed dimension until the embedding model is chosen (P-003). At this scale an exact
     # scan is fast, so there's no approximate index yet.
     Column("embedding", Vector()),
+    # Vectors from different models live in different spaces: only like is compared with like
+    Column("embedding_model", Text),
     Column("occurrences", Integer, nullable=False, server_default="1"),
     Column("superseded_by", Text),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
@@ -87,4 +89,16 @@ memory_episodes = Table(
     CheckConstraint("status IN ('verified', 'unverified')", name="memory_episodes_status"),
     Index("memory_episodes_lookup", "tenant_id", "status", "root_cause_service"),
     Index("memory_episodes_search", "search", postgresql_using="gin"),
+)
+
+# Every run that fed an episode, the first and each recurrence. Writing a run twice (a resumed
+# run reaching its end again) finds it here and changes nothing.
+memory_episode_runs = Table(
+    "memory_episode_runs",
+    metadata,
+    Column("tenant_id", Text, nullable=False),
+    Column("run_id", Text, nullable=False),
+    Column("episode_id", Text, nullable=False),
+    Column("at", DateTime(timezone=True), nullable=False),
+    PrimaryKeyConstraint("tenant_id", "run_id"),
 )

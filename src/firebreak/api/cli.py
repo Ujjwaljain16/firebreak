@@ -13,9 +13,10 @@ import os
 import socket
 import sys
 import time
+import tomllib
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +30,7 @@ from firebreak.domain.diagnosis import Diagnosis
 from firebreak.domain.records import Evidence, LlmCall
 from firebreak.graph import team
 from firebreak.graph.investigator import InvestigationError, investigate
-from firebreak.harness import db, policy
+from firebreak.harness import db, policy, topology_sync
 from firebreak.harness.budget import Budget
 from firebreak.harness.model_gateway import (
     CallSink,
@@ -42,6 +43,7 @@ from firebreak.harness.records import JsonlSink
 from firebreak.harness.remediation import Remediation
 from firebreak.harness.scheduler import LEASE_S, Run, Worker
 from firebreak.harness.tool_gateway import EvidenceSink, ToolGateway
+from firebreak.memory.topology import apply_manifest, edges_at
 from firebreak.tools.actions import GymDeployer, PrometheusProbe
 from firebreak.tools.mcp_client import load_manifest
 from firebreak.tools.mcp_telemetry import (
@@ -55,6 +57,7 @@ from firebreak.tools.specs import READ_TOOLS, ToolContext
 from firebreak.tools.telemetry import Loki, Prometheus, Tempo, Window
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+MANIFEST = REPO_ROOT / "config" / "services.toml"
 CONFIG = REPO_ROOT / "config"
 
 # The agent gets only the alert (D-037), so the window is derived from when it started
@@ -226,6 +229,22 @@ def _loop() -> asyncio.AbstractEventLoop:
     return asyncio.SelectorEventLoop() if sys.platform == "win32" else asyncio.new_event_loop()
 
 
+async def _topology_sync(tenant: str, manifest: dict[str, Any]) -> str:
+    prometheus = os.environ.get("FIREBREAK_PROMETHEUS_URL", "http://127.0.0.1:9090")
+    engine = db.connect(db.url())
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            changes = await topology_sync.sync(Prometheus(client, prometheus), engine, tenant)
+        with engine.begin() as conn:
+            apply_manifest(conn, tenant, manifest)
+            edges = sorted(edges_at(conn, tenant, datetime.now(UTC)))
+    finally:
+        engine.dispose()
+    lines = [f"opened {sorted(changes.opened)}", f"closed {sorted(changes.closed)}", "map:"]
+    lines += [f"  {caller} -> {callee}" for caller, callee in edges]
+    return "\n".join(lines) + "\n"
+
+
 def _serve_api(port: int) -> int:
     secret = os.environ.get("FIREBREAK_WEBHOOK_SECRET")
     token = os.environ.get("FIREBREAK_API_TOKEN")
@@ -267,7 +286,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     srv = sub.add_parser("api", help="Serve the HTTP API (webhook, runs, events)")
     srv.add_argument("--port", type=int, default=8780)
+    topo = sub.add_parser("topology-sync", help="Update the service map from Tempo's service graph")
+    topo.add_argument("--tenant", default="default")
+    topo.add_argument("--manifest", type=Path, default=MANIFEST, help="owners and SLOs (TOML)")
     args = parser.parse_args(argv)
+    if args.command == "topology-sync":
+        path: Path = args.manifest
+        manifest = tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        sys.stdout.write(asyncio.run(_topology_sync(args.tenant, manifest)))
+        return 0
     if args.command == "worker":
         work = serve(
             args.name,

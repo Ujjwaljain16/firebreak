@@ -1,8 +1,15 @@
 # Firebreak
 
+[![ci](https://github.com/Ujjwaljain16/firebreak/actions/workflows/ci.yml/badge.svg)](https://github.com/Ujjwaljain16/firebreak/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 An incident investigation and gated remediation system. An alert comes in, AI agents investigate it against live telemetry, and every conclusion has to cite evidence they actually fetched. A fix is proposed and, once a person approves it, applied exactly once and checked for recovery. Firebreak is tested against an **Incident Gym** that injects real faults with known ground truth.
 
-**Status: MVP done** (tag [`mvp`](../../releases/tag/mvp)). M0 to M4 are complete, plus the remediation slice (M7a) and the MVP screens (M10a). M5 (MCP) is in progress. Progress: [BUILD_PLAN.md](BUILD_PLAN.md). Every design decision: [decisions.md](decisions.md).
+![Demo: an alert is investigated by a team of agents, which refuses to act without a verified cause; then a past bad deploy is rolled back after approval and checked for recovery](docs/demo/demo.gif)
+
+The [one-minute demo](docs/demo/demo.mp4) shows two runs. In the first, a recorded team investigation is replayed through the real API: the Verifier can't confirm the cause, so nothing changes. The second is a real live incident, where a bad release was rolled back after a person approved it, then checked for recovery. How it was made: [docs/demo](docs/demo/README.md).
+
+**Status: MVP done** (tag [`mvp`](../../releases/tag/mvp)). M0 to M4 are complete, plus the remediation slice (M7a) and the MVP screens (M10a). M5 (MCP as a telemetry backend) is built, apart from its parity eval, which needs a live model. A harder gym (gym-v2) is in place, and M6 (memory of past incidents) is in progress. Progress: [BUILD_PLAN.md](BUILD_PLAN.md). Every design decision: [decisions.md](decisions.md).
 
 ## What it does, end to end
 
@@ -26,6 +33,10 @@ Everything a run does is an event, streamed live to the page at `/`.
 | Single agent vs the team on those hard scenarios (×3, paired) | both 8 / 9; the team costs ~10× the tokens; its Verifier cost 11 pts | [M3 report](evals/reports/20261128T0511Z-m3.md), D-060 |
 | Kill the worker process at 100 random points | 100 / 100 runs end exactly as if uninterrupted | D-069 |
 | Live incident: bad deploy → approved rollback | rolled back once, recovery verified, confirmed in the gym's deploy log | D-071 |
+| Telemetry through Grafana's MCP server vs direct HTTP | identical tool summaries on both backends (live parity test) | D-075 |
+| Telemetry killed mid-investigation (live, single agent) | escalated, naming the three backends it lost, instead of guessing | D-077 |
+| gym-v2: four incidents aimed at the single agent's failure modes (two causes at once, rare failures, a coinciding deploy, a slow ramp) | rule baselines 2/4 and 3/4; agents not yet run | D-080 |
+| Finding a past incident from a new one's signature (47 recorded runs) | recall@3 46/47; 0.56 ms per signature on the GPU, 12× faster than CPU | D-084 |
 
 The negative results are kept: the team didn't beat one agent, and the Verifier made it worse. The MVP's two gaps are recorded in D-073: the team hasn't run on gym-v0, and the prompt-injection scenario moved to M9.
 
@@ -39,6 +50,8 @@ The negative results are kept: the team didn't beat one agent, and the Verifier 
 - **API:** FastAPI, with a signed Alertmanager webhook, run, cancel and approval endpoints, and server-sent events.
 - **The page:** one static HTML file at `/`, no build step.
 - **The gym:** four FastAPI services (gateway, checkout, cart, payment) with Postgres and Redis, behind Toxiproxy, with OpenTelemetry flowing into Prometheus, Loki and Tempo (`grafana/otel-lgtm`). A seeded load generator drives traffic. Scenarios are YAML files: a fault timeline, an alert rule, and the ground truth only the scorer sees.
+- **MCP:** Grafana's MCP server as an alternative telemetry backend, behind a pinned tool manifest; the gym's own controls are an MCP server only the eval runner can reach.
+- **Memory (in progress):** pgvector and full-text search on the same Postgres, with `sentence-transformers` embeddings on the GPU when one is there.
 - **Quality gates** (`poe check`, run in CI on every PR): ruff, pyright strict, import-layer contracts, ast-grep rules, actionlint, lockfile checks.
 
 ## Running it
@@ -84,3 +97,7 @@ Stop what you started with `uv run poe down` and `uv run poe db-down`.
 - [docs/writeups/01-incident-gym.md](docs/writeups/01-incident-gym.md): building an incident gym with ground truth.
 - [docs/writeups/02-single-vs-team.md](docs/writeups/02-single-vs-team.md): what a team of agents actually bought, and what it cost.
 - [evals/reports/](evals/reports/): every scored eval.
+
+## License
+
+[MIT](LICENSE).

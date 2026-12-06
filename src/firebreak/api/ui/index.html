@@ -237,7 +237,7 @@ function showBoard(hypotheses, verdicts, note) {
       h.summary ? el("div", { class: "verdict" }, h.summary) : null)),
     ...(verdicts || []).map((v) => el("div", { class: "verdict" },
       `Verifier: ${v.service} / ${v.fault_class} → ${v.status}`)),
-    note ? el("p", { class: "muted" }, note) : null);
+    ...(note ? [el("p", { class: "muted" }, note)] : []));
 }
 
 function showActions(run) {
@@ -358,7 +358,7 @@ async function loadEvidence(id) {
   const { evidence } = await api(`/v1/runs/${encodeURIComponent(id)}/evidence`);
   const viewer = el("pre", { hidden: "" });
   box.replaceChildren(el("h2", {}, `Evidence (${evidence.length})`),
-    evidence.length ? null : el("p", { class: "muted" }, "None recorded."),
+    ...(evidence.length ? [] : [el("p", { class: "muted" }, "None recorded.")]),
     ...evidence.map((e) => el("div", { class: "ev", onclick: () => {
       viewer.hidden = false;
       viewer.textContent = JSON.stringify({ tool: e.tool, args: e.args, summary: e.summary }, null, 2);

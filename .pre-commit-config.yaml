@@ -10,6 +10,8 @@ repos:
       - id: check-toml
       - id: check-added-large-files
         args: ["--maxkb=1024"]
+        # The README's demo GIF and video are the one place large binaries belong
+        exclude: ^docs/demo/demo\.(gif|mp4)$
       - id: detect-private-key
 
   - repo: https://github.com/gitleaks/gitleaks

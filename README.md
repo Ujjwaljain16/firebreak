@@ -9,6 +9,10 @@ An incident investigation and gated remediation system. An alert comes in, AI ag
 
 The [one-minute demo](docs/demo/demo.mp4) shows two runs. In the first, a recorded team investigation is replayed through the real API: the Verifier can't confirm the cause, so nothing changes. The second is a real live incident, where a bad release was rolled back after a person approved it, then checked for recovery. How it was made: [docs/demo](docs/demo/README.md).
 
+| A team investigation: ranked hypotheses, the timeline, and no fix without a verified cause | A live bad deploy: approval, one rollback, recovery checked |
+|---|---|
+| ![The team's ranked hypotheses and timeline, ending in remediation.none because the diagnosis was inconclusive](docs/demo/team-investigation.png) | ![The approved rollback of checkout 1.5.0 to 1.4.0, with its timeline from proposal to recovery](docs/demo/approved-rollback.png) |
+
 Every live investigation is traced to LangSmith. Below is the second run's own trace: each Claude call (with its tokens) between the tool calls it made against Prometheus, Loki and Tempo, and the ranked diagnosis it returned, citing ten pieces of evidence.
 
 ![LangSmith trace of the live bad-deploy investigation: model calls interleaved with list_deploys, search_traces, get_trace, query_metrics and query_logs, ending in checkout / deploy_regression at 0.8 confidence](docs/demo/langsmith-trace.png)

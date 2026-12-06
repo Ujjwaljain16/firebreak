@@ -7,6 +7,17 @@ An incident investigation and gated remediation system. An alert comes in, AI ag
 
 ![Demo: an alert is investigated by a team of agents, which refuses to act without a verified cause; then a past bad deploy is rolled back after approval and checked for recovery](docs/demo/demo.gif)
 
+## Highlights
+
+- **Accurate where it counts:** named the right root-cause service in 100% of 25 injected incidents, against 76% for a rule-based baseline.
+- **Evidence or it didn't happen:** every hypothesis cites evidence the agent actually fetched, and the gateway rejects made-up citations.
+- **Crash-safe:** killing the worker at 100 random points changed the outcome of 0 runs (Postgres leases, LangGraph checkpoints, an exactly-once action ledger).
+- **Humans stay in charge:** a live bad deploy was rolled back exactly once after approval, then checked for recovery. No action has ever run without the approval its policy required.
+- **Honest evals:** a multi-agent team matched one agent (8/9 each) at about 10× the tokens. That result is published, not hidden.
+- **Built like production code:** pyright strict, import-layer contracts, CI on every PR, and a [decision log](decisions.md) of 84 recorded design choices.
+
+## Demo
+
 The [one-minute demo](docs/demo/demo.mp4) shows two runs. In the first, a recorded team investigation is replayed through the real API: the Verifier can't confirm the cause, so nothing changes. The second is a real live incident, where a bad release was rolled back after a person approved it, then checked for recovery. How it was made: [docs/demo](docs/demo/README.md).
 
 | A team investigation: ranked hypotheses, the timeline, and no fix without a verified cause | A live bad deploy: approval, one rollback, recovery checked |
@@ -22,7 +33,7 @@ Every live investigation is traced to LangSmith, and both runs in the demo have 
 
 ![LangSmith trace of the team investigation: the Lead's model call, then a traces investigator and a metrics investigator, each with its own Claude calls and tool calls](docs/demo/langsmith-team-trace.png)
 
-**Status: MVP done** (tag [`mvp`](../../releases/tag/mvp)). M0 to M4 are complete, plus the remediation slice (M7a) and the MVP screens (M10a). M5 (MCP as a telemetry backend) is built, apart from its parity eval, which needs a live model. A harder gym (gym-v2) is in place, and M6 (memory of past incidents) is in progress. Progress: [BUILD_PLAN.md](BUILD_PLAN.md). Every design decision: [decisions.md](decisions.md).
+**Status:** the MVP is done (tag [`mvp`](../../releases/tag/mvp)): alert intake, single-agent and team investigation, crash-safe runs, gated remediation, and the web page. Since then: Grafana's MCP server as a second telemetry backend, a harder incident gym (gym-v2), and memory of past incidents (in progress). Every design decision is in [decisions.md](decisions.md).
 
 ## What it does, end to end
 
@@ -51,7 +62,7 @@ Everything a run does is an event, streamed live to the page at `/`.
 | gym-v2: four incidents aimed at the single agent's failure modes (two causes at once, rare failures, a coinciding deploy, a slow ramp) | rule baselines 2/4 and 3/4; agents not yet run | D-080 |
 | Finding a past incident from a new one's signature (47 recorded runs) | recall@3 46/47; 0.56 ms per signature on the GPU, 12× faster than CPU | D-084 |
 
-The negative results are kept: the team didn't beat one agent, and the Verifier made it worse. The MVP's two gaps are recorded in D-073: the team hasn't run on gym-v0, and the prompt-injection scenario moved to M9.
+The negative results are kept: the team didn't beat one agent, and the Verifier made it worse. The known gaps are recorded too (D-073): the team hasn't run on the first gym suite yet, and the prompt-injection scenario is still to come. "D-" numbers refer to entries in [decisions.md](decisions.md).
 
 ## How it's built
 
@@ -106,7 +117,7 @@ Stop what you started with `uv run poe down` and `uv run poe db-down`.
 
 ## Read more
 
-- [docs/report.md](docs/report.md): the research and full design.
+- [decisions.md](decisions.md): every design decision, with its context, the alternatives, and what was measured.
 - [docs/writeups/01-incident-gym.md](docs/writeups/01-incident-gym.md): building an incident gym with ground truth.
 - [docs/writeups/02-single-vs-team.md](docs/writeups/02-single-vs-team.md): what a team of agents actually bought, and what it cost.
 - [evals/reports/](evals/reports/): every scored eval.

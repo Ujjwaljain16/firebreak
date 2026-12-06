@@ -29,3 +29,10 @@ Thumbs.db
 .idea/
 .vscode/
 docs/demo/out/
+
+# Local working files: kept on disk, not published
+CLAUDE.md
+.claude/
+BUILD_PLAN.md
+docs/report.md
+docs/research/

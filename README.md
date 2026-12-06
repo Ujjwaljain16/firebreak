@@ -13,9 +13,14 @@ The [one-minute demo](docs/demo/demo.mp4) shows two runs. In the first, a record
 |---|---|
 | ![The team's ranked hypotheses and timeline, ending in remediation.none because the diagnosis was inconclusive](docs/demo/team-investigation.png) | ![The approved rollback of checkout 1.5.0 to 1.4.0, with its timeline from proposal to recovery](docs/demo/approved-rollback.png) |
 
-Every live investigation is traced to LangSmith. Below is the second run's own trace: each Claude call (with its tokens) between the tool calls it made against Prometheus, Loki and Tempo, and the ranked diagnosis it returned, citing ten pieces of evidence.
+Every live investigation is traced to LangSmith, and both runs in the demo have public traces you can open:
+
+- **[The live bad-deploy investigation](https://smith.langchain.com/public/b604ec44-e010-468c-8ac9-9aef66947d4c/r/01a2282f-f737-73a3-8d71-ca55126ec54f)** (single agent, 72 s): each Claude call, with its tokens, between the tool calls it made against Prometheus, Loki and Tempo, then the ranked diagnosis citing ten pieces of evidence.
+- **[The team investigation](https://smith.langchain.com/public/3a8065d1-043a-4fd7-8e56-bc8d0289c589/r/01a2209c-39e5-7331-b0bb-db77ca712d2d)** that the demo replays (6.6 min): the Lead's plan, investigators per signal with their own model and tool calls, the Verifier, and the run's budget (38 of 60 model calls).
 
 ![LangSmith trace of the live bad-deploy investigation: model calls interleaved with list_deploys, search_traces, get_trace, query_metrics and query_logs, ending in checkout / deploy_regression at 0.8 confidence](docs/demo/langsmith-trace.png)
+
+![LangSmith trace of the team investigation: the Lead's model call, then a traces investigator and a metrics investigator, each with its own Claude calls and tool calls](docs/demo/langsmith-team-trace.png)
 
 **Status: MVP done** (tag [`mvp`](../../releases/tag/mvp)). M0 to M4 are complete, plus the remediation slice (M7a) and the MVP screens (M10a). M5 (MCP as a telemetry backend) is built, apart from its parity eval, which needs a live model. A harder gym (gym-v2) is in place, and M6 (memory of past incidents) is in progress. Progress: [BUILD_PLAN.md](BUILD_PLAN.md). Every design decision: [decisions.md](decisions.md).
 

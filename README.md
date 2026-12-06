@@ -9,6 +9,10 @@ An incident investigation and gated remediation system. An alert comes in, AI ag
 
 The [one-minute demo](docs/demo/demo.mp4) shows two runs. In the first, a recorded team investigation is replayed through the real API: the Verifier can't confirm the cause, so nothing changes. The second is a real live incident, where a bad release was rolled back after a person approved it, then checked for recovery. How it was made: [docs/demo](docs/demo/README.md).
 
+Every live investigation is traced to LangSmith. Below is the second run's own trace: each Claude call (with its tokens) between the tool calls it made against Prometheus, Loki and Tempo, and the ranked diagnosis it returned, citing ten pieces of evidence.
+
+![LangSmith trace of the live bad-deploy investigation: model calls interleaved with list_deploys, search_traces, get_trace, query_metrics and query_logs, ending in checkout / deploy_regression at 0.8 confidence](docs/demo/langsmith-trace.png)
+
 **Status: MVP done** (tag [`mvp`](../../releases/tag/mvp)). M0 to M4 are complete, plus the remediation slice (M7a) and the MVP screens (M10a). M5 (MCP as a telemetry backend) is built, apart from its parity eval, which needs a live model. A harder gym (gym-v2) is in place, and M6 (memory of past incidents) is in progress. Progress: [BUILD_PLAN.md](BUILD_PLAN.md). Every design decision: [decisions.md](decisions.md).
 
 ## What it does, end to end

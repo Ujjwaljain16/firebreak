@@ -13,6 +13,8 @@ from tests.pg import migrate
 pytestmark = pytest.mark.db
 
 T0 = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+# The last revision before any memory table existed
+BEFORE_MEMORY = "26ac53edda02"
 
 
 def _episode(episode_id: str, **values: object) -> dict[str, object]:
@@ -101,7 +103,7 @@ def test_the_memory_migration_goes_down_and_up_again(pg: Engine) -> None:
             return bool(conn.scalar(text("SELECT to_regclass('memory_episodes') IS NOT NULL")))
 
     try:
-        migrate(pg, "-1", down=True)
+        migrate(pg, BEFORE_MEMORY, down=True)
         assert not exists()
     finally:
         migrate(pg)  # the session's other tests share this database

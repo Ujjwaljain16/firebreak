@@ -1127,6 +1127,38 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - **The model is about 12× faster on the GPU,** but at a few hundred episodes either is fast enough. The GPU earns its keep only if memory grows.
 - **Follow-on:** an episode must record which model embedded it, so vectors from different models are never compared. That column comes with M6.4, the first writer.
 
+## D-085: What a run leaves in memory
+- **Date:** 2026-12-01 · **Status:** Accepted
+- **Context:** M6.4's write policy (report §13.2): deterministic rules, not a model, decide what a finished run leaves in memory, and memory must never become a channel for untrusted text.
+- **Decision:**
+  1. **Every run that named a cause, or found none, leaves an episode.** An inconclusive or escalated run names no cause, so there's nothing to remember from it.
+  2. **Verified means a check outside the agent's own word agreed:**
+     - the Verifier's verdict on the top hypothesis is `verified`;
+     - the recovery check after a fix aimed at it passed;
+     - or a person confirmed it.
+
+     A refutation outweighs a recovery. Anything else is stored as `unverified`, which retrieval skips by default (M6.5).
+  3. **Recurrence:** same tenant, same embedding model, same cause, and cosine similarity of at least **0.85** to a live episode. The episode's `occurrences` goes up, and a verified recurrence upgrades an unverified episode.
+  4. **Supersession:** a *verified* new episode with a different cause, at similarity of at least **0.93**, supersedes the older one, which keeps its row for history. An unverified answer never supersedes anything.
+  5. **The thresholds are measured, not guessed.** Pairwise MiniLM similarity over the 47 recorded single-agent runs:
+
+     | Pair | n | median | share ≥ 0.85 | share ≥ 0.93 |
+     |---|---|---|---|---|
+     | same scenario | 135 | 0.95 | 73% | 56% |
+     | same cause, other scenario | 63 | 0.64 | 19% | 2% |
+     | different cause | 883 | 0.70 | 4% | 0% |
+
+  6. **Idempotent:** `memory_episode_runs` records each run that fed an episode, the first and every recurrence. Writing a run twice, as a resumed run may, changes nothing.
+  7. **Like with like:** each episode records its `embedding_model`, and only vectors from the same model are compared.
+  8. **What's stored:**
+     - the signature (D-084);
+     - refuted hypotheses as (service, fault class);
+     - the decisive queries (tool and arguments of the evidence the top hypothesis cited);
+     - a summary.
+  9. **The summary is a template, not a model call.** The plan had the cheap tier write it. A fixed sentence from the structured fields says the same thing, needs no model, and can't carry anything untrusted.
+  10. **Log templates are matched on, never shown.** A template is normalised log text, so a log line can be phrased as an instruction. Templates stay in the signature and in full-text search, but the context assembler (M6.6) shows a model only the cause, status and summary. Raw sample lines are never stored.
+- **Deferred to M6.6:** writing episodes from the worker at the end of a run (verdicts from the graph state, recovery from the remediation stage) and from the eval runner, which M6.9 needs to seed memory. M6.6 wires memory into runs anyway, reads and writes together.
+
 ## Pending decisions (decide at the named milestone, with data)
 
 ### P-001: Log template mining (M2) · Resolved by D-048

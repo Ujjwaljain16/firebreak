@@ -330,3 +330,27 @@ def test_timeout_cut_the_release_turns_a_slow_payment_into_failed_checkouts() ->
     # ...and payment goes on charging for orders checkout reports as failed
     (ratio,) = out["metrics"]["charged_per_ordered"]["series"]
     assert ratio["last"] > 2
+
+
+def test_route_loss_checkout_cannot_reach_a_cart_that_others_still_reach() -> None:
+    out = _load("route-loss-01")
+    errors = _changes(out, "errors_by_service")
+    assert "cart" not in errors  # cart answers no request with a 5xx
+    assert errors["checkout"]["after"] > 1.0
+    new = {(t["service"], t["template"]) for t in _new_errors(out)}
+    assert ("checkout", "order failed: cart unreachable (ConnectError)") in new
+    templates = {(t["service"], t["template"]) for t in out["logs"]["templates"]}
+    # The gateway still reads carts successfully
+    assert (
+        "gateway",
+        'HTTP Request: GET http://cart-svc:<n>/carts/lg1010-<n> "HTTP/<n> 200 OK"',
+    ) in (templates)
+    # No order gets as far as payment any more
+    (payment,) = [
+        r for r in out["metrics"]["rate_by_service"]["series"] if r["service_name"] == "payment"
+    ]
+    assert payment["last"] == 0
+    failing = [t for t in out["traces"].values() if t["errors"]]
+    assert failing
+    for trace in failing:
+        assert trace["slowest_path"][-1]["service"] == "checkout"  # no span in cart

@@ -1,0 +1,33 @@
+id: route-loss-01
+description: >
+  Checkout loses its network route to cart. Cart is healthy and keeps serving the gateway's
+  add-to-cart and view-cart calls, but every checkout fails at once because checkout can't open a
+  connection to it.
+source: https://www.datadoghq.com/blog/engineering/2023-03-08-deep-dive-into-platform-level-impact/
+load:
+  rps: 20
+  seed: 1010
+timeline:
+  - at_s: 120
+    role: cause
+    fault: { kind: proxy_down, proxy: checkout-to-cart }
+alert:
+  name: GatewayCheckoutErrors
+  expr: >-
+    sum(rate(http_server_request_duration_seconds_count{service_name="gateway",http_route="/api/checkout",http_response_status_code=~"5.."}[1m]))
+    / sum(rate(http_server_request_duration_seconds_count{service_name="gateway",http_route="/api/checkout"}[1m])) > 0.2
+  for_s: 30
+  severity: critical
+  service: gateway
+  summary: More than 20% of POST /api/checkout requests at the gateway are failing with 5xx
+  timeout_s: 240
+ground_truth:
+  root_cause_service: checkout
+  fault_class: dependency_unavailable
+  root_cause_component: checkout-to-cart network path
+  notes: >
+    Modelled on an outage where an automatic OS update restarted the network daemon on most
+    hosts and wiped the routes containers used to reach each other. Here only checkout's path to
+    cart is gone: cart's own requests and errors look normal, and the caller owns the path.
+observe_after_alert_s: 60
+tags: [availability, network, real_world]

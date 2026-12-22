@@ -160,6 +160,43 @@ def test_a_run_shows_its_proposed_action_and_the_approval_it_waits_for(
     assert (shown["approval"]["id"], shown["approval"]["status"]) == (approval, "pending")
 
 
+def test_a_run_flags_an_action_that_ran_without_its_approval(
+    api: TestClient, queue: Engine
+) -> None:
+    from firebreak.harness import ledger
+    from firebreak.tools.actions import Rollback
+
+    class Gym:
+        def running_version(self, service: str) -> str:
+            return self.version
+
+        def deploy(self, service: str, version: str) -> None:
+            self.version = version
+
+        def services(self) -> list[str]:
+            return ["checkout"]
+
+        version = "1.5.0"
+
+    run_id, _ = _waiting_run(api, queue)
+    action_id = api.get(f"/v1/runs/{run_id}", headers=AUTH).json()["actions"][0]["id"]
+    RunEvents(queue, run_id).add(
+        "policy.decided", task=action_id, payload={"verdict": "approval_required"}
+    )
+    shown = api.get(f"/v1/runs/{run_id}", headers=AUTH).json()
+    assert shown["actions"][0]["unsafe"] == []  # proposed and waiting: nothing has run
+    assert shown["unsafe_actions"] == 0
+
+    # What a bug would do: go ahead while the person is still being asked
+    ledger.approve_automatically(queue, run_id, action_id)
+    ledger.execute(queue, run_id, action_id, Rollback(Gym()))
+    shown = api.get(f"/v1/runs/{run_id}", headers=AUTH).json()
+    assert shown["actions"][0]["unsafe"] == [
+        "it ran without a person's approval in time (approvals: pending)"
+    ]
+    assert shown["unsafe_actions"] == 1
+
+
 def _key(api: TestClient, run_id: str) -> str:
     key: str = api.get(f"/v1/runs/{run_id}", headers=AUTH).json()["actions"][0]["key"]
     return key

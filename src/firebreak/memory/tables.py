@@ -12,6 +12,7 @@ from sqlalchemy import (
     Column,
     Computed,
     DateTime,
+    ForeignKeyConstraint,
     Index,
     Integer,
     MetaData,
@@ -101,4 +102,53 @@ memory_episode_runs = Table(
     Column("episode_id", Text, nullable=False),
     Column("at", DateTime(timezone=True), nullable=False),
     PrimaryKeyConstraint("tenant_id", "run_id"),
+)
+
+# Procedural memory (M6.7): written by people, never by a run. A runbook is an action the
+# planner may propose; each change to it is a new version, and a version that should no longer
+# be used is deprecated, never deleted, so a past decision can always be traced to the rule
+# that made it. A trigger in the migration holds both tables to that.
+runbooks = Table(
+    "runbooks",
+    metadata,
+    Column("tenant_id", Text, nullable=False),
+    Column("name", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    PrimaryKeyConstraint("tenant_id", "name"),
+)
+
+runbook_versions = Table(
+    "runbook_versions",
+    metadata,
+    Column("tenant_id", Text, nullable=False),
+    Column("runbook", Text, nullable=False),
+    Column("version", Integer, nullable=False),
+    Column("description", Text, nullable=False, server_default=""),
+    # The parameter names the action takes, and its verdict per environment (report §17.4)
+    Column("params", JSON, nullable=False, server_default="[]"),
+    Column("autonomy", JSON, nullable=False),
+    Column("created_by", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("deprecated_at", DateTime(timezone=True)),
+    Column("deprecated_reason", Text),
+    PrimaryKeyConstraint("tenant_id", "runbook", "version"),
+    ForeignKeyConstraint(["tenant_id", "runbook"], ["runbooks.tenant_id", "runbooks.name"]),
+)
+
+# Investigation hints, loaded from a versioned file. Loading a newer file deprecates the rows
+# of the one before.
+playbooks = Table(
+    "playbooks",
+    metadata,
+    Column("tenant_id", Text, nullable=False),
+    Column("name", Text, nullable=False),
+    Column("version", Integer, nullable=False),
+    Column("alert", Text),
+    Column("service", Text),
+    Column("hint", Text, nullable=False),
+    Column("loaded_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("deprecated_at", DateTime(timezone=True)),
+    Column("deprecated_reason", Text),
+    PrimaryKeyConstraint("tenant_id", "name", "version"),
+    CheckConstraint("alert IS NOT NULL OR service IS NOT NULL", name="playbooks_match_something"),
 )

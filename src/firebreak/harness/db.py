@@ -141,6 +141,9 @@ approvals = Table(
     Column("expires_at", DateTime(timezone=True), nullable=False),
     Column("decided_by", Text),
     Column("decided_at", DateTime(timezone=True)),
+    # Why the person decided, and the idempotency key of the action they were shown
+    Column("reason", Text),
+    Column("action_key", Text),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
 )
 

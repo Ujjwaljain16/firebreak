@@ -34,7 +34,11 @@ class NotApproved(Exception):
 
 
 class ApprovalClosed(Exception):
-    """The approval was already decided, or has expired."""
+    """The approval was already decided, has expired, or its run has ended."""
+
+
+class ActionChanged(ApprovalClosed):
+    """The decision names an action other than the one the approval is for."""
 
 
 @dataclass(frozen=True)
@@ -58,6 +62,7 @@ class Entry:
     observed_after: str | None = None
     # Set only on what `execute` returns, when it had to reconcile first
     reconciled: Reconciliation | None = None
+    key: str | None = None
 
 
 def _key(run_id: str, action: ProposedAction) -> str:
@@ -86,7 +91,12 @@ def propose(engine: Engine, run_id: str, action: ProposedAction) -> None:
 def actions(engine: Engine, run_id: str) -> list[Entry]:
     t = db.actions
     query = select(
-        t.c.record, t.c.status, t.c.error, t.c.observed_before, t.c.observed_after
+        t.c.record,
+        t.c.status,
+        t.c.error,
+        t.c.observed_before,
+        t.c.observed_after,
+        t.c.idempotency_key,
     ).where(t.c.run_id == run_id)
     with engine.connect() as conn:
         rows = conn.execute(query.order_by(t.c.created_at)).all()
@@ -97,6 +107,7 @@ def actions(engine: Engine, run_id: str) -> list[Entry]:
             r.error,
             r.observed_before,
             r.observed_after,
+            key=r.idempotency_key,
         )
         for r in rows
     ]
@@ -180,6 +191,8 @@ def approval(engine: Engine, approval_id: str) -> dict[str, Any] | None:
         "status": row.status,
         "expires_at": row.expires_at.isoformat(),
         "decided_by": row.decided_by,
+        "reason": row.reason,
+        "action_key": row.action_key,
     }
 
 
@@ -199,18 +212,49 @@ def latest_approval_id(engine: Engine, run_id: str, action_id: str | None = None
     return None if found is None else str(found)
 
 
-def decide(engine: Engine, approval_id: str, *, approve: bool, by: str) -> str:
-    """Record a person's decision and wake the run. Returns the run id."""
+ENDED = ("completed", "escalated", "cancelled", "failed")
+
+
+def decide(
+    engine: Engine,
+    approval_id: str,
+    *,
+    approve: bool,
+    by: str,
+    action_key: str | None = None,
+    reason: str = "",
+) -> str:
+    """Record a person's decision and wake the run. Returns the run id.
+
+    `action_key` is the idempotency key of the action the person was shown. The API always
+    passes it, so a decision made on a stale page (say, on a fix whose undo is now the one
+    waiting) is refused rather than applied to an action nobody looked at."""
     status = approval_status(engine, approval_id)
     if status != "pending":
         raise ApprovalClosed(f"approval {approval_id} is {status}")
-    a, runs = db.approvals, db.runs
+    a, runs, t = db.approvals, db.runs, db.actions
     decided = "approved" if approve else "rejected"
     with engine.begin() as conn:
+        asked = conn.execute(
+            select(t.c.idempotency_key, runs.c.status)
+            .join(a, (a.c.run_id == t.c.run_id) & (a.c.action_id == t.c.action_id))
+            .join(runs, runs.c.id == a.c.run_id)
+            .where(a.c.id == approval_id)
+        ).one()
+        if action_key is not None and action_key != asked.idempotency_key:
+            raise ActionChanged(f"approval {approval_id} is not the action you were shown")
+        if asked.status in ENDED:
+            raise ApprovalClosed(f"the run behind approval {approval_id} has ended")
         row = conn.execute(
             update(a)
             .where(a.c.id == approval_id, a.c.status == "pending")
-            .values(status=decided, decided_by=by, decided_at=text("now()"))
+            .values(
+                status=decided,
+                decided_by=by,
+                decided_at=text("now()"),
+                reason=reason,
+                action_key=asked.idempotency_key,
+            )
             .returning(a.c.run_id, a.c.action_id)
         ).first()
         if row is None:  # decided by someone else a moment ago

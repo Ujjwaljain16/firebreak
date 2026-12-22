@@ -147,3 +147,32 @@ def test_a_decision_is_taken_once(queue: Engine, run_id: str) -> None:
     ledger.decide(queue, approval, approve=True, by="alice")
     with pytest.raises(ledger.ApprovalClosed, match="approved"):
         ledger.decide(queue, approval, approve=False, by="bob")
+
+
+def test_a_decision_must_name_the_action_it_was_shown(queue: Engine, run_id: str) -> None:
+    ledger.propose(queue, run_id, ROLLBACK)
+    approval = ledger.request_approval(queue, run_id, ROLLBACK.id)
+    with pytest.raises(ledger.ActionChanged):
+        ledger.decide(queue, approval, approve=True, by="alice", action_key="not-this-one")
+    assert ledger.approval_status(queue, approval) == "pending"
+    assert ledger.actions(queue, run_id)[0].status == "proposed"
+
+    (entry,) = ledger.actions(queue, run_id)
+    ledger.decide(queue, approval, approve=True, by="alice", action_key=entry.key, reason="ok")
+    decided = ledger.approval(queue, approval)
+    assert decided is not None
+    assert (decided["status"], decided["reason"], decided["action_key"]) == (
+        "approved",
+        "ok",
+        entry.key,
+    )
+
+
+def test_a_run_that_has_ended_takes_no_decision(queue: Engine, run_id: str) -> None:
+    ledger.propose(queue, run_id, ROLLBACK)
+    approval = ledger.request_approval(queue, run_id, ROLLBACK.id)
+    scheduler.park(queue, run_id, "w1", wake_at=ledger.expiry(queue, approval))
+    assert scheduler.request_cancel(queue, run_id)
+    with pytest.raises(ledger.ApprovalClosed, match="ended"):
+        ledger.decide(queue, approval, approve=True, by="alice")
+    assert ledger.actions(queue, run_id)[0].status == "proposed"

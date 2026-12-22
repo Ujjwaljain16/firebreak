@@ -45,6 +45,9 @@ class Decision(BaseModel):
 
     approve: StrictBool
     by: str = Field(min_length=1, max_length=200)
+    # The `key` of the action the person was shown, so a stale page can't decide another one
+    action_key: str = Field(min_length=1, max_length=200)
+    reason: str = Field(default="", max_length=2000)
 
 
 def _group(alert: dict[str, Any]) -> str:
@@ -141,7 +144,12 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
             "diagnosis": run.diagnosis,
             "usage": {"model_calls": calls, "tokens": int(tokens)},
             "actions": [
-                {**e.action.model_dump(mode="json"), "status": e.status, "error": e.error}
+                {
+                    **e.action.model_dump(mode="json"),
+                    "status": e.status,
+                    "error": e.error,
+                    "key": e.key,
+                }
                 for e in ledger.actions(engine, run_id)
             ],
             "approval": ledger.latest_approval(engine, run_id),
@@ -197,14 +205,27 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
         if found is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"no approval {approval_id}")
         try:
-            run_id = ledger.decide(engine, approval_id, approve=decision.approve, by=decision.by)
+            run_id = ledger.decide(
+                engine,
+                approval_id,
+                approve=decision.approve,
+                by=decision.by,
+                action_key=decision.action_key,
+                reason=decision.reason,
+            )
         except ledger.ApprovalClosed as exc:
             raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
         verdict = "approved" if decision.approve else "rejected"
         RunEvents(engine, run_id).add(
             "approval.decided",
             task=f"{found['action_id']}:decision",
-            payload={"approval_id": approval_id, "decision": verdict, "by": decision.by},
+            payload={
+                "approval_id": approval_id,
+                "decision": verdict,
+                "by": decision.by,
+                "reason": decision.reason,
+                "action_key": decision.action_key,
+            },
         )
         return {"run_id": run_id, "status": verdict}
 

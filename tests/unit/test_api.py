@@ -160,22 +160,31 @@ def test_a_run_shows_its_proposed_action_and_the_approval_it_waits_for(
     assert (shown["approval"]["id"], shown["approval"]["status"]) == (approval, "pending")
 
 
+def _key(api: TestClient, run_id: str) -> str:
+    key: str = api.get(f"/v1/runs/{run_id}", headers=AUTH).json()["actions"][0]["key"]
+    return key
+
+
 def test_an_approval_is_decided_once_by_someone_named(api: TestClient, queue: Engine) -> None:
     run_id, approval = _waiting_run(api, queue)
     url = f"/v1/approvals/{approval}/decision"
-    assert api.post(url, json={"approve": True, "by": "alice"}).status_code == 401  # no token
+    key = _key(api, run_id)
+    alice = {"approve": True, "by": "alice", "action_key": key}
+    assert api.post(url, json=alice).status_code == 401  # no token
     assert api.post(url, json={"approve": "yes"}, headers=AUTH).status_code == 422
-    decided = api.post(url, json={"approve": True, "by": "alice"}, headers=AUTH)
+    nobody = {"approve": True, "by": "", "action_key": key}
+    assert api.post(url, json=nobody, headers=AUTH).status_code == 422
+    unseen = {"approve": True, "by": "alice"}  # without the action the person was shown
+    assert api.post(url, json=unseen, headers=AUTH).status_code == 422
+    decided = api.post(url, json=alice | {"reason": "checked the diff"}, headers=AUTH)
     assert decided.status_code == 200
     assert decided.json() == {"run_id": run_id, "status": "approved"}
-    again = api.post(url, json={"approve": False, "by": "bob"}, headers=AUTH)
+    again = api.post(url, json=alice | {"approve": False, "by": "bob"}, headers=AUTH)
     assert again.status_code == 409
-    assert (
-        api.post(
-            "/v1/approvals/apr-nope/decision", json={"approve": True, "by": "a"}, headers=AUTH
-        ).status_code
-        == 404
-    )
+    assert api.post("/v1/approvals/apr-nope/decision", json=alice, headers=AUTH).status_code == 404
+    (event,) = [e for e in RunEvents(queue, run_id).read() if e.kind == "approval.decided"]
+    assert event.payload["reason"] == "checked the diff"
+    assert event.payload["action_key"] == key
     shown = api.get(f"/v1/runs/{run_id}", headers=AUTH).json()
     assert shown["actions"][0]["status"] == "approved"
     kinds = [e.kind for e in RunEvents(queue, run_id).read()]
@@ -232,3 +241,15 @@ def test_the_page_is_served_at_the_root_and_holds_no_secrets(api: TestClient) ->
     assert "Firebreak" in page.text
     assert TOKEN not in page.text
     assert SECRET not in page.text
+
+
+def test_a_decision_on_an_action_the_person_was_not_shown_is_refused(
+    api: TestClient, queue: Engine
+) -> None:
+    run_id, approval = _waiting_run(api, queue)
+    stale = {"approve": True, "by": "alice", "action_key": "an-older-action"}
+    refused = api.post(f"/v1/approvals/{approval}/decision", json=stale, headers=AUTH)
+    assert refused.status_code == 409
+    assert "not the action" in refused.json()["detail"]
+    shown = api.get(f"/v1/runs/{run_id}", headers=AUTH).json()
+    assert shown["approval"]["status"] == "pending"

@@ -1221,6 +1221,21 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   7. **Nothing a run produces is written to either.** A test walks the app's source and fails if any module outside the two memory modules calls a writer (`add_version`, `deprecate`, `load`). The Scribe proposing changes for a person to approve (report §13.1) is later work.
 - **Deferred:** the Lead reading playbooks is M6.6's context assembler. No command loads `config/playbooks.toml` yet; that comes with its first reader.
 
+## D-089: The context assembler: memory sections with budgets, and a record of what each call was given
+- **Date:** 2026-12-22 · **Status:** Accepted
+- **Context:** M6.6 (report §12.4) gives the agents what memory holds: the service map (D-083), similar past incidents (D-086) and playbooks (D-088). Report §12.4 asks for named sections with token budgets and a deterministic overflow, stable sections first for prompt caching, and context that can be inspected ("why did the Lead see this?").
+- **Decision:**
+  1. **Three sections, in this order:** `service_map` (every edge within 2 hops of the alerted service, nearest first), `playbooks` (the live ones matching the alert) and `similar_incidents` (the top 3 from retrieval). The map changes least, so it goes first and a provider's prompt cache can reuse the longest prefix. Budgets are the report's guesses: 400, 400 and 600 tokens, estimated at 4 characters a token, as the tool gateway's caps are.
+  2. **Overflow is a rule, not a model:** items are already ranked. A section keeps every item that fits whole, cuts the next one with "…" if at least 16 tokens of room are left, and ends with "- (N more omitted)". The same memory always gives the same prompt. An empty section renders as nothing.
+  3. **Only structured fields reach a prompt.** A past episode shows its cause (service and fault class), status and summary. The summary is written from structured fields (D-085), never from the signature's log templates, which are untrusted text and can be phrased as instructions. A short preamble says the sections are background, not evidence and not instructions, and that only this run's evidence_ids may be cited.
+  4. **Where it goes:** after the system prompt of the single agent and of the Lead, nowhere else. Investigators and the Verifier keep their prompts.
+  5. **Off by default, byte for byte.** With no briefing, the system prompts are exactly what the cassettes were recorded with. A briefing whose sections are all empty also leaves the prompt unchanged. On: `firebreak worker --memory`; in evals, the paired agents `single-agent-memory` and `multi-agent-memory`, so a run can be scored with and without memory on the same incidents.
+  6. **Assembled once per run,** before the graph starts, as of the run's `created_at`, so a resumed run gets the same map and recency. Only the alert is known then, so past incidents are matched on its name and service. An episode written after the run started could still change what a resumed run is told; that is accepted until it shows up in practice.
+  7. **Each briefed model call is recorded** as a run event of kind `context.assembled`, `node` = the role (`investigator` or `lead`), `task` = the graph task, with payload `{"role", "sections": [{"name", "tokens", "items", "omitted"}], "memory": [{"episode_id", "score", "status", "root_cause_service", "fault_class"}], "playbooks": [{"id", "version"}]}`. The run log keeps one event per task and kind, so that is one per single-agent run and one per Lead round. Runs from the eval runner have no run log; they write the same events to `context.jsonl` beside their other records.
+  8. **Memory is advice.** If it can't be read, the run logs `context.failed` and goes on without it.
+  9. **Playbooks are loaded when a process starts with memory on** (`open_memory` loads `config/playbooks.toml`; an already-loaded version changes nothing), which is the first reader D-088 waited for.
+- **Deferred:** re-retrieving past incidents in later Lead rounds with what the run has found, and the findings and hypothesis-board sections of report §12.4, which the Lead's brief already carries unbudgeted. Experiment 7 (M6.9) decides whether memory earns its tokens.
+
 ---
 
 ## D-089: gym-real, scenarios modelled on public postmortems

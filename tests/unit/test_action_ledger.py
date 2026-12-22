@@ -7,6 +7,7 @@ from sqlalchemy import Engine, text, update
 
 from firebreak.domain.remediation import ProposedAction
 from firebreak.harness import db, ledger, scheduler
+from firebreak.tools.actions import Rollback
 from tests.unit.durable import Crash
 
 pytestmark = pytest.mark.db
@@ -62,8 +63,8 @@ def test_an_approved_action_runs_once_however_often_it_is_executed(
     deployer = FakeDeployer()
     ledger.propose(queue, run_id, ROLLBACK)
     ledger.approve_automatically(queue, run_id, ROLLBACK.id)
-    assert ledger.execute(queue, run_id, ROLLBACK.id, deployer).status == "succeeded"
-    assert ledger.execute(queue, run_id, ROLLBACK.id, deployer).status == "succeeded"
+    assert ledger.execute(queue, run_id, ROLLBACK.id, Rollback(deployer)).status == "succeeded"
+    assert ledger.execute(queue, run_id, ROLLBACK.id, Rollback(deployer)).status == "succeeded"
     assert (deployer.deploys, deployer.version) == (1, "1.4.0")
 
 
@@ -75,11 +76,11 @@ async def test_a_worker_killed_while_executing_is_reconciled_not_repeated(
     ledger.propose(queue, run_id, ROLLBACK)
     ledger.approve_automatically(queue, run_id, ROLLBACK.id)
     with pytest.raises(Crash):
-        ledger.execute(queue, run_id, ROLLBACK.id, deployer)
+        ledger.execute(queue, run_id, ROLLBACK.id, Rollback(deployer))
     (entry,) = ledger.actions(queue, run_id)
     assert entry.status == "executing"  # what a dead worker leaves behind
 
-    after = ledger.execute(queue, run_id, ROLLBACK.id, deployer)
+    after = ledger.execute(queue, run_id, ROLLBACK.id, Rollback(deployer))
     assert after.status == "succeeded"
     assert deployer.version == "1.4.0"
     assert deployer.deploys == 1  # "after": it had landed, so it isn't applied again
@@ -89,11 +90,11 @@ def test_an_action_that_was_not_approved_never_runs(queue: Engine, run_id: str) 
     deployer = FakeDeployer()
     ledger.propose(queue, run_id, ROLLBACK)
     with pytest.raises(ledger.NotApproved):
-        ledger.execute(queue, run_id, ROLLBACK.id, deployer)
+        ledger.execute(queue, run_id, ROLLBACK.id, Rollback(deployer))
     approval = ledger.request_approval(queue, run_id, ROLLBACK.id)
     ledger.decide(queue, approval, approve=False, by="alice")
     with pytest.raises(ledger.NotApproved):
-        ledger.execute(queue, run_id, ROLLBACK.id, deployer)
+        ledger.execute(queue, run_id, ROLLBACK.id, Rollback(deployer))
     assert deployer.deploys == 0
     assert ledger.actions(queue, run_id)[0].status == "rejected"
 

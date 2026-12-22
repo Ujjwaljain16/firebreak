@@ -44,10 +44,14 @@ def decide(
     known_services: Collection[str],
     executed_this_run: int,
     catalogue: Catalogue = SEED_CATALOGUE,
+    actuators: Collection[str] | None = None,
 ) -> Decision:
+    """`actuators` names the action types this worker can carry out; None means any."""
     refusals: list[str] = []
     if action_type not in catalogue:
         refusals.append(f"{action_type} is not in the action catalogue")
+    if actuators is not None and action_type not in actuators:
+        refusals.append(f"nothing here can carry out {action_type}")
     if target_service not in known_services:
         refusals.append(f"{target_service} is not a known service")
     if diagnosis_status != "diagnosed":

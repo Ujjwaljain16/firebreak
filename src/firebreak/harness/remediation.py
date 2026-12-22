@@ -26,7 +26,7 @@ from firebreak.harness.policy import Environment
 from firebreak.harness.run_events import RunEvents
 from firebreak.harness.scheduler import Outcome, Run, Terminal
 from firebreak.memory import runbooks
-from firebreak.tools.actions import Deployer
+from firebreak.tools.actions import Actuator, Deployer, Rollback
 
 
 def alert_expression(alert: Mapping[str, Any]) -> str | None:
@@ -84,6 +84,13 @@ class Remediation:
     approval_ttl: timedelta = ledger.APPROVAL_TTL
     # Whose runbooks decide what may run; runs carry no tenant until M9
     tenant_id: str = "default"
+    # By action type; None means just the rollback, through `deployer`
+    actuators: Mapping[str, Actuator] | None = None
+
+    def actuator_by_type(self) -> Mapping[str, Actuator]:
+        if self.actuators is not None:
+            return self.actuators
+        return {"rollback_deploy": Rollback(self.deployer)}
 
 
 def _end(status: Terminal, diagnosis: Diagnosis, reason: str | None = None) -> Outcome:
@@ -114,6 +121,7 @@ async def remediate(
         entries = ledger.actions(engine, run.id)
     entry = entries[0]
     action = entry.action
+    actuators = config.actuator_by_type()
 
     if entry.status == "proposed" and ledger.latest_approval_id(engine, run.id) is None:
         with engine.connect() as conn:
@@ -126,6 +134,7 @@ async def remediate(
             known_services=config.deployer.services(),
             executed_this_run=0,
             catalogue=catalogue,
+            actuators=actuators.keys(),
         )
         verdict = {"verdict": decision.verdict, "reasons": list(decision.reasons)}
         events.add("policy.decided", task=action.id, payload=verdict)
@@ -161,12 +170,18 @@ async def remediate(
         return _end("escalated", diagnosis, "the fix was rejected; a person takes it from here")
 
     if entry.status in ("approved", "executing"):
+        actuator = actuators.get(action.action_type)
+        if actuator is None:  # approved, but this worker was started without a way to do it
+            why = f"approved, but nothing here can carry out {action.action_type}"
+            return _end("escalated", diagnosis, why)
         events.add("action.executing", task=action.id, payload=dict(action.params))
-        entry = ledger.execute(engine, run.id, action.id, config.deployer)
+        entry = ledger.execute(engine, run.id, action.id, actuator)
+        if entry.reconciled is not None:
+            events.add("action.reconciled", task=action.id, payload=entry.reconciled.payload())
         kind = "action.succeeded" if entry.status == "succeeded" else "action.failed"
         events.add(kind, task=action.id, payload={"error": entry.error} if entry.error else {})
     if entry.status == "failed":
-        return _end("escalated", diagnosis, f"the rollback failed: {entry.error}")
+        return _end("escalated", diagnosis, f"the {action.action_type} failed: {entry.error}")
 
     # Measured from when the change landed, so a resumed run doesn't wait twice
     landed = ledger.finished_at(engine, run.id, action.id)

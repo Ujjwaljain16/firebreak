@@ -1407,6 +1407,27 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - **Gates:** `poe test` 417 + 87 gym, `poe test-db` 187 passed.
   - **Existing stage tests:** they pass with three `recovery.sampled` events before `recovery.checked`.
 
+## D-098: Native vs MCP telemetry: no accuracy difference, about 40 ms more per tool call
+- **Date:** 2026-12-22 · **Status:** Accepted (closes M5.5, as D-078 planned it)
+- **Run:** `single-agent` and `single-agent-mcp` on the same incidents, gym-v0 and gym-v1, k=3: 24 incidents, 48 paired agent runs. Code `mvp-90-g4c09313`, model as served through `companion-session` (records say `claude-session`), helpers from `/serve-agent-parallel`. Gym clock drift was 0.26% (0.06% later), so every run is scored. Reports: `evals/reports/20261222T2054Z-gym-v0-native-vs-mcp.md` and `…-gym-v1-native-vs-mcp.md`.
+- **Results** (macro over scenarios, 95% bootstrap CI over scenarios; MCP minus native, paired):
+
+  | Suite | AC@1 native / MCP | Paired AC@1 | AC@3 paired | Fault class | Tool call p50 / p95 (ms) |
+  |---|---|---|---|---|---|
+  | gym-v0 | 73% / 80% | +7 pts [+0, +20] | −7 pts [−20, +0] | 93% / 93% | 9 / 54 vs 49 / 123 |
+  | gym-v1 | 100% / 100% | +0 | +0 | 67% / 67% | 10 / 87 vs 49 / 192 |
+
+  Model calls are the same (p50 3, p95 4–5), and so are tokens (6.2k vs 6.1k p50 on gym-v0) and wall time (33 vs 34 s p50).
+- **What explains the differences** (D-078.4):
+  - **No accuracy difference has a CI that excludes zero.** The gym-v0 ±7 points are one run each way, and both are the model naming a dependency instead of the service that owns it:
+    - in db-latency-01 (`20261222T192208Z`), native put `payment-db` first;
+    - in cache-down-01 (`20261222T185842Z`), MCP listed only `cart-redis`, so AC@3 missed too.
+  - **No tool failed on either side:** 337 evidence records, none an error. So per D-078.4 the gap is the model's own variation, not the transport.
+  - **Latency is the cost D-077 predicted:** one MCP session per call adds about 40 ms at p50 and 70–100 ms at p95. That's well under the gateway's timeouts and small beside ~33 s of model time, so it's reported, not fixed.
+- **Also seen:** cache-down-01 scored 0/3 on both backends. Each run named `cart-redis` (cart's Redis) first with `dependency_unavailable`, and `cart` second. Ground truth names the owning service, `cart`. D-054's 5/5 on this scenario came from an earlier served model. This is a naming habit of the model as served, the same on both backends. M5.5's question is answered either way.
+- **Cost:** the two agents together made 167 model calls on about 334k estimated tokens, counting the smoke and pilot runs. Weekly plan usage went from 13% to 15% for those calls plus the memory agent's 72 calls on the same incidents (D-099).
+- **Excluded:** the k=1 smoke run (`20261222T180257Z`, native only), and one gym-v0 pilot incident (`20261222T180846Z-bad-deploy-01`): its memory agent crashed when Firebreak's Postgres was stopped mid-run, and the k=3 pass was rerun whole. Neither changes the result.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

@@ -242,6 +242,19 @@ function showBoard(hypotheses, verdicts, note) {
     ...(note ? [el("p", { class: "muted" }, note)] : []));
 }
 
+// The exact change, per action type, so a person approves what the system will do
+function change(a) {
+  if (a.action_type === "rollback_deploy") return `${a.target_service}: ${a.params.from_version} → ${a.params.to_version}`;
+  if (a.action_type === "restart_service") return `${a.target_service}: restart on its current release`;
+  return `${a.action_type}: ${a.target_service}`;
+}
+
+function plainly(a) {
+  if (a.action_type === "rollback_deploy") return `Roll ${a.target_service} back one release.`;
+  if (a.action_type === "restart_service") return `Restart ${a.target_service} in place.`;
+  return `Run ${a.action_type} on ${a.target_service}.`;
+}
+
 function showActions(run) {
   const slot = document.getElementById("approval-slot");
   const box = document.getElementById("actions");
@@ -251,7 +264,7 @@ function showActions(run) {
     return;
   }
   box.replaceChildren(el("h2", {}, "Remediation"), ...run.actions.map((a) => el("div", {},
-    el("div", { class: "change" }, `${a.action_type}: ${a.target_service} ${a.params.from_version} → ${a.params.to_version}`),
+    el("div", { class: "change" }, `${a.action_type}: ${change(a)}`),
     el("dl", { class: "kv" },
       el("dt", {}, "status"), el("dd", {}, chip(a.status)),
       el("dt", {}, "blast radius"), el("dd", {}, a.blast_radius),
@@ -287,8 +300,8 @@ function showActions(run) {
     ];
     slot.append(el("section", { class: "approval" },
       el("h2", {}, "Waiting for your decision"),
-      el("div", { class: "change" }, `${action.target_service}: ${action.params.from_version} → ${action.params.to_version}`),
-      el("p", { class: "muted" }, `Roll ${action.target_service} back one release. This request ${until(approval.expires_at)}; if nobody decides, the run escalates and nothing changes.`),
+      el("div", { class: "change" }, change(action)),
+      el("p", { class: "muted" }, `${plainly(action)} This request ${until(approval.expires_at)}; if nobody decides, the run escalates and nothing changes.`),
       el("div", { class: "actions-row" }, who, ...buttons, message)));
   }
 }
@@ -298,7 +311,7 @@ function describe(kind, payload) {
     if (payload.error) return payload.error;
     return payload.updated && payload.updated.length ? `updated ${payload.updated.join(", ")}` : "";
   }
-  if (kind === "remediation.proposed") return `${payload.target_service}: ${payload.params.from_version} → ${payload.params.to_version}`;
+  if (kind === "remediation.proposed") return change(payload);
   if (kind === "remediation.none") return payload.reason;
   if (kind === "policy.decided") return payload.verdict;
   if (kind === "approval.decided") return `${payload.decision} by ${payload.by}`;

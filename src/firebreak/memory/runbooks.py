@@ -20,9 +20,14 @@ type Catalogue = Mapping[str, Mapping[str, str]]
 
 VERDICTS = ("auto", "approval_required", "forbidden")
 
-# What the code catalogued before M6.7, which the migration seeds as version 1 for the default
-# tenant. Kept here for callers with no database (the policy's unit tests).
+# The catalogue the migrations seed as version 1 for the default tenant. Kept here for callers
+# with no database (the policy's unit tests).
 SEED_CATALOGUE: dict[str, dict[str, str]] = {
+    "restart_service": {
+        "gym": "auto",
+        "staging": "approval_required",
+        "production": "approval_required",
+    },
     "rollback_deploy": {
         "gym": "auto",
         "staging": "approval_required",

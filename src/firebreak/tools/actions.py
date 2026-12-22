@@ -54,6 +54,28 @@ class Rollback:
         return now == action.params["to_version"]
 
 
+class Restarter(Protocol):
+    def started_at(self, service: str) -> str: ...
+
+    def restart(self, service: str) -> None: ...
+
+
+class Restart:
+    """Observes when the service's process last started: a restart has landed once that moved."""
+
+    def __init__(self, restarter: Restarter) -> None:
+        self._restarter = restarter
+
+    def observe(self, action: ProposedAction) -> str:
+        return self._restarter.started_at(action.target_service)
+
+    def apply(self, action: ProposedAction) -> None:
+        self._restarter.restart(action.target_service)
+
+    def landed(self, action: ProposedAction, before: str, now: str) -> bool:
+        return now != before
+
+
 type Runner = Callable[[Sequence[str]], str]
 
 
@@ -94,6 +116,18 @@ class GymDeployer:
             raise ActionError(
                 f"{service} is on {versions.get(service)!r} after deploying {version}"
             )
+
+    def started_at(self, service: str) -> str:
+        started: dict[str, str] = self._call("status")["started_at"]
+        if service not in started:
+            raise ActionError(f"the gym has no service {service!r}")
+        return started[service]
+
+    def restart(self, service: str) -> None:
+        before = self.started_at(service)
+        started: dict[str, str] = self._call("restart", service)["started_at"]
+        if started.get(service) == before:
+            raise ActionError(f"{service} is still started at {before} after a restart")
 
 
 class PrometheusProbe:

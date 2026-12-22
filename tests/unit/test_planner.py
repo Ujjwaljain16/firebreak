@@ -67,7 +67,11 @@ def test_the_latest_deploy_of_the_service_is_the_one_rolled_back() -> None:
 @pytest.mark.parametrize(
     ("diagnosis", "deploys", "why"),
     [
-        (_diagnosis("payment", "dependency_latency"), [_deploy("payment", "1.5", "1.4")], "deploy"),
+        (
+            _diagnosis("payment", "dependency_latency"),
+            [_deploy("payment", "1.5", "1.4")],
+            "no catalogued fix",
+        ),
         (_diagnosis("checkout", "deploy_regression"), [], "no deploy"),
         # a red herring: the deploy is real, but of another service
         (_diagnosis("checkout", "deploy_regression"), [_deploy("cart", "1.5", "1.4")], "no deploy"),
@@ -98,5 +102,39 @@ def test_no_action_without_a_way_to_check_recovery() -> None:
     proposed = plan(
         _diagnosis("checkout", "deploy_regression"), [_deploy("checkout", "1.5", "1.4")], no_expr
     )
+    assert isinstance(proposed, NoSafeAction)
+    assert "recovery" in proposed.reason
+
+
+def test_resource_exhaustion_gets_a_restart_of_the_exhausted_service() -> None:
+    # A restart frees what a leaking process holds; no deploy is needed or looked at
+    proposed = plan(_diagnosis("payment", "resource_exhaustion"), [], ALERT)
+    assert isinstance(proposed, ProposedAction)
+    assert (proposed.action_type, proposed.target_service) == ("restart_service", "payment")
+    assert proposed.params == {}
+    assert proposed.recovery_query == EXPR
+
+
+@pytest.mark.parametrize(
+    ("fault", "expected"),
+    [
+        ("deploy_regression", "rollback_deploy"),
+        ("resource_exhaustion", "restart_service"),
+        ("dependency_latency", None),
+        ("dependency_unavailable", None),
+        ("config_error", None),
+        ("traffic_spike", None),
+        ("no_fault", None),
+    ],
+)
+def test_each_fault_class_maps_to_at_most_one_action(fault: str, expected: str | None) -> None:
+    proposed = plan(_diagnosis("checkout", fault), [_deploy("checkout", "1.5", "1.4")], ALERT)
+    found = proposed.action_type if isinstance(proposed, ProposedAction) else None
+    assert found == expected
+
+
+def test_no_restart_without_a_way_to_check_recovery() -> None:
+    no_expr = {"alerts": [{**ALERT["alerts"][0], "generatorURL": "http://prom/graph"}]}
+    proposed = plan(_diagnosis("payment", "resource_exhaustion"), [], no_expr)
     assert isinstance(proposed, NoSafeAction)
     assert "recovery" in proposed.reason

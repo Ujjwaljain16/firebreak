@@ -6,6 +6,7 @@
 - `GET /v1/runs/{id}` (with its actions and approval), `POST /v1/runs/{id}/cancel`, and
   `GET /v1/runs/{id}/events`: a server-sent event stream that resumes from `Last-Event-ID`
   and ends when the run does.
+- `GET /v1/runs/{id}/memory`: what memory each of the run's model calls saw, and why (M6.8).
 - `POST /v1/approvals/{id}/decision`: approve or reject a proposed fix, naming who decided.
 - `GET /`: the MVP page (`ui/index.html`), which calls the endpoints above with the token.
 
@@ -26,6 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import Engine, func, select
 from sqlalchemy.exc import NoResultFound
 
+from firebreak.api import inspector
 from firebreak.api.worker import AGENTS
 from firebreak.domain.records import Evidence
 from firebreak.harness import db, ledger, scheduler
@@ -34,6 +36,8 @@ from firebreak.harness.run_events import RunEvents
 
 POLL_S = 0.5
 PAGE = Path(__file__).parent / "ui" / "index.html"
+# Runs carry no tenant until M9: every run reads the default tenant's memory
+TENANT = "default"
 
 
 class Decision(BaseModel):
@@ -178,6 +182,14 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
         run_or_404(run_id)
         records = PgEvidence(engine, run_id).read(Evidence)
         return {"evidence": [e.model_dump(mode="json") for e in records]}
+
+    @app.get("/v1/runs/{run_id}/memory", dependencies=[Depends(token)])
+    def memory(run_id: str) -> dict[str, Any]:
+        run_or_404(run_id)
+        events = [e for e in RunEvents(engine, run_id).read() if e.kind == inspector.KIND]
+        with engine.connect() as conn:
+            now = inspector.current(conn, TENANT, inspector.episode_ids(events))
+        return {"calls": inspector.calls(events, now)}
 
     @app.post("/v1/approvals/{approval_id}/decision", dependencies=[Depends(token)])
     def decide(approval_id: str, decision: Decision) -> dict[str, Any]:

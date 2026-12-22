@@ -14,7 +14,7 @@ import socket
 import sys
 import time
 import tomllib
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,6 +23,7 @@ from typing import Any
 import httpx
 import uvicorn
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from sqlalchemy import Engine
 
 from firebreak.api.app import create_app
 from firebreak.api.worker import (
@@ -38,6 +39,7 @@ from firebreak.graph import team
 from firebreak.graph.investigator import InvestigationError, investigate
 from firebreak.harness import db, policy, topology_sync
 from firebreak.harness.budget import Budget
+from firebreak.harness.context import KIND, Briefing, Memory, open_memory
 from firebreak.harness.model_gateway import (
     CallSink,
     Cassettes,
@@ -66,6 +68,7 @@ from firebreak.tools.telemetry import Loki, Prometheus, Tempo, Window
 REPO_ROOT = Path(__file__).resolve().parents[3]
 MANIFEST = REPO_ROOT / "config" / "services.toml"
 CONFIG = REPO_ROOT / "config"
+CONTEXT_FILE = "context.jsonl"
 
 # The agent gets only the alert (D-037), so the window is derived from when it started
 LOOKBACK_S = 600
@@ -117,8 +120,15 @@ async def run(
     *,
     multi_agent: bool = False,
     telemetry: str | None = None,
+    memory: Memory | None = None,
 ) -> Diagnosis:
+    """With `memory`, the agents are briefed from it and what each model call was given goes
+    to context.jsonl beside the other records."""
     window, pivot = incident_window(alert, time.time())
+    briefing = None
+    if memory is not None:
+        context = await asyncio.to_thread(memory.assemble, alert, datetime.now(UTC))
+        briefing = Briefing(context, _context_log(out / CONTEXT_FILE))
     budget = Budget(JsonlSink[LlmCall](out / "llm_calls.jsonl"))
     model = ModelGateway(
         load_profile(CONFIG / "model_routes.toml"),
@@ -130,7 +140,7 @@ async def run(
         tools = ToolGateway(READ_TOOLS, ctx, JsonlSink[Evidence](out / "evidence.jsonl"))
         try:
             if not multi_agent:
-                return await investigate(alert, model, tools, metadata=metadata)
+                return await investigate(alert, model, tools, metadata=metadata, briefing=briefing)
             return await team.investigate_as_team(
                 alert,
                 model,
@@ -138,9 +148,29 @@ async def run(
                 budget,
                 metadata=metadata,
                 no_verifier_out=out / NO_VERIFIER_FILE,
+                briefing=briefing,
             )
         finally:
             await model.aclose()
+
+
+def _context_log(path: Path) -> Callable[[str, dict[str, Any]], None]:
+    """The `context.assembled` events of a run with no database run log, one JSON line each."""
+    path.unlink(missing_ok=True)
+
+    def record(role: str, payload: dict[str, Any]) -> None:
+        line = {"kind": KIND, "node": role, "task": graph_tag()[1], "payload": payload}
+        with path.open("a", encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps(line) + "\n")
+
+    return record
+
+
+def memory_from_env(engine: Engine, tenant_id: str = "default") -> Memory:
+    """Memory read with the same embedder that wrote it (FIREBREAK_EMBEDDER), so vectors
+    compare, and the playbooks in config/playbooks.toml."""
+    embedder = embeddings.from_env(os.environ)
+    return open_memory(engine, embedder, CONFIG / "playbooks.toml", tenant_id)
 
 
 @asynccontextmanager
@@ -211,9 +241,11 @@ async def serve(
     lease_s: float = LEASE_S,
     remediate: bool = False,
     remember: bool = False,
+    memory: bool = False,
 ) -> None:
     engine = db.connect()
     writer = EpisodeWriter(engine, embeddings.from_env(os.environ)) if remember else None
+    briefed = memory_from_env(engine) if memory else None
     gateways = live_gateways if replay is None else replay_gateways(replay)
     saver = AsyncPostgresSaver.from_conn_string(db.libpq_url(), serde=checkpoint_serde())
     async with saver as checkpointer:
@@ -233,6 +265,7 @@ async def serve(
             prometheus_url=prometheus,
             remediation=remediation,
             remember=writer,
+            memory=briefed,
         )
         worker = Worker(engine, name, executor, lease_s=lease_s, heartbeat_s=lease_s / 3)
         await worker.run(until_empty=once)
@@ -304,6 +337,12 @@ def main(argv: list[str] | None = None) -> int:
         help="write each finished run to memory as an episode (FIREBREAK_EMBEDDER: hashing, "
         "the default, or minilm)",
     )
+    wk.add_argument(
+        "--memory",
+        action="store_true",
+        help="brief the single agent and the Lead from memory: the service map, playbooks and "
+        "similar past incidents (FIREBREAK_EMBEDDER as for --remember)",
+    )
     srv = sub.add_parser("api", help="Serve the HTTP API (webhook, runs, events)")
     srv.add_argument("--port", type=int, default=8780)
     topo = sub.add_parser("topology-sync", help="Update the service map from Tempo's service graph")
@@ -323,6 +362,7 @@ def main(argv: list[str] | None = None) -> int:
             lease_s=args.lease_s,
             remediate=args.remediate,
             remember=args.remember,
+            memory=args.memory,
         )
         asyncio.run(work, loop_factory=_loop)
         return 0

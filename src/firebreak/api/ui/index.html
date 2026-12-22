@@ -199,11 +199,13 @@ async function selectRun(id) {
         el("section", { id: "actions" }, el("h2", {}, "Remediation"), el("p", { class: "muted" }, "None proposed."))),
       el("div", {},
         el("section", {}, el("h2", {}, "Timeline"), el("ul", { id: "timeline" })),
-        el("section", { id: "evidence" }, el("h2", {}, "Evidence"), el("p", { class: "muted" }, "Loading…")))),
+        el("section", { id: "evidence" }, el("h2", {}, "Evidence"), el("p", { class: "muted" }, "Loading…")),
+        el("section", { id: "memory" }, el("h2", {}, "Memory"), el("p", { class: "muted" }, "Loading…")))),
   );
   await refreshRun();
   follow(id);
   loadEvidence(id);
+  loadMemory(id);
 }
 
 async function refreshRun() {
@@ -345,6 +347,7 @@ async function follow(id) {
           refreshRun(); refreshRuns();
         }
         if (kind === "run.finished") loadEvidence(id);
+        if (kind === "context.assembled") loadMemory(id);
       }
     }
   } catch (err) {
@@ -364,6 +367,34 @@ async function loadEvidence(id) {
       viewer.textContent = JSON.stringify({ tool: e.tool, args: e.args, summary: e.summary }, null, 2);
     } }, el("code", {}, e.id), ` ${e.tool} `, el("span", { class: "muted" }, JSON.stringify(e.args)))),
     viewer);
+}
+
+function episodeNow(m) {
+  if (!m.current) return "gone from memory";
+  if (m.current.superseded_by) return `superseded by ${m.current.superseded_by}`;
+  const seen = m.current.occurrences > 1 ? `, seen ${m.current.occurrences} times` : "";
+  return `${m.current.status}${seen}`;
+}
+
+async function loadMemory(id) {
+  const box = document.getElementById("memory");
+  if (!box) return;
+  const { calls } = await api(`/v1/runs/${encodeURIComponent(id)}/memory`);
+  if (id !== selected) return;
+  box.replaceChildren(el("h2", {}, `Memory (${calls.length} calls)`),
+    ...(calls.length ? [] : [el("p", { class: "muted" }, "No call was given memory.")]),
+    ...calls.map((c) => el("div", { class: "hyp" },
+      el("div", { class: "label" }, el("strong", {}, c.role || "?"),
+        el("span", { class: "muted" }, c.at ? clock(c.at) : "")),
+      el("div", { class: "verdict" }, c.sections.map((s) =>
+        `${s.name} ${s.tokens} tok${s.omitted ? ` (${s.omitted} left out)` : ""}`).join(" · ")),
+      ...(c.memory.length ? c.memory.map((m) => el("div", { class: "verdict" },
+        el("code", {}, m.episode_id),
+        ` score ${Number(m.score).toFixed(3)} · ${m.root_cause_service || "no service"} / ${m.fault_class || "?"}`,
+        ` · was ${m.status}, now ${episodeNow(m)}`))
+        : [el("div", { class: "verdict" }, "no past incidents")]),
+      c.playbooks.length ? el("div", { class: "verdict" },
+        `playbooks: ${c.playbooks.map((p) => `${p.id} v${p.version}`).join(", ")}`) : null)));
 }
 
 render();

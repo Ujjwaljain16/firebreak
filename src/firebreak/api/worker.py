@@ -30,6 +30,7 @@ from firebreak.graph.loop import InvestigationError
 from firebreak.graph.verifier import verdict_id
 from firebreak.harness import ledger, scheduler
 from firebreak.harness.budget import Budget, Limits
+from firebreak.harness.context import KIND, Briefing, Memory
 from firebreak.harness.model_gateway import CallSink, ModelGateway
 from firebreak.harness.pg_records import PgCalls, PgEvidence
 from firebreak.harness.remediation import Remediation, remediate
@@ -165,6 +166,7 @@ class RunExecutor:
         events: Callable[[Engine, str], RunEvents] = RunEvents,
         remediation: Remediation | None = None,
         remember: Remember | None = None,
+        memory: Memory | None = None,
     ) -> None:
         self._engine = engine
         self._checkpointer = checkpointer
@@ -174,6 +176,7 @@ class RunExecutor:
         self._events = events
         self._remediation = remediation
         self._remember = remember
+        self._memory = memory
 
     async def __call__(self, run: Run) -> Outcome:
         events = self._events(self._engine, run.id)
@@ -220,6 +223,20 @@ class RunExecutor:
         payload = {"kind": written.kind, "episode_id": written.episode_id}
         events.add("memory.written", payload=payload)
 
+    async def _briefing(self, run: Run, events: RunEvents, memory: Memory) -> Briefing | None:
+        """The run's context from memory, as of when the run was created so a resumed run is
+        told the same. Memory is advice: if it can't be read, the run goes on without it."""
+        try:
+            context = await asyncio.to_thread(memory.assemble, run.alert, run.created_at)
+        except Exception as exc:
+            events.add("context.failed", payload={"error": f"{type(exc).__name__}: {exc}"})
+            return None
+
+        def record(role: str, payload: dict[str, Any]) -> None:
+            events.add(KIND, node=role, task=graph_tag()[1], payload=payload)
+
+        return Briefing(context, record)
+
     async def _execute(self, run: Run, events: RunEvents) -> Outcome:
         if run.agent not in AGENTS:
             return Outcome(status="failed", terminal_reason=f"unknown agent {run.agent!r}")
@@ -239,11 +256,13 @@ class RunExecutor:
         prior_calls = calls.read_tagged(LlmCall)
 
         budget = Budget(calls, self._limits, prior=prior_calls, tag=graph_tag)
+        memory = self._memory
+        briefing = None if memory is None else await self._briefing(run, events, memory)
         async with self._gateways(run, evidence, budget, prior_evidence) as (model, tools):
             if run.agent == "multi-agent":
-                graph = team.build(model, tools, budget, self._checkpointer)
+                graph = team.build(model, tools, budget, self._checkpointer, briefing=briefing)
             else:
-                graph = single.build(model, tools, self._checkpointer)
+                graph = single.build(model, tools, self._checkpointer, briefing=briefing)
             if saved is not None:
                 await _recover_events(graph, config, events)
             events.add("run.resumed" if saved else "run.started", payload={"attempt": run.attempts})

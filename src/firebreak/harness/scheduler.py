@@ -10,13 +10,14 @@ import asyncio
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Literal, NotRequired, TypedDict
 
-from sqlalchemy import Engine, insert, or_, select, text, update
+from sqlalchemy import Engine, func, insert, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from firebreak.harness import db
+from firebreak.telemetry import metrics
 
 LEASE_S = 60.0
 HEARTBEAT_S = 20.0
@@ -98,7 +99,7 @@ def enqueue_once(
 def claim(engine: Engine, worker: str, *, lease_s: float = LEASE_S) -> Run | None:
     runs = db.runs
     claimable = (
-        select(runs.c.id)
+        select(runs.c.id, runs.c.status)
         .where(
             or_(
                 runs.c.status.in_(["queued", "resumable"]),
@@ -109,11 +110,9 @@ def claim(engine: Engine, worker: str, *, lease_s: float = LEASE_S) -> Run | Non
         .order_by(runs.c.created_at)
         .limit(1)
         .with_for_update(skip_locked=True)
-        .scalar_subquery()
     )
     statement = (
         update(runs)
-        .where(runs.c.id == claimable)
         .values(
             status="running",
             lease_owner=worker,
@@ -123,8 +122,21 @@ def claim(engine: Engine, worker: str, *, lease_s: float = LEASE_S) -> Run | Non
         .returning(*runs.c)
     )
     with engine.begin() as conn:
-        row = conn.execute(statement).first()
-    return None if row is None else _run(row)
+        picked = conn.execute(claimable).first()
+        if picked is None:
+            return None
+        row = conn.execute(statement.where(runs.c.id == picked.id)).one()
+    if picked.status == "running":  # its worker's lease lapsed
+        metrics.LEASE_TAKEOVERS.inc()
+    return _run(row)
+
+
+def counts(engine: Engine) -> dict[str, int]:
+    """How many runs are in each status, for the queue-depth gauge."""
+    runs = db.runs
+    with engine.connect() as conn:
+        rows = conn.execute(select(runs.c.status, func.count()).group_by(runs.c.status))
+        return {str(status): int(n) for status, n in rows}
 
 
 def _owned(run_id: str, worker: str) -> Any:
@@ -282,7 +294,8 @@ class Worker:
     async def run_one(self, run: Run) -> None:
         if run.attempts > self._max_attempts:
             reason = f"gave up after {self._max_attempts} attempts"
-            finish(self._engine, run.id, self.name, "failed", terminal_reason=reason)
+            if finish(self._engine, run.id, self.name, "failed", terminal_reason=reason):
+                metrics.RUNS.labels("failed").inc()
             return
         lost = asyncio.Event()
         heartbeat = asyncio.create_task(self._heartbeat(run.id, lost))
@@ -298,16 +311,20 @@ class Worker:
             wake_at = outcome.get("wake_at")
             if wake_at is None:
                 raise ValueError(f"a run that is {status} needs a wake_at")
-            park(self._engine, run.id, self.name, wake_at=wake_at, status=status)
+            if park(self._engine, run.id, self.name, wake_at=wake_at, status=status):
+                metrics.RUNS.labels(status).inc()
             return
-        finish(
+        if finish(
             self._engine,
             run.id,
             self.name,
             status,
             diagnosis=outcome.get("diagnosis"),
             terminal_reason=outcome.get("terminal_reason"),
-        )
+        ):
+            metrics.RUNS.labels(status).inc()
+            age = (datetime.now(UTC) - run.created_at).total_seconds()
+            metrics.RUN_DURATION.labels(status).observe(max(age, 0.0))
 
     async def run(self, *, until_empty: bool = False) -> None:
         while True:

@@ -24,6 +24,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from firebreak.domain.remediation import ProposedAction
 from firebreak.harness import db
+from firebreak.telemetry import metrics
 from firebreak.tools.actions import ActionError, Actuator
 
 APPROVAL_TTL = timedelta(minutes=15)
@@ -255,7 +256,11 @@ def decide(
                 reason=reason,
                 action_key=asked.idempotency_key,
             )
-            .returning(a.c.run_id, a.c.action_id)
+            .returning(
+                a.c.run_id,
+                a.c.action_id,
+                func.extract("epoch", a.c.decided_at - a.c.created_at).label("waited"),
+            )
         ).first()
         if row is None:  # decided by someone else a moment ago
             raise ApprovalClosed(f"approval {approval_id} was decided concurrently")
@@ -269,6 +274,7 @@ def decide(
             .where(runs.c.id == row.run_id, runs.c.status == "waiting_approval")
             .values(status="resumable", wake_at=None)
         )
+    metrics.APPROVAL_WAIT.labels(decided).observe(max(float(row.waited), 0.0))
     return str(row.run_id)
 
 
@@ -298,6 +304,14 @@ def execute(engine: Engine, run_id: str, action_id: str, actuator: Actuator) -> 
     entry = _get(engine, run_id, action_id)
     if entry.status in ("succeeded", "failed"):
         return entry
+    done = _execute(engine, run_id, entry, actuator)
+    if done.status in ("succeeded", "failed"):
+        metrics.ACTIONS.labels(done.action.action_type, done.status).inc()
+    return done
+
+
+def _execute(engine: Engine, run_id: str, entry: Entry, actuator: Actuator) -> Entry:
+    action_id = entry.action.id
     if entry.status not in ("approved", "executing"):
         raise NotApproved(f"{action_id} is {entry.status}")
     action = entry.action

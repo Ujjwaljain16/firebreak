@@ -22,6 +22,7 @@ from anthropic.types.beta import BetaMessage
 from pydantic import BaseModel, ValidationError
 
 from firebreak.domain.records import LlmCall, Tier
+from firebreak.telemetry import metrics
 from firebreak.telemetry.tracing import span
 
 type AnyMessage = Message | BetaMessage
@@ -439,6 +440,15 @@ class ModelGateway:
                 latency_ms=round((time.perf_counter() - started) * 1000),
             )
         )
+        metrics.LLM_CALLS.labels(role, model, outcome).inc()
+        if usage is not None:
+            for kind, n in (
+                ("input", usage.input_tokens),
+                ("output", usage.output_tokens),
+                ("cache_read", usage.cache_read_input_tokens or 0),
+                ("cache_write", usage.cache_creation_input_tokens or 0),
+            ):
+                metrics.LLM_TOKENS.labels(role, model, kind).inc(n)
 
     async def structured[T: BaseModel](
         self,

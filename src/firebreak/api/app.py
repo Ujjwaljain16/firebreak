@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import Engine, func, select
 from sqlalchemy.exc import NoResultFound
@@ -33,6 +33,7 @@ from firebreak.domain.records import Evidence
 from firebreak.harness import db, ledger, safety, scheduler
 from firebreak.harness.pg_records import PgEvidence
 from firebreak.harness.run_events import RunEvents
+from firebreak.telemetry import metrics
 
 POLL_S = 0.5
 PAGE = Path(__file__).parent / "ui" / "index.html"
@@ -158,6 +159,14 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
             "unsafe_actions": len(unsafe),
             "approval": ledger.latest_approval(engine, run_id),
         }
+
+    queue = metrics.queue_registry(lambda: scheduler.counts(engine))
+
+    # Unauthenticated, like any scrape target: the server binds to 127.0.0.1, and nothing
+    # here names a run, a service or a person
+    @app.get("/metrics", include_in_schema=False)
+    def scrape() -> Response:
+        return Response(metrics.render(queue), media_type=metrics.CONTENT_TYPE)
 
     @app.get("/", include_in_schema=False)
     def page() -> FileResponse:

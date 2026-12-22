@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from firebreak.domain.records import LlmCall
 from firebreak.harness.model_gateway import BudgetExceeded, CallSink
 from firebreak.harness.records import Tag, untagged
+from firebreak.telemetry import metrics
 
 SOFT = 0.8  # from here on, the Lead is told to converge
 
@@ -68,13 +69,16 @@ class Budget:
     def reserve(self, tokens: int) -> None:
         lim = self.limits
         if self.calls + self._held_calls + 1 > lim.max_calls:
+            metrics.BUDGET_EXHAUSTED.labels("calls").inc()
             raise BudgetExceeded(f"model-call budget spent ({self.calls}/{lim.max_calls})")
         if self.tokens + self._held_tokens + tokens > lim.max_tokens:
+            metrics.BUDGET_EXHAUSTED.labels("tokens").inc()
             raise BudgetExceeded(
                 f"token budget spent ({self.tokens:,} used, {self._held_tokens:,} in flight, "
                 f"{tokens:,} more asked, of {lim.max_tokens:,})"
             )
         if self.seconds >= lim.max_seconds:
+            metrics.BUDGET_EXHAUSTED.labels("time").inc()
             raise BudgetExceeded(f"time budget spent ({lim.max_seconds:.0f} s)")
         self._held_calls += 1
         self._held_tokens += tokens

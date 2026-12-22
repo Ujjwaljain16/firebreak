@@ -1428,6 +1428,35 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Cost:** the two agents together made 167 model calls on about 334k estimated tokens, counting the smoke and pilot runs. Weekly plan usage went from 13% to 15% for those calls plus the memory agent's 72 calls on the same incidents (D-099).
 - **Excluded:** the k=1 smoke run (`20261222T180257Z`, native only), and one gym-v0 pilot incident (`20261222T180846Z-bad-deploy-01`): its memory agent crashed when Firebreak's Postgres was stopped mid-run, and the k=3 pass was rerun whole. Neither changes the result.
 
+## D-099: Experiment 7: memory lifted gym-v0's AC@1, but not by recalling the matching incident
+- **Date:** 2026-12-22 · **Status:** Accepted (M6.9)
+- **Setup:**
+  - **Seeding.** `evals remember --agent single-agent` over the 46 recorded single-agent runs on gym-v0/v1 scenarios (2026-11-25 to 2026-11-29), with ground truth as the postmortem (D-087). It wrote 45 runs, 39 of them confirmed, and skipped 1. Recurrence and dedup folded them into 16 episodes, and the eval runs added none.
+  - **Embedder:** the default hashing embedder (D-086), since MiniLM isn't installed by the owner's choice.
+  - **Context sections:** only `similar_incidents` was filled. `service_map` was empty because no topology sync ran, and there are no playbooks yet.
+  - **The run:** `single-agent` and `single-agent-memory` paired on the same 24 incidents (gym-v0 and gym-v1, k=3), with the model as served through `companion-session`. Code `mvp-90-g4c09313`; gym drift 0.26%, so all runs are scored.
+  - **Reports:** `evals/reports/20261222T2054Z-gym-v0-memory-exp7.md` and `…-gym-v1-memory-exp7.md`.
+- **Deviation from M6.9's plan:** the plan asked for new load seeds. The runner reuses each scenario's own seed, so these are reruns of the very incidents memory was seeded from (cache-down-01 used seed 404 then and now). That makes the test easier for memory than the plan intended: an upper bound on recurrence, not a test of generalising to a new instance.
+- **Results** (macro over scenarios, 95% bootstrap CI over scenarios; memory minus none, paired):
+
+  | Suite | AC@1 none / memory | Paired AC@1 | AC@3 | Fault class | Tokens p50 / p95 | Wall p50 (s) |
+  |---|---|---|---|---|---|---|
+  | gym-v0 | 73% / 100% | +27 pts [+0, +67] | 100% / 100% | 93% / 93% | 6.2k / 14.7k → 4.7k / 9.5k | 33 → 29 |
+  | gym-v1 | 100% / 100% | +0 | 100% / 100% | 67% / 67% | 6.5k / 11.6k → 5.9k / 24.4k | 36 → 33 |
+
+  - **gym-v0:** the whole gain is in two scenarios. cache-down-01 went from 0/3 to 3/3: without memory every run named `cart-redis` first, with memory every run named `cart`. db-latency-01 went from 2/3 to 3/3 (one run without memory put `payment-db` first). The interval's lower end is zero, because two of five scenarios moved.
+  - **gym-v1:** both agents were already at the ceiling, so memory had nothing to fix. Its p95 tokens doubled because of one long memory run, silent-failure-01 at `20261222T202327Z` with 24k tokens.
+- **Retrieval, measured live:** the true cause (service and fault class) was among the episodes shown in 18 of 24 memory runs. Two scenarios got none of them:
+  - **cache-down-01, 0/3.** Each run got the same three episodes, none of them cart's, although a verified cart `dependency_unavailable` episode is in memory: checkout deploy regression, payment dependency latency, payment resource exhaustion.
+  - **timeout-mismatch-01, 0/3.**
+  - **Scores were flat** (RRF around 0.02–0.03) and nearly identical across scenarios. Every gym alert is the gateway's 5xx or latency alert, so a signature built from the alert alone barely tells incidents apart. D-086's hashing recall predicted this.
+- **What it says:**
+  1. **Memory raised AC@1 on gym-v0, but the clearest case isn't recall.** On cache-down-01 the matching episode was never shown. The likeliest reading is that past incidents labelled by owning service ("checkout deploy_regression", "payment dependency_latency") taught the model to answer with the service rather than its dependency. That's a naming effect worth having, since ground truth scores by service. But a one-line instruction in the prompt might do it just as well. This design can't tell the two apart; an ablation with irrelevant episodes in the section would.
+  2. **No harm seen:** no scenario got worse. Every diagnosis that cited evidence cited only real evidence, 21 of 21 on each side (false-alarm runs cite none).
+  3. **Cheaper, slightly:** on gym-v0, p50 tokens fell 24% and p95 calls fell from 4 to 3. Totals over all memory runs: 72 calls, about 147k estimated tokens.
+  4. **Recurrence on new instances is still unmeasured.** That needs new load seeds (a runner flag) and a retrieval signature that carries evidence, not just the alert.
+- **Revisit when:** the runner can vary load seeds, or retrieval gains an evidence-based signature (MiniLM, or the post-triage re-query), or the naming effect is tested with an ablation.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

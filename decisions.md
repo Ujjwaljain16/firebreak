@@ -1288,6 +1288,33 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - **A limit:** the race is timing-dependent, so a clean run shows this failure mode is handled, not that no other exists.
 - **Also:** a diverged kill point now names its differences in the CI log (PR #29), because CI keeps the console but not the report file.
 
+
+## D-093: M7's shape: rules, parked runs and observed state, with no model in the loop
+- **Date:** 2026-12-22 · **Status:** Accepted
+- **Context:** M7a (D-070, D-071) closed the loop for one action: Planner v0's rollback rule, the autonomy matrix, parked approvals, the action ledger and the recovery probe. M6.7 (D-088) moved the catalogue into versioned runbooks. M7 proper was planned as an LLM Planner, approvals via LangGraph `interrupt()`, reconciliation, a durable timer and rollback of a failed fix. Building it showed which of those the design still needs.
+- **Decision:**
+  1. **The Planner stays a rule table, from fault class to runbook.** D-070 expected an agent once there were several actions. With two, each fault class maps to at most one, and the parameters come from evidence (the deploy's versions) or the diagnosis (the service). A rule is checkable by a table test, can't be argued with by a log line, and keeps M7 model-free. *Revisit when* a fault class has two candidate actions, or an action needs parameters a rule can't pick.
+  2. **The second action is `restart_service`, for a diagnosed `resource_exhaustion`.** It is what an on-call does for a leak, and the gym can show it: `pool-exhaustion-01` leaks payment's connections, and a restart frees them. Like the rollback, it acts on the diagnosed service, not on the injected fault.
+  3. **Deferred:**
+     - **`scale_replicas`:** each gym service is one container behind a fixed proxy, so there's nothing to show.
+     - **`toggle_flag`:** the gym's flags are its faults (D-070). It waits for a real kill switch in a gym service and a scenario that needs one.
+  4. **Approvals stay parked runs, not `interrupt()`.** Remediation is a stage after the graph (D-070), and the ledger and approval tables are its durable state. An `interrupt()` would put a second copy of that state in the checkpoint, and moving the stage into the graph would change what the kill test compares. Parking already releases the worker, survives restarts and expires. *Revisit when* a step inside the graph needs a person, such as report §9.1's diagnosis review.
+  5. **Reconciliation compares observed state, per action type.**
+     - **The contract:** each action type has an actuator that observes the state it changes, applies the change, and says whether it landed.
+     - **The ledger:** records the observation in the same commit that marks the action `executing`, before calling the target.
+     - **After a crash:** landed means `succeeded`, unchanged means apply, and unreadable means `failed`. The run then escalates without acting.
+
+     Comparing against a value observed before, not a clock, is what lets a restart be reconciled: the container's start time comes from the Docker VM's clock.
+  6. **The recovery wait is a parked run.** The settle window and the gaps between checks park the run with a wake time (status `waiting_timer`), the same way an approval waits. Each check is recorded once, so a resumed run never repeats one. This is report §9.4's durable timer, without the graph.
+  7. **A fix that didn't help is undone once, then a person takes over.**
+     - **The undo:** a runbook version may declare one (rollback: deploy the previous version again; restart: none). It goes through policy like any action and runs at most once.
+     - **The run:** escalates with both actions in its record.
+     - **Not yet:** report §9.1's "back to the Lead" waits until the graph can resume after remediation.
+  8. **The milestone's evidence:**
+     - **Kill test:** a file-backed actuator whose change log outlives the worker, so a kill around execute can be checked for duplicate or missing changes.
+     - **Property test:** a seeded property test for "unsafe executed actions = 0" over random diagnoses, catalogues, environments and approval sequences.
+- **Plan:** M7.0–M7.8 in the local build plan. Only M7.8's agent-driven run needs serving; its replay run needs the gym, not a model.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

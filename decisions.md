@@ -1335,6 +1335,23 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - **Existing tests:** the ledger and stage tests pass unchanged, apart from passing the deployer through `Rollback`.
   - **Gates:** `alembic check` finds no drift; `poe test-db` 176 passed.
 
+## D-095: gym-real's baselines: the rules solve three of five
+- **Date:** 2026-12-22 · **Status:** Accepted (answers D-089's "revisit when")
+- **Run:** heuristic and graph-walk on all five gym-real scenarios, k=1, 2026-12-22, code `mvp-85-g64f440f`. Gym clock drift was 0.31%, so all 5 runs are scored. Report: `evals/reports/20261222T1743Z-gym-real-comparison.md`, with a per-agent report for each rule beside it.
+- **Overall:** AC@1 60% (heuristic) and 80% (graph-walk), AC@3 80% for both, fault class 40% for both. With five scenarios the CIs are wide: AC@1 [20%, 100%] and [40%, 100%].
+- **AC@1 per scenario** (heuristic / graph-walk):
+  - **`conn-reset-01`: 1 / 1.** Only the gateway errors, so the largest change is at the right service. Both call it `dependency_latency`, not `dependency_unavailable`: its p95 also jumped (0.048 s → 2.1 s), so the class is wrong.
+  - **`fanout-deploy-01`: 0 / 0.** Both return `no_fault`. Nothing fails and no latency moves, and neither rule reads request rates or deploys, so the extra cart calls are invisible to them. The only scenario that beats both.
+  - **`link-congestion-01`: 0 / 1.** The heuristic puts the gateway first by a hair (confidence 0.51 vs 0.49), since the gateway's p95 carries checkout's. The walk follows the call edge down to checkout (0.78). Both have checkout in the top 3.
+  - **`route-loss-01`: 1 / 1.** Checkout errors and cart doesn't, and both rules blame checkout with the right class.
+  - **`timeout-cut-01`: 1 / 1.** Both rank checkout first and have both causes in the top 3. Checkout's class is `dependency_unavailable`, not `config_error`: neither rule can predict `config_error`.
+- **What it says:**
+  1. **Three scenarios are easy for rules** (`conn-reset-01`, `route-loss-01`, `timeout-cut-01`): both rules name the right service first. That's fine for gym-real, which models real mechanisms rather than aiming at rules as gym-v1 does, but on these three AC@1 can't tell an agent from a rule. What an agent can add there is the fault class (both rules get 2 of 3 wrong) and the second cause's mechanism.
+  2. **`fanout-deploy-01` is the hard one**, and the only one where finding the service at all needs a signal outside latency and errors (rates, a deploy event).
+  3. **`link-congestion-01` separates the rules,** so it tests whether an agent follows the call path rather than the biggest number.
+  4. Graph-walk ≥ heuristic on every scenario, as on gym-v2 (`evals/reports/20261201T0951Z-gym-v2-baselines.md`).
+- **Limits:** k=1, so one run per scenario. The telemetry differs from run to run, and a close call like `link-congestion-01`'s 0.51/0.49 could flip on a rerun.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

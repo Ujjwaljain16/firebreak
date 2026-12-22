@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
 
 # Kept in step with Firebreak's diagnosis vocabulary (scored in M1.7)
 type FaultClass = Literal[
@@ -163,6 +163,9 @@ class Scenario(_Strict):
     observe_after_alert_s: float = Field(default=60, ge=0)
     outage_during_investigation: InvestigationOutage | None = None
     tags: list[str] = []
+    # The public postmortem a scenario is modelled on. Scorer-side only, like the ground truth:
+    # the agent investigates the gym's telemetry and never sees the write-up.
+    source: HttpUrl | None = None
 
     @model_validator(mode="after")
     def _causes_match_ground_truth(self) -> "Scenario":

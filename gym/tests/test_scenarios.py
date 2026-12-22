@@ -180,6 +180,14 @@ def test_unknown_keys_are_rejected() -> None:
         _scenario(surprise=True)
 
 
+def test_a_scenario_can_name_the_postmortem_it_is_modelled_on() -> None:
+    assert _scenario().source is None
+    url = "https://example.com/blog/2024-01-01-incident-review"
+    assert str(_scenario(source=url).source) == url
+    with pytest.raises(ValidationError, match="URL"):
+        _scenario(source="our wiki, somewhere")
+
+
 # Alerting ------------------------------------------------------------------------------------
 
 

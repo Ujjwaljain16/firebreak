@@ -127,6 +127,41 @@ def test_running_version_comes_from_the_container() -> None:
     assert deployer.running_version("cart") == "1.4.2"
 
 
+class FakeContainers:
+    """One container per service, whose start time moves when it's restarted."""
+
+    def __init__(self) -> None:
+        self.started = "2026-12-22T10:00:00.000000001Z"
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv: list[str], env: dict[str, str]) -> str:
+        self.calls.append(argv)
+        if argv[-2] == "-q":
+            return f"{argv[-1]}-1\n"
+        if "{{.State.StartedAt}}" in argv:
+            return self.started + "\n"
+        if "restart" in argv:
+            self.started = "2026-12-22T10:05:00.000000001Z"
+        return ""
+
+
+def test_a_restart_restarts_only_that_service_and_waits_for_it() -> None:
+    docker = FakeContainers()
+    deployer = Deployer(Path("c.yaml"), Releases(MANIFEST), runner=docker, docker="docker")
+    before = deployer.started_at("payment")
+    deployer.restart("payment")
+    assert deployer.started_at("payment") != before
+    restart, wait = [c for c in docker.calls if "restart" in c or "up" in c]
+    assert restart[-2:] == ["restart", "payment"]
+    assert wait[-5:] == ["up", "-d", "--no-deps", "--wait", "payment"]
+
+
+def test_only_release_services_can_be_restarted() -> None:
+    deployer = Deployer(Path("c.yaml"), Releases(MANIFEST), runner=FakeContainers(), docker="d")
+    with pytest.raises(KeyError, match="not a gym service"):
+        deployer.restart("toxiproxy")
+
+
 def test_running_version_fails_loudly_when_the_service_is_down() -> None:
     deployer = Deployer(
         Path("c.yaml"), Releases(MANIFEST), runner=lambda argv, env: "", docker="docker"

@@ -33,6 +33,7 @@ from firebreak.graph.signals import InvestigatorResult, run_investigator
 from firebreak.graph.state import owned, upsert_by_id
 from firebreak.graph.verifier import verdict_id, verify
 from firebreak.harness.budget import Budget
+from firebreak.harness.context import Briefing
 from firebreak.harness.model_gateway import BudgetExceeded, ModelGateway
 from firebreak.harness.tool_gateway import ToolGateway
 from firebreak.telemetry.tracing import span
@@ -145,6 +146,8 @@ def build(
     tools: ToolGateway,
     budget: Budget,
     checkpointer: BaseCheckpointSaver[Any] | None = None,
+    *,
+    briefing: Briefing | None = None,
 ) -> CompiledStateGraph[Any, Any, Any, Any]:
     lead_fields = {
         "round",
@@ -173,7 +176,7 @@ def build(
             decision = await model.structured(
                 tier="reasoning",
                 role="lead",
-                system=LEAD_SYSTEM,
+                system=LEAD_SYSTEM if briefing is None else briefing.system("lead", LEAD_SYSTEM),
                 messages=[user(_lead_brief(state, budget))],
                 output=LeadDecision,
                 tool_name="decide",
@@ -317,10 +320,11 @@ async def investigate_as_team(
     *,
     metadata: Mapping[str, Any] | None = None,
     no_verifier_out: Path | None = None,
+    briefing: Briefing | None = None,
 ) -> Diagnosis:
     """Run the whole team on one alert, traced as one investigation. With `no_verifier_out`,
     also write the answer it would have given without the Verifier (experiment 2)."""
-    graph = build(model, tools, budget)
+    graph = build(model, tools, budget, briefing=briefing)
     meta = {"agent": AGENT, **(metadata or {})}
     async with span("investigate", "chain", {"alert": brief_alert(alert)}, metadata=meta) as traced:
         final = await graph.ainvoke({"alert": dict(alert)}, {"configurable": {"thread_id": "run"}})

@@ -17,6 +17,7 @@ from langgraph.graph.state import CompiledStateGraph
 from firebreak.domain.diagnosis import Diagnosis
 from firebreak.graph.investigator import investigate
 from firebreak.graph.state import owned
+from firebreak.harness.context import Briefing
 from firebreak.harness.model_gateway import ModelGateway
 from firebreak.harness.tool_gateway import ToolGateway
 
@@ -30,10 +31,12 @@ def build(
     model: ModelGateway,
     tools: ToolGateway,
     checkpointer: BaseCheckpointSaver[Any] | None = None,
+    *,
+    briefing: Briefing | None = None,
 ) -> CompiledStateGraph[Any, Any, Any, Any]:
     @owned("single_agent", {"diagnosis"})
     async def single_agent(state: SingleState) -> dict[str, Any]:
-        return {"diagnosis": await investigate(state["alert"], model, tools)}
+        return {"diagnosis": await investigate(state["alert"], model, tools, briefing=briefing)}
 
     graph = StateGraph(SingleState)
     graph.add_node("single_agent", single_agent)

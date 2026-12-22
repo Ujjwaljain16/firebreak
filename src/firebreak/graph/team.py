@@ -13,7 +13,7 @@ are bounded, and any of them running out ends the run with what was found, marke
 
 import asyncio
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Annotated, Any, Literal, Required, TypedDict, cast
 
@@ -33,7 +33,7 @@ from firebreak.graph.signals import InvestigatorResult, run_investigator
 from firebreak.graph.state import owned, upsert_by_id
 from firebreak.graph.verifier import verdict_id, verify
 from firebreak.harness.budget import Budget
-from firebreak.harness.context import Briefing
+from firebreak.harness.context import BOARD, FINDINGS, Briefing, Fitted, Focus, keep, tokens
 from firebreak.harness.model_gateway import BudgetExceeded, ModelGateway
 from firebreak.harness.tool_gateway import ToolGateway
 from firebreak.telemetry.tracing import span
@@ -109,32 +109,90 @@ def _board(hypotheses: Sequence[Hypothesis]) -> frozenset[tuple[str, str]]:
     return frozenset((h.service, h.fault_class) for h in hypotheses)
 
 
-def _lead_brief(state: TeamState, budget: Budget) -> str:
+def _render(item: BaseModel | Mapping[str, Any]) -> str:
+    data = item.model_dump(mode="json") if isinstance(item, BaseModel) else item
+    return json.dumps(data, indent=1)
+
+
+def _finding(f: Finding) -> dict[str, Any]:
+    return {"claim": f.claim, "evidence_ids": list(f.evidence_ids)}
+
+
+def _claim(f: Finding) -> str:
+    return _render(_finding(f))
+
+
+def _by_support(findings: Sequence[Finding], board: Sequence[Hypothesis]) -> list[Finding]:
+    """Findings the board cites first, by the best hypothesis citing them, then the rest, each
+    group in the order the brief lists them."""
+    rank: dict[str, int] = {}
+    for i, h in enumerate(board):
+        for e in h.evidence_ids:
+            rank.setdefault(e, i)
+
+    def best(f: Finding) -> int:
+        return min((rank[e] for e in f.evidence_ids if e in rank), default=len(board))
+
+    return sorted(findings, key=best)  # stable: ties keep the brief's order
+
+
+def _section[T](name: str, kept: Sequence[T], omitted: int, render: Callable[[T], str]) -> Fitted:
+    return Fitted(name, "", sum(tokens(render(x)) for x in kept), len(kept), omitted)
+
+
+def _lead_brief(state: TeamState, budget: Budget) -> tuple[str, tuple[Fitted, ...]]:
+    """The Lead's view of the run, its board and the findings each held to a budget. A brief
+    within both is exactly what it was before budgets, so recorded runs still replay."""
     results = {r.task_id: r for r in state.get("results", [])}
-    asked = [
-        {
+    hypotheses = state.get("hypotheses", [])
+    board, board_omitted = keep(BOARD[1], hypotheses, _render)
+    asked_ids = {t.id for t in state.get("asked", [])}
+    findings = [f for f in state.get("findings", []) if f.task_id in asked_ids]
+    shown, findings_omitted = keep(FINDINGS[1], _by_support(findings, hypotheses), _claim)
+    shown_ids = {f.id for f in shown}
+
+    def question(t: InvestigationTask) -> dict[str, Any]:
+        own = [f for f in findings if f.task_id == t.id]
+        out: dict[str, Any] = {
             "signal": t.signal,
             "question": t.question,
             "status": results[t.id].status if t.id in results else "pending",
-            "findings": [
-                {"claim": f.claim, "evidence_ids": list(f.evidence_ids)}
-                for f in state.get("findings", [])
-                if f.task_id == t.id
-            ],
-            **({"notes": results[t.id].notes} if t.id in results and results[t.id].notes else {}),
+            "findings": [_finding(f) for f in own if f.id in shown_ids],
         }
-        for t in state.get("asked", [])
-    ]
-    brief = {
+        if left := sum(f.id not in shown_ids for f in own):
+            out["findings_omitted"] = left
+        if t.id in results and results[t.id].notes:
+            out["notes"] = results[t.id].notes
+        return out
+
+    brief: dict[str, Any] = {
         "alert": brief_alert(state["alert"]),
         "round": state.get("round", 0) + 1,
         "max_rounds": MAX_ROUNDS,
         "budget": budget.status(),
-        "hypotheses": [h.model_dump(mode="json") for h in state.get("hypotheses", [])],
-        "questions_asked_so_far": asked,
-        "verdicts": [v.model_dump(mode="json") for v in state.get("verdicts", [])],
+        "hypotheses": [h.model_dump(mode="json") for h in board],
     }
-    return "Investigation state:\n" + json.dumps(brief, indent=1)
+    if board_omitted:
+        brief["hypotheses_omitted"] = board_omitted
+    brief["questions_asked_so_far"] = [question(t) for t in state.get("asked", [])]
+    brief["verdicts"] = [v.model_dump(mode="json") for v in state.get("verdicts", [])]
+    sections = (
+        _section(BOARD[0], board, board_omitted, _render),
+        _section(FINDINGS[0], shown, findings_omitted, _claim),
+    )
+    return "Investigation state:\n" + json.dumps(brief, indent=1), sections
+
+
+def _focus(state: TeamState) -> Focus | None:
+    board = state.get("hypotheses", [])
+    return Focus(board[0].service, board[0].fault_class) if board else None
+
+
+def _cited_evidence(state: TeamState, tools: ToolGateway) -> list[dict[str, Any]]:
+    """The evidence the run's findings cite, once each, in the order they cite it."""
+    ids = dict.fromkeys(e for f in state.get("findings", []) for e in f.evidence_ids)
+    found = (tools.get(e) for e in ids)
+    return [e.model_dump(mode="json") for e in found if e is not None]
 
 
 def _ranked(hypotheses: Sequence[Hypothesis]) -> list[Hypothesis]:
@@ -172,12 +230,17 @@ def build(
                 "next": "escalate",
                 "escalation": f"no verified diagnosis within {MAX_ROUNDS} rounds",
             }
+        brief, sections = _lead_brief(state, budget)
+        system = LEAD_SYSTEM
+        if briefing is not None:
+            await briefing.refocus(_focus(state), lambda: _cited_evidence(state, tools))
+            system = briefing.system("lead", LEAD_SYSTEM, sections)
         try:
             decision = await model.structured(
                 tier="reasoning",
                 role="lead",
-                system=LEAD_SYSTEM if briefing is None else briefing.system("lead", LEAD_SYSTEM),
-                messages=[user(_lead_brief(state, budget))],
+                system=system,
+                messages=[user(brief)],
                 output=LeadDecision,
                 tool_name="decide",
                 tool_description="Record this round's hypotheses, questions and next step.",

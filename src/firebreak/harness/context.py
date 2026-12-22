@@ -10,9 +10,11 @@ summary is written from structured fields, D-085), never its signature's log tem
 are untrusted text.
 """
 
+import asyncio
+import logging
 import math
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -32,8 +34,15 @@ HOPS = 2
 SERVICE_MAP = ("service_map", "Service map around the alerted service", 400)
 PLAYBOOKS = ("playbooks", "Playbooks for this alert", 400)
 SIMILAR = ("similar_incidents", "Similar past incidents", 600)
+# The Lead's own state, budgeted inside its brief. The board's is the report's guess. The
+# findings' is a ceiling, not the report's 1,500: the one recorded team run reached 4,045 tokens
+# of findings by its third round, and nothing yet shows that cutting them is harmless
+BOARD = ("hypothesis_board", 600)
+FINDINGS = ("findings", 6000)
 # A cut item shorter than this says too little to be worth its tokens
 MIN_CUT = 16
+
+log = logging.getLogger(__name__)
 
 PREAMBLE = """\
 # What Firebreak remembers
@@ -93,6 +102,22 @@ def fit(name: str, title: str, budget: int, items: Sequence[str]) -> Fitted:
     return Fitted(name, text, tokens(text), shown, len(items) - shown)
 
 
+def keep[T](budget: int, items: Sequence[T], render: Callable[[T], str]) -> tuple[list[T], int]:
+    """The best items whose renderings fit in `budget` tokens together, and how many were left
+    out. Like `fit`, it stops at the first that doesn't fit, so a shorter, worse item never
+    takes the place of a better one. The best item is always kept, even alone over budget: a
+    brief without it says less than a long one."""
+    kept: list[T] = []
+    used = 0
+    for item in items:
+        cost = tokens(render(item))
+        if kept and used + cost > budget:
+            break
+        kept.append(item)
+        used += cost
+    return kept, len(items) - len(kept)
+
+
 @dataclass(frozen=True)
 class Recalled:
     episode_id: str
@@ -103,10 +128,20 @@ class Recalled:
 
 
 @dataclass(frozen=True)
+class Focus:
+    """What a Lead round's lookup followed: its top suspect."""
+
+    service: str
+    fault_class: str
+
+
+@dataclass(frozen=True)
 class Context:
     sections: tuple[Fitted, ...]
     memory: tuple[Recalled, ...] = ()
     playbooks: tuple[tuple[str, int], ...] = ()  # (name, version)
+    lookup: int = 1  # which of the run's memory lookups this is
+    focus: Focus | None = None  # None: the lookup from the alert alone
 
     def text(self) -> str:
         shown = [s.text for s in self.sections if s.text]
@@ -117,13 +152,18 @@ class Context:
         text = self.text()
         return f"{base}\n{text}\n" if text else base
 
-    def payload(self, role: str) -> dict[str, Any]:
-        """What a model call was given, as the `context.assembled` run event records it."""
+    def payload(self, role: str, extra: Sequence[Fitted] = ()) -> dict[str, Any]:
+        """What a model call was given, as the `context.assembled` run event records it.
+        `extra` are sections the caller budgeted itself, such as the Lead's board."""
         return {
             "role": role,
+            "lookup": self.lookup,
+            "focus": None
+            if self.focus is None
+            else {"service": self.focus.service, "fault_class": self.focus.fault_class},
             "sections": [
                 {"name": s.name, "tokens": s.tokens, "items": s.items, "omitted": s.omitted}
-                for s in self.sections
+                for s in (*self.sections, *extra)
             ],
             "memory": [
                 {
@@ -172,19 +212,50 @@ def build(edges: Sequence[Edge], books: Sequence[Playbook], found: Sequence[Foun
 
 
 type Record = Callable[[str, dict[str, Any]], None]
+# Memory looked up again with the evidence the run has gathered
+type Lookup = Callable[[Sequence[Mapping[str, Any]]], Context]
 
 
 class Briefing:
     """One run's context for its agents. Each time a role's prompt is built with it, what that
-    role was given is recorded."""
+    role was given is recorded.
 
-    def __init__(self, context: Context, record: Record | None = None) -> None:
+    With `lookup`, the Lead's later rounds can look memory up again: whenever its top suspect
+    changes, past incidents are matched on the evidence cited so far instead of the alert."""
+
+    def __init__(
+        self, context: Context, record: Record | None = None, lookup: Lookup | None = None
+    ) -> None:
         self.context = context
         self._record = record
+        self._lookup = lookup
+        self._tried: Focus | None = None
+        self._failed: str | None = None
 
-    def system(self, role: str, base: str) -> str:
+    async def refocus(
+        self, focus: Focus | None, evidence: Callable[[], Sequence[Mapping[str, Any]]]
+    ) -> None:
+        """Look memory up again if the top suspect isn't the one the context last followed.
+        Memory is advice: a lookup that fails keeps the context it had, says so in the next
+        record, and isn't retried until the suspect changes again."""
+        self._failed = None
+        if self._lookup is None or focus is None or focus == self._tried:
+            return
+        self._tried = focus
+        try:
+            found = await asyncio.to_thread(self._lookup, evidence())
+        except Exception as exc:
+            log.warning("memory lookup for %s failed: %s", focus, exc)
+            self._failed = f"{type(exc).__name__}: {exc}"
+            return
+        self.context = replace(found, lookup=self.context.lookup + 1, focus=focus)
+
+    def system(self, role: str, base: str, extra: Sequence[Fitted] = ()) -> str:
         if self._record is not None:
-            self._record(role, self.context.payload(role))
+            payload = self.context.payload(role, extra)
+            if self._failed is not None:
+                payload["lookup_failed"] = self._failed
+            self._record(role, payload)
         return self.context.system(base)
 
 
@@ -205,10 +276,13 @@ class Memory:
     embedder: Embedder
     tenant_id: str = "default"
 
-    def assemble(self, alert: Mapping[str, Any], at: datetime) -> Context:
-        """The context for an alert as of `at`. Only the alert is known before the agents
-        start, so past incidents are matched on its name and service."""
-        sig = signature(alert, ())
+    def assemble(
+        self, alert: Mapping[str, Any], at: datetime, evidence: Sequence[Mapping[str, Any]] = ()
+    ) -> Context:
+        """The context for an alert as of `at`. Before the agents start only the alert is
+        known, so past incidents are matched on its name and service; given evidence, they are
+        matched on its signature, built the way a remembered episode's was."""
+        sig = signature(alert, evidence)
         with self.engine.connect() as conn:
             nearest: dict[tuple[str, str], Edge] = {}
             for service in _services(alert):

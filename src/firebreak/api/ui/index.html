@@ -407,7 +407,9 @@ async function loadMemory(id) {
     ...(calls.length ? [] : [el("p", { class: "muted" }, "No call was given memory.")]),
     ...calls.map((c) => el("div", { class: "hyp" },
       el("div", { class: "label" }, el("strong", {}, c.role || "?"),
-        el("span", { class: "muted" }, c.at ? clock(c.at) : "")),
+        el("span", { class: "muted" }, c.at ? clock(c.at) : ""),
+        el("span", { class: "muted" }, `lookup ${c.lookup}` +
+          (c.focus ? ` for ${c.focus.service} / ${c.focus.fault_class}` : " from the alert"))),
       el("div", { class: "verdict" }, c.sections.map((s) =>
         `${s.name} ${s.tokens} tok${s.omitted ? ` (${s.omitted} left out)` : ""}`).join(" · ")),
       ...(c.memory.length ? c.memory.map((m) => el("div", { class: "verdict" },

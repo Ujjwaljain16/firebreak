@@ -2,7 +2,7 @@
 each was given as a `context.assembled` run event."""
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
@@ -48,14 +48,35 @@ async def test_each_briefed_model_call_is_recorded_with_its_role_and_task(
     for e in briefed:
         assert e.payload == {
             "role": role,
-            "sections": [{"name": n, "tokens": 0, "items": 0, "omitted": 0} for n in SECTIONS],
+            "lookup": e.payload["lookup"],
+            "focus": e.payload["focus"],
+            "sections": [{"name": n, "tokens": 0, "items": 0, "omitted": 0} for n in SECTIONS]
+            + (e.payload["sections"][3:] if role == "lead" else []),
             "memory": [],
             "playbooks": [],
         }
+    lookups = [(e.payload["lookup"], e.payload["focus"]) for e in briefed]
+    if role == "investigator":
+        assert lookups == [(1, None)]
+    else:
+        # The recorded Lead's top suspect moves downstream every round, and memory is looked up
+        # again each time; an empty tenant has nothing more to say, so the prompts replay
+        assert [(n, focus and focus["service"]) for n, focus in lookups] == [
+            (1, None),
+            (2, "checkout"),
+            (3, "payment"),
+            (4, "payment-db"),
+        ]
+        assert [s["name"] for s in briefed[-1].payload["sections"][3:]] == [
+            "hypothesis_board",
+            "findings",
+        ]
 
 
 class Broken(Memory):
-    def assemble(self, alert: Mapping[str, Any], at: datetime) -> Context:
+    def assemble(
+        self, alert: Mapping[str, Any], at: datetime, evidence: Sequence[Mapping[str, Any]] = ()
+    ) -> Context:
         raise RuntimeError("memory is down")
 
 

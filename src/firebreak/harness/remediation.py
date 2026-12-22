@@ -25,6 +25,7 @@ from firebreak.harness import ledger, policy
 from firebreak.harness.policy import Environment
 from firebreak.harness.run_events import RunEvents
 from firebreak.harness.scheduler import Outcome, Run, Terminal
+from firebreak.memory import runbooks
 from firebreak.tools.actions import Deployer
 
 
@@ -81,6 +82,8 @@ class Remediation:
     checks: int = 3  # recovered only if the alert's condition is false at every one
     interval_s: float = 20.0
     approval_ttl: timedelta = ledger.APPROVAL_TTL
+    # Whose runbooks decide what may run; runs carry no tenant until M9
+    tenant_id: str = "default"
 
 
 def _end(status: Terminal, diagnosis: Diagnosis, reason: str | None = None) -> Outcome:
@@ -113,6 +116,8 @@ async def remediate(
     action = entry.action
 
     if entry.status == "proposed" and ledger.latest_approval_id(engine, run.id) is None:
+        with engine.connect() as conn:
+            catalogue = runbooks.catalogue(conn, config.tenant_id)
         decision = policy.decide(
             action_type=action.action_type,
             target_service=action.target_service,
@@ -120,6 +125,7 @@ async def remediate(
             diagnosis_status=diagnosis.status,
             known_services=config.deployer.services(),
             executed_this_run=0,
+            catalogue=catalogue,
         )
         verdict = {"verdict": decision.verdict, "reasons": list(decision.reasons)}
         events.add("policy.decided", task=action.id, payload=verdict)

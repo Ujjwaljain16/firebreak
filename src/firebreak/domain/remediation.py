@@ -20,6 +20,8 @@ class ProposedAction(BaseModel):
     recovery_query: str = Field(min_length=1)
     blast_radius: Literal["service"] = "service"
     reason: str = ""
+    # The action this one puts back, when it's the undo of a fix that didn't help
+    undoes: str | None = None
 
     @classmethod
     def create(
@@ -29,6 +31,7 @@ class ProposedAction(BaseModel):
         params: dict[str, str],
         recovery_query: str,
         reason: str = "",
+        undoes: str | None = None,
     ) -> "ProposedAction":
         key = json.dumps([action_type, target_service, params], sort_keys=True)
         return cls(
@@ -38,6 +41,7 @@ class ProposedAction(BaseModel):
             params=params,
             recovery_query=recovery_query,
             reason=reason,
+            undoes=undoes,
         )
 
 

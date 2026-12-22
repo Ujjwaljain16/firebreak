@@ -19,6 +19,7 @@ from firebreak.domain.diagnosis import Diagnosis, DiagnosisStatus, Hypothesis
 from firebreak.graph.loop import InvestigationError as InvestigationError
 from firebreak.graph.loop import Submit, tool_loop
 from firebreak.graph.outage import escalate_if_blind
+from firebreak.harness.context import Briefing
 from firebreak.harness.model_gateway import ModelGateway
 from firebreak.harness.tool_gateway import ToolGateway
 from firebreak.telemetry.tracing import span
@@ -107,24 +108,34 @@ async def investigate(
     *,
     max_steps: int = MAX_STEPS,
     metadata: Mapping[str, Any] | None = None,
+    briefing: Briefing | None = None,
 ) -> Diagnosis:
+    """Diagnose one alert. With a `briefing`, the prompt also carries what memory holds about
+    this system; without one it is exactly the prompt the cassettes were recorded with."""
     trace_metadata = {"agent": AGENT, "prompt_version": prompt_version(tools), **(metadata or {})}
     async with span(
         "investigate", "chain", {"alert": brief_alert(alert)}, metadata=trace_metadata
     ) as traced:
-        diagnosis = escalate_if_blind(await _investigate(alert, model, tools, max_steps), tools)
+        diagnosis = escalate_if_blind(
+            await _investigate(alert, model, tools, max_steps, briefing), tools
+        )
         traced.finish({"diagnosis": diagnosis.model_dump(mode="json")})
         return diagnosis
 
 
 async def _investigate(
-    alert: Mapping[str, Any], model: ModelGateway, tools: ToolGateway, max_steps: int
+    alert: Mapping[str, Any],
+    model: ModelGateway,
+    tools: ToolGateway,
+    max_steps: int,
+    briefing: Briefing | None,
 ) -> Diagnosis:
+    role = "investigator"
     return await tool_loop(
         model=model,
         tools=tools,
-        role="investigator",
-        system=SYSTEM,
+        role=role,
+        system=SYSTEM if briefing is None else briefing.system(role, SYSTEM),
         opening=f"Alert received:\n{json.dumps(brief_alert(alert), indent=1)}\nInvestigate it.",
         submit=Submit(SUBMIT_TOOL, lambda payload: _accept(payload, tools)),
         max_steps=max_steps,

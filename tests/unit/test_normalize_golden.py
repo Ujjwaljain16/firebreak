@@ -257,3 +257,100 @@ def test_silent_failure_shows_only_in_the_business_metric_and_the_deploy() -> No
         assert series["last"] == 0
         assert series["change"]["relative"] <= 0
     assert _new_errors(out) == []
+
+
+# gym-real: scenarios modelled on public postmortems (D-089) ------------------------------------
+
+
+def test_fanout_deploy_cart_takes_more_calls_per_shopper_request() -> None:
+    out = _load("fanout-deploy-01")
+    (deploy,) = out["deploys"]["deploys"]
+    assert (deploy["service"], deploy["version"]) == ("checkout", "1.4.1")
+    rates = {r["service_name"]: r for r in out["metrics"]["rate_by_service"]["series"]}
+    # About 1.25 cart calls per gateway request before the release; by the end, far more
+    assert rates["cart"]["last"] / rates["gateway"]["last"] > 1.5
+    # Nothing fails and cart's own latency doesn't rise: only its traffic does
+    assert all(s["max"] == 0 for s in out["metrics"]["errors_by_service"]["series"])
+    assert _changes(out, "p95_by_service")["cart"]["relative"] < 0.5
+    assert _new_errors(out) == []
+
+
+def _spans(trace: dict[str, Any], service: str, name: str) -> list[dict[str, Any]]:
+    return [s for s in trace["slowest_path"] if (s["service"], s["name"]) == (service, name)]
+
+
+def test_link_congestion_the_time_is_spent_between_checkout_and_payment() -> None:
+    out = _load("link-congestion-01")
+    p95 = _changes(out, "p95_by_service")
+    assert p95["checkout"]["relative"] > 5
+    assert p95["payment"]["relative"] < 0.5  # payment's own requests are as fast as before
+    assert all(s["max"] == 0 for s in out["metrics"]["errors_by_service"]["series"])
+    assert out["deploys"]["deploys"] == []
+    slow = [t for t in out["traces"].values() if t["duration_ms"] > 400]
+    assert slow
+    for trace in slow:
+        (call,) = _spans(trace, "checkout", "POST")
+        (served,) = _spans(trace, "payment", "POST /charges")
+        # More of each call is spent outside payment than inside it
+        assert call["self_ms"] > 150
+        assert call["self_ms"] > served["duration_ms"]
+
+
+def test_conn_reset_the_gateway_fails_requests_checkout_completed() -> None:
+    out = _load("conn-reset-01")
+    errors = _changes(out, "errors_by_service")
+    assert errors["gateway"]["after"] > 1.0
+    assert errors["checkout"]["after"] == 0  # checkout answers every order with 201
+    assert errors["payment"]["after"] == 0
+    new = {(t["service"], t["template"]) for t in _new_errors(out)}
+    assert new == {("gateway", "upstream checkout unreachable (ReadError)")}
+    failing = [t for t in out["traces"].values() if t["errors"]]
+    assert failing
+    for trace in failing:
+        # The order went through all the way to payment's INSERT; only the reply was lost
+        assert ("payment", "INSERT") in {(s["service"], s["name"]) for s in trace["slowest_path"]}
+        assert {s["service"] for s in trace["errors"]} == {"gateway"}
+
+
+def test_timeout_cut_the_release_turns_a_slow_payment_into_failed_checkouts() -> None:
+    out = _load("timeout-cut-01")
+    (deploy,) = out["deploys"]["deploys"]
+    assert (deploy["service"], deploy["version"]) == ("checkout", "1.7.0")
+    # The second cause: payment got slower well before the release
+    p95 = _changes(out, "p95_by_service")
+    assert p95["payment"]["relative"] > 3
+    assert p95["payment"]["at"] < deploy["at"] - 60
+    # The first: checkout gives up on payment after the release, while payment fails nothing
+    errors = _changes(out, "errors_by_service")
+    assert errors["payment"]["after"] == 0
+    assert errors["checkout"]["after"] > 1.0
+    assert 0 <= errors["checkout"]["at"] - deploy["at"] <= 90
+    new = {(t["service"], t["template"]) for t in _new_errors(out)}
+    assert ("checkout", "order failed: payment unreachable (ReadTimeout)") in new
+    # ...and payment goes on charging for orders checkout reports as failed
+    (ratio,) = out["metrics"]["charged_per_ordered"]["series"]
+    assert ratio["last"] > 2
+
+
+def test_route_loss_checkout_cannot_reach_a_cart_that_others_still_reach() -> None:
+    out = _load("route-loss-01")
+    errors = _changes(out, "errors_by_service")
+    assert "cart" not in errors  # cart answers no request with a 5xx
+    assert errors["checkout"]["after"] > 1.0
+    new = {(t["service"], t["template"]) for t in _new_errors(out)}
+    assert ("checkout", "order failed: cart unreachable (ConnectError)") in new
+    templates = {(t["service"], t["template"]) for t in out["logs"]["templates"]}
+    # The gateway still reads carts successfully
+    assert (
+        "gateway",
+        'HTTP Request: GET http://cart-svc:<n>/carts/lg1010-<n> "HTTP/<n> 200 OK"',
+    ) in (templates)
+    # No order gets as far as payment any more
+    (payment,) = [
+        r for r in out["metrics"]["rate_by_service"]["series"] if r["service_name"] == "payment"
+    ]
+    assert payment["last"] == 0
+    failing = [t for t in out["traces"].values() if t["errors"]]
+    assert failing
+    for trace in failing:
+        assert trace["slowest_path"][-1]["service"] == "checkout"  # no span in cart

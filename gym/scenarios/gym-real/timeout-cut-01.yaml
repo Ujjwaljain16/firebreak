@@ -1,0 +1,45 @@
+id: timeout-cut-01
+description: >
+  Payment's database link has been a little slow for a while, and checkouts are slower but all
+  succeed. Then a checkout release cuts its timeout on payment calls to 90 ms. Calls that would
+  have succeeded now give up, so checkouts fail, while payment goes on creating the charges.
+  Two causes: the release turns a tolerable slowdown into failures.
+source: https://posthog.com/handbook/company/post-mortems/2025-09-29-flags-is-down
+load:
+  rps: 20
+  seed: 909
+timeline:
+  - at_s: 60
+    role: cause
+    fault:
+      kind: toxic
+      proxy: payment-to-postgres
+      type: latency
+      attributes: { latency: 30, jitter: 5 }
+  - at_s: 150
+    role: cause
+    fault: { kind: deploy, service: checkout, version: "1.7.0" }
+alert:
+  name: GatewayCheckoutErrors
+  expr: >-
+    sum(rate(http_server_request_duration_seconds_count{service_name="gateway",http_route="/api/checkout",http_response_status_code=~"5.."}[1m]))
+    / sum(rate(http_server_request_duration_seconds_count{service_name="gateway",http_route="/api/checkout"}[1m])) > 0.1
+  for_s: 30
+  severity: critical
+  service: gateway
+  summary: More than 10% of POST /api/checkout requests at the gateway are failing with 5xx
+  timeout_s: 300
+ground_truth:
+  root_cause_service: checkout
+  fault_class: config_error
+  root_cause_component: null
+  root_causes:
+    - { service: checkout, fault_class: config_error }
+    - { service: payment, fault_class: dependency_latency, component: payment-db }
+  notes: >
+    Modelled on an outage where a deploy shortened a database connection timeout while that
+    database was already under strain. Here checkout 1.7.0 lowers its payment timeout to 90 ms
+    while payment's database round trips are 30 ms slower; reverting the release stops the
+    failures, and the slow link is the second cause.
+observe_after_alert_s: 60
+tags: [config, deploy, multi_cause, timeout, real_world]

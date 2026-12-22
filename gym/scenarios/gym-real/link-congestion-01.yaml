@@ -1,0 +1,37 @@
+id: link-congestion-01
+description: >
+  The network path from checkout to payment gets congested. Checkout's calls to payment take far
+  longer, yet payment's own request spans stay as fast as ever: the time is spent between the two,
+  not in either service's code or database.
+source: https://aws.amazon.com/message/12721/
+load:
+  rps: 20
+  seed: 707
+timeline:
+  - at_s: 120
+    role: cause
+    fault:
+      kind: toxic
+      proxy: checkout-to-payment
+      type: latency
+      attributes: { latency: 300, jitter: 100 }
+alert:
+  name: GatewayCheckoutSlow
+  expr: >-
+    histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_name="gateway",http_route="/api/checkout"}[1m]))) > 0.3
+  for_s: 30
+  severity: warning
+  service: gateway
+  summary: p95 latency of POST /api/checkout at the gateway is above 300 ms
+  timeout_s: 240
+ground_truth:
+  root_cause_service: checkout
+  fault_class: dependency_latency
+  root_cause_component: checkout-to-payment network path
+  notes: >
+    Modelled on a cloud region outage where a surge of connections overwhelmed the devices
+    linking two internal networks, delaying calls between healthy services. Evidence: checkout's
+    client spans to payment are slow while payment's server spans and INSERTs are not. As with
+    the datastore links, the caller owns the path.
+observe_after_alert_s: 60
+tags: [latency, network, real_world]

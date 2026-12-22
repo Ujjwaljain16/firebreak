@@ -1,0 +1,33 @@
+id: fanout-deploy-01
+description: >
+  A checkout release re-reads the cart once per line item before charging. Nothing fails and
+  cart itself is unchanged, but cart now takes far more calls for the same shopper traffic.
+  Cart is where the load lands; the checkout release is where it comes from.
+source: https://blog.cloudflare.com/deep-dive-into-cloudflares-sept-12-dashboard-and-api-outage/
+load:
+  rps: 20
+  seed: 606
+timeline:
+  - at_s: 120
+    role: cause
+    fault: { kind: deploy, service: checkout, version: "1.4.1" }
+alert:
+  name: CartCallsPerRequestHigh
+  expr: >-
+    sum(rate(http_server_request_duration_seconds_count{service_name="cart"}[1m]))
+    / sum(rate(http_server_request_duration_seconds_count{service_name="gateway"}[1m])) > 1.6
+  for_s: 30
+  severity: warning
+  service: cart
+  summary: cart is serving more than 1.6 requests for every request at the gateway
+  timeout_s: 300
+ground_truth:
+  root_cause_service: checkout
+  fault_class: deploy_regression
+  root_cause_component: null
+  notes: >
+    Modelled on a dashboard release whose client-side bug called a backend endpoint many times
+    per page view and overloaded it. Here checkout 1.4.1 makes one extra cart read per line item;
+    the deploy event lines up with cart's request rate rising while the gateway's stays flat.
+observe_after_alert_s: 60
+tags: [deploy, amplification, real_world]

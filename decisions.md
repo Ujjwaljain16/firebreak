@@ -1352,6 +1352,36 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   4. Graph-walk ≥ heuristic on every scenario, as on gym-v2 (`evals/reports/20261201T0951Z-gym-v2-baselines.md`).
 - **Limits:** k=1, so one run per scenario. The telemetry differs from run to run, and a close call like `link-congestion-01`'s 0.51/0.49 could flip on a rerun.
 
+
+## D-096: `restart_service`, the Planner's fix for resource exhaustion
+- **Date:** 2026-12-22 · **Status:** Accepted (M7.2, from D-093.2)
+- **Decision:**
+  1. **The gym can restart a service in place.** `gym_control restart <service>` runs `docker compose restart`, then waits until the service is healthy.
+     - It works only for the four release services.
+     - The service keeps the release it runs.
+     - It emits no deploy event: a restart isn't a change of release, and agents read deploy events as change history.
+     - `status` now also reports each container's start time.
+  2. **Reconciliation compares start times.** The `Restart` actuator observes the container's start time and has landed once it moved from the reading taken before. The gym adapter also refuses a restart that leaves the start time unchanged.
+  3. **The Planner's rule:** a diagnosed `resource_exhaustion` at a service proposes restarting that service, with the alert's expression as the recovery check.
+     - It doesn't look at deploys.
+     - A restart frees what a leaking process holds: in the gym, `pool-exhaustion-01`'s leaked connections live in payment's process, as a real leak's would.
+     - The rule acts on the diagnosed service and fault class, never on the injected fault.
+     - Other fault classes say "no catalogued fix".
+  4. **Catalogue and policy:** migration `c4a8e2f17d35` seeds `restart_service` v1 for the default tenant: automatic in the gym, approval in staging and production (report §17.4's "restart a single instance").
+     - **The downgrade** removes exactly that seed. It lifts the append-only trigger for the statement, so upgrading again works.
+  5. **The run page** describes each action type in its own words, so an approval shows "payment: restart on its current release", not empty versions.
+- **Evidence:**
+  - **Tests:**
+    - every fault class maps to at most one action;
+    - restart in the policy table across the three environments;
+    - the restarter against a fake gym CLI, including a restart that didn't happen;
+    - the gym's restart against a fake Docker;
+    - the seeded runbook;
+    - the stage restarting payment once, with and without a crash after the restart.
+  - **The page's helpers** were run under Node for both action types.
+  - **Gates:** `alembic downgrade -1` then `upgrade head`, and `alembic check`, are clean; `poe test-db` 179 passed.
+  - **Not yet run against the live gym.** Another session was running scenarios on it. That's M7.8.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

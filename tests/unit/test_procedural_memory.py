@@ -44,6 +44,13 @@ def test_the_migration_seeds_rollback_deploy_as_version_one(pg: Engine) -> None:
     assert only.params == ("from_version", "to_version")
 
 
+def test_the_migration_seeds_restart_service_as_version_one(pg: Engine) -> None:
+    with pg.connect() as conn:
+        (only,) = runbooks.versions(conn, "default", "restart_service")
+    assert (only.version, only.params, only.deprecated_at) == (1, (), None)
+    assert only.autonomy == runbooks.SEED_CATALOGUE["restart_service"]
+
+
 def test_the_seeded_catalogue_decides_as_the_code_did(pg: Engine) -> None:
     with pg.connect() as conn:
         catalogue = runbooks.catalogue(conn, "default")

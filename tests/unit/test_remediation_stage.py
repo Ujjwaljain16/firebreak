@@ -14,10 +14,12 @@ from sqlalchemy import Engine, text, update
 
 from firebreak.api.worker import RunExecutor
 from firebreak.domain.diagnosis import Diagnosis, Hypothesis
+from firebreak.domain.remediation import ProposedAction
 from firebreak.harness import db, ledger, scheduler
 from firebreak.harness.policy import Environment
 from firebreak.harness.remediation import Remediation, remediate
 from firebreak.harness.run_events import RunEvents
+from firebreak.tools.actions import Rollback
 from tests.unit.durable import Crash, replay, start
 
 pytestmark = pytest.mark.db
@@ -255,3 +257,57 @@ async def test_a_run_that_parks_for_approval_logs_it_and_does_not_fail(
     assert outcome["status"] == "waiting_approval"
     last = RunEvents(queue, run.id).read()[-1]
     assert (last.kind, last.payload) == ("run.parked", {"wake_at": wake.isoformat()})
+
+
+class FakeRestarts:
+    """Restarts bump a generation, as a restart moves a container's start time."""
+
+    def __init__(self, crash_after: bool = False) -> None:
+        self.generation = 0
+        self.restarted: list[str] = []
+        self.crash_after = crash_after
+
+    def observe(self, action: ProposedAction) -> str:
+        return str(self.generation)
+
+    def apply(self, action: ProposedAction) -> None:
+        self.restarted.append(action.target_service)
+        self.generation += 1
+        if self.crash_after:
+            self.crash_after = False
+            raise Crash("died after the restart")
+
+    def landed(self, action: ProposedAction, before: str, now: str) -> bool:
+        return now != before
+
+
+class RecoversAfterRestart:
+    def __init__(self, restarts: FakeRestarts) -> None:
+        self.restarts = restarts
+
+    async def firing(self, expr: str) -> bool:
+        return not self.restarts.restarted
+
+
+@pytest.mark.parametrize("crash_after", [False, True])
+async def test_in_the_gym_an_exhausted_service_is_restarted_once(
+    queue: Engine, run: scheduler.Run, crash_after: bool
+) -> None:
+    gym = FakeGym()
+    restarts = FakeRestarts(crash_after=crash_after)
+    config = Remediation(
+        deployer=gym,
+        probe=RecoversAfterRestart(restarts),
+        environment="gym",
+        settle_s=0,
+        interval_s=0,
+        actuators={"rollback_deploy": Rollback(gym), "restart_service": restarts},
+    )
+    diagnosis = _diagnosis("payment", "resource_exhaustion")
+    if crash_after:
+        with pytest.raises(Crash):
+            await _remediate(queue, run, config, diagnosis)
+    outcome = await _remediate(queue, run, config, diagnosis)
+    assert outcome["status"] == "completed"
+    assert restarts.restarted == ["payment"]
+    assert gym.deploys == []

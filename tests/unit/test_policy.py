@@ -23,8 +23,11 @@ def _decide(**overrides: object) -> str:
     ("environment", "verdict"),
     [("gym", "auto"), ("staging", "approval_required"), ("production", "approval_required")],
 )
-def test_a_rollback_follows_the_autonomy_matrix(environment: str, verdict: str) -> None:
-    assert _decide(environment=environment) == verdict
+@pytest.mark.parametrize("action_type", ["rollback_deploy", "restart_service"])
+def test_each_catalogued_action_follows_the_autonomy_matrix(
+    action_type: str, environment: str, verdict: str
+) -> None:
+    assert _decide(action_type=action_type, environment=environment) == verdict
 
 
 @pytest.mark.parametrize("environment", ENVIRONMENTS)

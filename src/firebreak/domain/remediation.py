@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-type ActionType = Literal["rollback_deploy"]
+type ActionType = Literal["rollback_deploy", "restart_service"]
 
 
 class ProposedAction(BaseModel):

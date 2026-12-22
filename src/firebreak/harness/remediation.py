@@ -1,9 +1,11 @@
-"""Remediation: Planner v0, and the stage that carries its proposal to a verified fix (D-070).
+"""Remediation: the Planner's rules, and the stage that carries a proposal to a verified fix
+(D-070, D-093).
 
-Planner v0 is a rule that proposes a rollback, or nothing. With one action in the catalogue, a
-rule is safer than an agent. It rolls back only what the evidence says: a diagnosed deploy
-regression of a service that deployed before the alert fired. It also needs a way to tell
-whether the fix worked, the alert's own expression, before it proposes anything.
+The Planner maps a diagnosed fault class to at most one catalogued action, or nothing. A rule
+is safer than an agent while each class has one fix (D-093). A deploy regression of a service
+that deployed before the alert fired is rolled back; a service that has exhausted a resource
+is restarted. Either needs a way to tell whether the fix worked, the alert's own expression,
+before it proposes anything.
 
 The stage then takes the proposal through policy, an approval when one is needed, the action
 ledger and a recovery check. It is called again each time the run is claimed, and it carries on
@@ -48,10 +50,19 @@ def plan(
     if diagnosis.status != "diagnosed" or not diagnosis.hypotheses:
         return NoSafeAction(reason=f"the incident was not diagnosed ({diagnosis.status})")
     top = diagnosis.hypotheses[0]
-    if top.fault_class != "deploy_regression":
-        return NoSafeAction(
-            reason=f"the cause is {top.fault_class} at {top.service}, not a deploy to undo"
+    if top.fault_class == "resource_exhaustion":
+        recovery = alert_expression(alert)
+        if recovery is None:
+            return NoSafeAction(reason="the alert carries no expression to check recovery against")
+        return ProposedAction.create(
+            "restart_service",
+            top.service,
+            {},
+            recovery,
+            reason=f"{top.service} has exhausted a resource; a restart frees what it holds",
         )
+    if top.fault_class != "deploy_regression":
+        return NoSafeAction(reason=f"no catalogued fix for {top.fault_class} at {top.service}")
     fired = _fired_at(alert)
     candidates = [d for d in deploys if d.get("service") == top.service and d["at"] <= fired]
     if not candidates:

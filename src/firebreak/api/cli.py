@@ -53,7 +53,7 @@ from firebreak.harness.scheduler import LEASE_S, Run, Worker
 from firebreak.harness.tool_gateway import EvidenceSink, ToolGateway
 from firebreak.memory import embeddings
 from firebreak.memory.topology import apply_manifest, edges_at
-from firebreak.tools.actions import GymDeployer, PrometheusProbe
+from firebreak.tools.actions import GymDeployer, PrometheusProbe, Restart, Rollback
 from firebreak.tools.mcp_client import load_manifest
 from firebreak.tools.mcp_telemetry import (
     McpLoki,
@@ -253,10 +253,12 @@ async def serve(
         prometheus = os.environ.get("FIREBREAK_PROMETHEUS_URL", "http://127.0.0.1:9090")
         remediation = None
         if remediate:
+            gym = GymDeployer(REPO_ROOT / "gym")
             remediation = Remediation(
-                deployer=GymDeployer(REPO_ROOT / "gym"),
+                deployer=gym,
                 probe=PrometheusProbe(prometheus),
                 environment=policy.environment(os.environ),
+                actuators={"rollback_deploy": Rollback(gym), "restart_service": Restart(gym)},
             )
         executor = RunExecutor(
             engine,

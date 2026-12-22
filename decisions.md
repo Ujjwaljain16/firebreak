@@ -1382,6 +1382,31 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - **Gates:** `alembic downgrade -1` then `upgrade head`, and `alembic check`, are clean; `poe test-db` 179 passed.
   - **Not yet run against the live gym.** Another session was running scenarios on it. That's M7.8.
 
+
+## D-097: The recovery wait parks the run, measured on the database's clock
+- **Date:** 2026-12-22 · **Status:** Accepted (M7.3, from D-093.6)
+- **Decision:**
+  1. **A second parked status, `waiting_timer`.**
+     - **Claiming:** it's claimed when `wake_at` passes, exactly like `waiting_approval`.
+     - **Cancelling:** works the same way.
+     - **Attempts:** reset when it parks.
+     - **Logging:** the executor logs `run.parked` for either.
+  2. **The stage takes one recovery check at a time.**
+     - **When each check is due:** check *n* is due at `finished_at + settle + n × interval`.
+     - **Before that:** the stage returns `waiting_timer` with that wake time, and the worker lets go. Nothing sleeps in a worker any more. The default 60 s settle and two 20 s gaps used to hold one for about 100 s.
+  3. **Each check is a `recovery.sampled` event,** keyed `<action>#<n>`. The events table's once-per-task constraint makes it recorded at most once, and a resumed run continues from the number already recorded. A crash between the probe and its event repeats that one read-only query, nothing else. `recovery.checked` still closes the wait with the verdict.
+  4. **Waits are measured on Postgres's clock, not the host's.** `finished_at` is stamped by the database, and the claim query compares `wake_at` with the database's `now()`. The first test run showed why: Postgres runs in the Docker VM, a little ahead of the host. With zero settle, every check still looked "not yet due" on the host clock. The old in-process sleep had the same skew, hidden by `max(0, …)`. `ledger.database_now` reads it.
+- **Evidence:**
+  - **Tests:** `tests/unit/test_recovery_wait.py`:
+    - the settle window parks;
+    - a run woken early checks nothing and parks again with the same wake time;
+    - checks are taken when due and never twice;
+    - a crash during check 1 resumes with check 1, not check 0;
+    - a `waiting_timer` run frees its worker, is claimed after its wake time, and can be cancelled;
+    - the worker and the executor park and log it.
+  - **Gates:** `poe test` 417 + 87 gym, `poe test-db` 187 passed.
+  - **Existing stage tests:** they pass with three `recovery.sampled` events before `recovery.checked`.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

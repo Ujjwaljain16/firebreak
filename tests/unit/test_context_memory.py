@@ -139,3 +139,58 @@ def test_another_tenants_memory_never_reaches_the_prompt(pg: Engine) -> None:
     assert (context.memory, context.playbooks) == ((), ())
     assert context.text() == ""
     assert all((s.items, s.omitted) == (0, 0) for s in context.sections)
+
+
+def _evidence_on(service: str) -> list[dict[str, object]]:
+    return [
+        {
+            "id": "ev-1",
+            "tool": "query_logs",
+            "args": {"logql": f'{{service_name="{service}"}}'},
+            "summary": {
+                "templates": [
+                    {
+                        "service": service,
+                        "severity": "error",
+                        "template": f"{service} connection pool exhausted",
+                        "new_after_pivot": True,
+                    }
+                ]
+            },
+        }
+    ]
+
+
+def test_given_evidence_past_incidents_are_matched_on_it_not_the_alert_alone(pg: Engine) -> None:
+    # Every episode is on the same alert, as in the gym (D-099): only the evidence tells them apart
+    tenant = _tenant()
+    for i, service in enumerate(["cart", "inventory", "shipping"]):
+        diagnosis = Diagnosis(
+            agent="single-agent",
+            status="diagnosed",
+            hypotheses=(
+                Hypothesis(
+                    service=service,
+                    fault_class="resource_exhaustion",
+                    confidence=0.8,
+                    evidence_ids=("ev-1",),
+                ),
+            ),
+        )
+        outcome = Outcome(
+            run_id=f"d{i}",
+            alert=ALERT,
+            evidence=_evidence_on(service),
+            diagnosis=diagnosis,
+            verdict="verified",
+        )
+        with pg.begin() as conn:
+            remember(conn, tenant, outcome, EMBEDDER, T0)
+    payment = _remember(pg, tenant, "r1")
+    memory = Memory(pg, EMBEDDER, tenant)
+
+    found = memory.assemble(ALERT, T0, EVIDENCE)
+
+    assert found.memory[0].episode_id == payment
+    assert found.memory[0].root_cause_service == "payment"
+    assert memory.assemble(ALERT, T0, _evidence_on("cart")).memory[0].root_cause_service == "cart"

@@ -16,6 +16,7 @@ from firebreak.harness.context import (
     PREAMBLE,
     Briefing,
     Context,
+    Fitted,
     build,
     fit,
     tokens,
@@ -133,6 +134,8 @@ def test_the_event_payload_has_exactly_the_agreed_shape() -> None:
     payload = build(EDGES, BOOKS, FOUND).payload("lead")
     assert payload == {
         "role": "lead",
+        "lookup": 1,
+        "focus": None,
         "sections": [
             {
                 "name": "service_map",
@@ -238,4 +241,7 @@ async def test_with_memory_the_single_agent_and_the_lead_get_the_sections(tmp_pa
     assert single.startswith(SYSTEM)
     assert lead.startswith(LEAD_SYSTEM)
     assert [role for role, _ in seen] == ["investigator", "lead"]
-    assert seen[1][1] == context.payload("lead")
+    # The Lead's record also counts its own board and findings, budgeted in its brief
+    assert seen[1][1] == context.payload(
+        "lead", (Fitted("hypothesis_board", "", 0, 0, 0), Fitted("findings", "", 0, 0, 0))
+    )

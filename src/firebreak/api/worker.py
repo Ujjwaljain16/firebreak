@@ -11,6 +11,7 @@ made it, so a task that runs again sends exactly the requests it sent the first 
 """
 
 import asyncio
+import functools
 from collections.abc import Callable, Sequence
 from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
@@ -236,7 +237,9 @@ class RunExecutor:
         def record(role: str, payload: dict[str, Any]) -> None:
             events.add(KIND, node=role, task=graph_tag()[1], payload=payload)
 
-        return Briefing(context, record)
+        return Briefing(
+            context, record, functools.partial(memory.assemble, run.alert, run.created_at)
+        )
 
     async def _execute(self, run: Run, events: RunEvents) -> Outcome:
         if run.agent not in AGENTS:

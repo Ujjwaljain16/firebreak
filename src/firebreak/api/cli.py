@@ -7,6 +7,7 @@ FIREBREAK_MODEL_PROFILE and replay from FIREBREAK_CASSETTES (decisions.md D-047)
 
 import argparse
 import asyncio
+import functools
 import json
 import math
 import os
@@ -127,8 +128,10 @@ async def run(
     window, pivot = incident_window(alert, time.time())
     briefing = None
     if memory is not None:
-        context = await asyncio.to_thread(memory.assemble, alert, datetime.now(UTC))
-        briefing = Briefing(context, _context_log(out / CONTEXT_FILE))
+        at = datetime.now(UTC)
+        context = await asyncio.to_thread(memory.assemble, alert, at)
+        lookup = functools.partial(memory.assemble, alert, at)
+        briefing = Briefing(context, _context_log(out / CONTEXT_FILE), lookup)
     budget = Budget(JsonlSink[LlmCall](out / "llm_calls.jsonl"))
     model = ModelGateway(
         load_profile(CONFIG / "model_routes.toml"),

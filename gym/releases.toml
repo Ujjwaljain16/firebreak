@@ -34,3 +34,10 @@ CHARGE_CURRENCY = "eur"
 PRICE_CHECK_MODE = "per_cart"
 CHARGE_CURRENCY = "EUR"
 CHARGE_AMOUNT_UNIT = "major"
+
+# Config regression: the payment call's timeout cut from 5 s to 90 ms. Fine while payment
+# answers in a few milliseconds; any slowdown there turns into failed checkouts.
+[checkout."1.7.0"]
+PRICE_CHECK_MODE = "per_cart"
+CHARGE_CURRENCY = "EUR"
+UPSTREAM_TIMEOUT_S = "0.09"

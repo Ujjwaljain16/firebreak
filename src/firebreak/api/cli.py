@@ -54,7 +54,7 @@ from firebreak.harness.scheduler import LEASE_S, Run, Worker
 from firebreak.harness.tool_gateway import EvidenceSink, ToolGateway
 from firebreak.memory import embeddings
 from firebreak.memory.topology import apply_manifest, edges_at
-from firebreak.tools.actions import GymDeployer, PrometheusProbe, Restart, Rollback
+from firebreak.tools.actions import FileTarget, GymDeployer, PrometheusProbe, Restart, Rollback
 from firebreak.tools.mcp_client import load_manifest
 from firebreak.tools.mcp_telemetry import (
     McpLoki,
@@ -245,6 +245,8 @@ async def serve(
     remediate: bool = False,
     remember: bool = False,
     memory: bool = False,
+    settle_s: float = Remediation.settle_s,
+    interval_s: float = Remediation.interval_s,
 ) -> None:
     engine = db.connect()
     writer = EpisodeWriter(engine, embeddings.from_env(os.environ)) if remember else None
@@ -256,11 +258,14 @@ async def serve(
         prometheus = os.environ.get("FIREBREAK_PROMETHEUS_URL", "http://127.0.0.1:9090")
         remediation = None
         if remediate:
-            gym = GymDeployer(REPO_ROOT / "gym")
+            target = FileTarget.from_env(os.environ)
+            gym: GymDeployer | FileTarget = target or GymDeployer(REPO_ROOT / "gym")
             remediation = Remediation(
                 deployer=gym,
-                probe=PrometheusProbe(prometheus),
+                probe=target or PrometheusProbe(prometheus),
                 environment=policy.environment(os.environ),
+                settle_s=settle_s,
+                interval_s=interval_s,
                 actuators={"rollback_deploy": Rollback(gym), "restart_service": Restart(gym)},
             )
         executor = RunExecutor(
@@ -334,7 +339,20 @@ def main(argv: list[str] | None = None) -> int:
         "--remediate",
         action="store_true",
         help="after a diagnosis, propose and apply a fix in the gym (FIREBREAK_ENVIRONMENT "
-        "sets what needs approval; default production: everything does)",
+        "sets what needs approval; default production: everything does). "
+        "FIREBREAK_ACTUATOR=file:<path> acts on a JSON file instead of the gym",
+    )
+    wk.add_argument(
+        "--settle-s",
+        type=float,
+        default=Remediation.settle_s,
+        help="after a fix lands, how long before the first recovery check",
+    )
+    wk.add_argument(
+        "--check-interval-s",
+        type=float,
+        default=Remediation.interval_s,
+        help="time between recovery checks",
     )
     wk.add_argument(
         "--remember",
@@ -368,6 +386,8 @@ def main(argv: list[str] | None = None) -> int:
             remediate=args.remediate,
             remember=args.remember,
             memory=args.memory,
+            settle_s=args.settle_s,
+            interval_s=args.check_interval_s,
         )
         asyncio.run(work, loop_factory=_loop)
         return 0

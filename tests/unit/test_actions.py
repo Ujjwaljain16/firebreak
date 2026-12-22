@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from firebreak.domain.remediation import ProposedAction
-from firebreak.tools.actions import ActionError, GymDeployer, Restart
+from firebreak.tools.actions import ActionError, FileTarget, GymDeployer, Restart
 
 
 class FakeGym:
@@ -66,3 +66,55 @@ def test_a_restart_that_left_the_old_container_running_is_an_error() -> None:
     restart = Restart(GymDeployer(Path("gym"), runner=FakeGym(restarts=False)))
     with pytest.raises(ActionError, match="still started at"):
         restart.apply(RESTART)
+
+
+def _target(tmp_path: Path, firing: bool = False) -> FileTarget:
+    path = tmp_path / "target.json"
+    FileTarget.create(path, {"checkout": "1.4.2"}, firing=firing)
+    return FileTarget(path)
+
+
+def test_a_file_target_keeps_every_change_it_was_asked_for(tmp_path: Path) -> None:
+    target = _target(tmp_path)
+    target.deploy("checkout", "1.4.0")
+    target.restart("checkout")
+    again = FileTarget(target.path)  # another process reading the same file
+    assert again.running_version("checkout") == "1.4.0"
+    assert again.services() == ["checkout"]
+    assert [(c["change"], c["service"]) for c in again.changes()] == [
+        ("deploy", "checkout"),
+        ("restart", "checkout"),
+    ]
+    assert again.changes()[0]["version"] == "1.4.0"
+
+
+def test_a_file_target_restart_moves_the_start_time(tmp_path: Path) -> None:
+    target = _target(tmp_path)
+    before = target.started_at("checkout")
+    target.restart("checkout")
+    assert target.started_at("checkout") != before
+
+
+def test_a_file_target_refuses_a_service_it_does_not_have(tmp_path: Path) -> None:
+    target = _target(tmp_path)
+    with pytest.raises(ActionError, match="no service 'cart'"):
+        target.deploy("cart", "1.0.0")
+    with pytest.raises(ActionError, match="no service 'cart'"):
+        target.started_at("cart")
+    assert target.changes() == []
+
+
+async def test_a_file_target_answers_recovery_checks_from_its_file(tmp_path: Path) -> None:
+    assert await _target(tmp_path, firing=True).firing("up == 0") is True
+    assert await _target(tmp_path, firing=False).firing("up == 0") is False
+
+
+def test_a_file_target_is_named_by_an_environment_variable(tmp_path: Path) -> None:
+    path = tmp_path / "target.json"
+    FileTarget.create(path, {"checkout": "1.4.2"})
+    target = FileTarget.from_env({"FIREBREAK_ACTUATOR": f"file:{path}"})
+    assert target is not None
+    assert target.path == path
+    assert FileTarget.from_env({}) is None
+    with pytest.raises(ValueError, match="FIREBREAK_ACTUATOR"):
+        FileTarget.from_env({"FIREBREAK_ACTUATOR": "argo:prod"})

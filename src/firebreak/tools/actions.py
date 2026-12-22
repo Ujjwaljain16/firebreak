@@ -4,10 +4,13 @@ The gym is driven through its own CLI (`gym_control`), as the eval suite does: F
 import gym code (D-037). A real deployment would put a CD system's rollback API here instead.
 """
 
+import asyncio
 import json
+import os
 import shutil
 import subprocess
-from collections.abc import Callable, Sequence
+import time
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -143,3 +146,91 @@ class PrometheusProbe:
             raise ActionError(f"recovery query failed ({resp.status_code}): {resp.text[:300]}")
         result: list[Any] = resp.json()["data"]["result"]
         return bool(result)
+
+
+class FileTarget:
+    """A stand-in for the gym kept in one JSON file: running versions, start times, whether the
+    alert still fires, and every change made. It outlives the worker that changed it, so a
+    test can kill workers mid-change and count what actually happened. Each change rewrites
+    the whole file with an atomic replace: a kill leaves it either made, and logged, or not."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    @classmethod
+    def create(
+        cls, path: Path, versions: dict[str, str], *, firing: bool = False, latency_s: float = 0.0
+    ) -> None:
+        """`latency_s` is how long a change takes, half before it lands and half after, as a
+        real deploy takes time: long enough for a kill to land on either side of it. A recovery
+        check takes half of it."""
+        started = dict.fromkeys(versions, "start-0")
+        state: dict[str, Any] = {"versions": versions, "started_at": started, "changes": []}
+        cls(path)._write({**state, "firing": firing, "latency_s": latency_s})
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str]) -> "FileTarget | None":
+        named = env.get("FIREBREAK_ACTUATOR")
+        if not named:
+            return None
+        if not named.startswith("file:"):
+            raise ValueError(f"FIREBREAK_ACTUATOR must be file:<path>, not {named!r}")
+        return cls(Path(named.removeprefix("file:")))
+
+    def _read(self) -> dict[str, Any]:
+        state: dict[str, Any] = json.loads(self.path.read_text(encoding="utf-8"))
+        return state
+
+    def _change(self, state: dict[str, Any]) -> None:
+        half = float(state.get("latency_s", 0.0)) / 2
+        time.sleep(half)
+        self._write(state)
+        time.sleep(half)
+
+    def _write(self, state: dict[str, Any]) -> None:
+        scratch = self.path.with_suffix(".tmp")
+        with scratch.open("w", encoding="utf-8", newline="\n") as f:
+            json.dump(state, f, indent=1)
+            f.flush()
+            os.fsync(f.fileno())
+        scratch.replace(self.path)
+
+    def _known(self, state: dict[str, Any], service: str) -> None:
+        if service not in state["versions"]:
+            raise ActionError(f"the target has no service {service!r}")
+
+    def services(self) -> list[str]:
+        return sorted(self._read()["versions"])
+
+    def running_version(self, service: str) -> str:
+        state = self._read()
+        self._known(state, service)
+        return str(state["versions"][service])
+
+    def deploy(self, service: str, version: str) -> None:
+        state = self._read()
+        self._known(state, service)
+        state["versions"][service] = version
+        state["changes"].append({"change": "deploy", "service": service, "version": version})
+        self._change(state)
+
+    def started_at(self, service: str) -> str:
+        state = self._read()
+        self._known(state, service)
+        return str(state["started_at"][service])
+
+    def restart(self, service: str) -> None:
+        state = self._read()
+        self._known(state, service)
+        state["changes"].append({"change": "restart", "service": service})
+        state["started_at"][service] = f"start-{len(state['changes'])}"
+        self._change(state)
+
+    def changes(self) -> list[dict[str, Any]]:
+        changes: list[dict[str, Any]] = self._read()["changes"]
+        return changes
+
+    async def firing(self, expr: str) -> bool:
+        state = self._read()
+        await asyncio.sleep(float(state.get("latency_s", 0.0)) / 2)  # as a query takes time
+        return bool(state["firing"])

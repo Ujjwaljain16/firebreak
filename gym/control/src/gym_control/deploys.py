@@ -65,12 +65,32 @@ class Deployer:
         self._otlp = httpx.Client(base_url=otlp_http, timeout=5.0, transport=transport)
         self._run = runner
 
+    def _container(self, service: str) -> str:
+        container = self._run([*self._compose, "ps", "-q", service], dict(os.environ)).strip()
+        if not container:
+            raise RuntimeError(f"{service} is not running")
+        return container
+
+    def started_at(self, service: str) -> str:
+        """When the service's container last started, as Docker reports it. Compared only with
+        an earlier reading of the same container, never with the host's clock."""
+        container = self._container(service)
+        argv = [self.docker, "inspect", "--format", "{{.State.StartedAt}}", container]
+        return self._run(argv, dict(os.environ)).strip()
+
+    def restart(self, service: str) -> None:
+        """Restart the service's process in place, on the release it runs, and wait until it's
+        healthy. Not a deploy, so no deploy event."""
+        if service not in self._releases.services():
+            raise KeyError(f"{service!r} is not a gym service")
+        env = dict(os.environ)
+        self._run([*self._compose, "restart", service], env)
+        self._run([*self._compose, "up", "-d", "--no-deps", "--wait", service], env)
+
     def running_version(self, service: str) -> str:
         """The release a service is actually running, read from its container."""
         env = dict(os.environ)
-        container = self._run([*self._compose, "ps", "-q", service], env).strip()
-        if not container:
-            raise RuntimeError(f"{service} is not running")
+        container = self._container(service)
         lines = self._run([self.docker, "inspect", "--format", ENV_TEMPLATE, container], env)
         for line in lines.splitlines():
             if line.startswith("OTEL_RESOURCE_ATTRIBUTES="):

@@ -94,6 +94,12 @@ class Gym:
     def versions(self) -> dict[str, str]:
         return {svc: self.deployer.running_version(svc) for svc in self.releases.services()}
 
+    def started_at(self) -> dict[str, str]:
+        return {svc: self.deployer.started_at(svc) for svc in self.releases.services()}
+
+    def restart(self, service: str) -> None:
+        self.deployer.restart(service)
+
     def reset(self) -> None:
         """No toxics, every proxy enabled, every flag default, every service on baseline,
         and nothing stopped."""
@@ -170,6 +176,7 @@ class Gym:
             },
             "flags": {svc: self.flags.get(svc) for svc in self.releases.services()},
             "versions": self.versions(),
+            "started_at": self.started_at(),
         }
 
     def close(self) -> None:

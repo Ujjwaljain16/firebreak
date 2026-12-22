@@ -24,6 +24,7 @@ from pydantic import ValidationError
 
 from firebreak.domain.records import Evidence
 from firebreak.harness.records import Tag, untagged
+from firebreak.telemetry import metrics
 from firebreak.telemetry.tracing import span
 from firebreak.tools.normalize import approx_tokens
 from firebreak.tools.specs import ToolContext, ToolSpec
@@ -165,7 +166,11 @@ class ToolGateway:
 
     async def call(self, name: str, args: Mapping[str, Any]) -> ToolResult:
         async with span(name, "tool", args) as traced:
+            started = time.perf_counter()
             result = await self._call(name, args)
+            metrics.TOOL_LATENCY.labels(name).observe(time.perf_counter() - started)
+            outcome = "error" if result.evidence is None else "ok"
+            metrics.TOOL_CALLS.labels(name, outcome).inc()
             if result.evidence is None:
                 traced.finish({"error": result.error})
             else:

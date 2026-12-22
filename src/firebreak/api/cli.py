@@ -54,6 +54,7 @@ from firebreak.harness.scheduler import LEASE_S, Run, Worker
 from firebreak.harness.tool_gateway import EvidenceSink, ToolGateway
 from firebreak.memory import embeddings
 from firebreak.memory.topology import apply_manifest, edges_at
+from firebreak.telemetry import metrics
 from firebreak.tools.actions import FileTarget, GymDeployer, PrometheusProbe, Restart, Rollback
 from firebreak.tools.mcp_client import load_manifest
 from firebreak.tools.mcp_telemetry import (
@@ -330,6 +331,9 @@ def main(argv: list[str] | None = None) -> int:
     wk.add_argument("--name", default=f"{socket.gethostname()}-{os.getpid()}")
     wk.add_argument("--once", action="store_true", help="exit when the queue is empty")
     wk.add_argument(
+        "--metrics-port", type=int, help="serve Prometheus metrics on 127.0.0.1:<port>/metrics"
+    )
+    wk.add_argument(
         "--replay", type=Path, help="answer every run from this recorded investigation (no model)"
     )
     wk.add_argument(
@@ -378,6 +382,8 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.write(asyncio.run(_topology_sync(args.tenant, manifest)))
         return 0
     if args.command == "worker":
+        if args.metrics_port is not None:
+            metrics.serve(args.metrics_port)
         work = serve(
             args.name,
             once=args.once,

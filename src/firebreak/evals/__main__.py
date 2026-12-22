@@ -4,6 +4,7 @@ python -m firebreak.evals compare --agent heuristic --agent single-agent [--name
 python -m firebreak.evals routing --suite gym-v2 --agent single-agent <run_dir>...
 python -m firebreak.evals remember --agent single-agent <run_dir>...
 python -m firebreak.evals rcaeval fetch [--suite RE2] [--with-logs-traces]
+python -m firebreak.evals rcaeval score [--suite RE2] [--method baro] [--method nsigma]
 
 With several --agent, each diagnoses every run (a paired comparison) and gets its own report.
 """
@@ -12,15 +13,19 @@ import argparse
 import json
 import os
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
 
 from firebreak.api.worker import EpisodeWriter
-from firebreak.evals import rcaeval
+from firebreak.baselines import classical
+from firebreak.evals import rcaeval, rcaeval_report
 from firebreak.evals.remember import remember_runs
 from firebreak.evals.suite import (
     AGENTS,
+    REPORTS,
+    git_describe,
     run_suite,
     scenario_ids,
     write_comparison,
@@ -78,8 +83,16 @@ def main(argv: list[str] | None = None) -> int:
     fetch.add_argument(
         "--with-logs-traces", action="store_true", help="Also logs and traces (RE2: about 3.4 GB)"
     )
+    rscore = rca_sub.add_parser("score", help="Score classical baselines on fetched cases")
+    rscore.add_argument("--suite", default="RE2")
+    rscore.add_argument("--root", type=Path, default=RCAEVAL_ROOT)
+    rscore.add_argument("--method", action="append", choices=classical.METHODS)
+    rscore.add_argument("--seed", type=int, default=0, help="Seed for the random floor")
     args = parser.parse_args(argv)
 
+    if args.command == "rcaeval" and args.rcaeval_command == "score":
+        methods = args.method or list(classical.METHODS)
+        return _score_rcaeval(args.suite, args.root, methods, args.seed)
     if args.command == "rcaeval":
         return _fetch(args.suite, args.root, args.with_logs_traces)
     if args.command == "remember":
@@ -118,6 +131,16 @@ def _fetch(suite: str, root: Path, with_logs_traces: bool) -> int:
     sys.stdout.write(
         f"{result.downloaded} downloaded ({mb:.1f} MB), {result.skipped} already there, in {root}\n"
     )
+    return 0
+
+
+def _score_rcaeval(suite: str, root: Path, methods: list[classical.Method], seed: int) -> int:
+    results = rcaeval_report.score(root, suite, methods, seed)
+    REPORTS.mkdir(parents=True, exist_ok=True)
+    path = REPORTS / f"{datetime.now(UTC):%Y%m%dT%H%MZ}-rcaeval-{suite.lower()}-classical.md"
+    text = rcaeval_report.render(suite, results, git_describe(), seed)
+    path.write_text(text, encoding="utf-8", newline="\n")
+    sys.stdout.write(f"{path}\n")
     return 0
 
 

@@ -172,3 +172,49 @@ def fetch(
     return FetchResult(
         first.downloaded + rest.downloaded, first.skipped + rest.skipped, first.bytes + rest.bytes
     )
+
+
+# RCAEval main.py's default --length of 20 minutes: 10 minutes either side, at 1 s a row
+WINDOW_ROWS = 600
+
+
+def _ffill_zero(values: Floats) -> Floats:
+    """inf as missing, each gap filled from the last value seen, 0 before any, as RCAEval does."""
+    v = np.where(np.isfinite(values), values, np.nan)
+    seen = np.where(~np.isnan(v), np.arange(v.size), -1)
+    last = np.maximum.accumulate(seen) if v.size else seen
+    return np.where(last >= 0, v[np.maximum(last, 0)], 0.0)
+
+
+def windows(
+    case: Case, length_rows: int = WINDOW_ROWS
+) -> tuple[dict[str, Floats], dict[str, Floats]]:
+    """The normal and faulty periods either side of inject time, prepared as RCAEval's main.py:
+    p50 latency dropped in favour of p90 (renamed `_latency`), memory in MB."""
+    before = np.flatnonzero(case.time < case.info.inject_time)[-length_rows:]
+    after = np.flatnonzero(case.time >= case.info.inject_time)[:length_rows]
+    normal: dict[str, Floats] = {}
+    anomal: dict[str, Floats] = {}
+    for name, raw in case.metrics.items():
+        if name.endswith("_latency-50"):
+            continue
+        values = _ffill_zero(raw)
+        if name.endswith("_mem"):
+            values = values / 1e6
+        name = name.removesuffix("-90") if name.endswith("_latency-90") else name
+        normal[name] = values[before]
+        anomal[name] = values[after]
+    return normal, anomal
+
+
+def hit_rank(ranked: list[str], answer: str) -> int | None:
+    """1-based position of the answer, or None when it isn't ranked at all."""
+    return ranked.index(answer) + 1 if answer in ranked else None
+
+
+def ac_at(k: int, ranks: list[int | None]) -> float:
+    return sum(r is not None and r <= k for r in ranks) / len(ranks)
+
+
+def avg_at_5(ranks: list[int | None]) -> float:
+    return sum(ac_at(k, ranks) for k in range(1, 6)) / 5

@@ -1483,6 +1483,25 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
     - a worker killed after the undo landed is reconciled, not repeated.
   - **Gates:** `poe test` 417 + 87 gym, `poe test-db` 195 passed.
 
+
+## D-101: An approval records the action it was for, and why
+- **Date:** 2026-12-23 · **Status:** Accepted (M7.5)
+- **Context:** since D-100 a run can ask twice: once for the fix and once for its undo. A page opened on the fix could still post "approve" after the undo had become the pending request.
+- **Decision:**
+  1. **The API requires `action_key`,** the idempotency key of the action the person was shown. `GET /v1/runs/{id}` now gives each action's `key`. A key that isn't the approval's action is refused with `409` ("not the action you were shown"), and the approval stays pending. Inside Firebreak, `ledger.decide` takes the key optionally. The tests and the stage decide without one; every human decision comes through the API.
+  2. **A decision on a run that has ended is refused** (`409`), even if its approval never expired. Before, it was recorded and did nothing.
+  3. **The decision keeps a reason** (optional, at most 2000 characters) and the action key in two new `approvals` columns (migration `d5b9f3a28c61`). Both are also in the `approval.decided` event.
+  4. **The page:**
+     - sends the key and an optional reason;
+     - says what happens if the fix doesn't help: for a rollback, the release Firebreak would deploy again; for a restart, that there's nothing to undo; for an undo, that the run escalates afterwards.
+- **Evidence:**
+  - **Tests:**
+    - **ledger:** the wrong key is refused, the approval stays pending and the action stays proposed, and the reason and key are kept;
+    - **ledger:** a cancelled run takes no decision;
+    - **API:** a missing key or an empty `by` is `422`, a stale key is `409`, and the reason reaches the event.
+  - **The page's script** parses, and its new helper was run under Node for the three cases. It hasn't been clicked through in a browser yet: that's M7.8's live check.
+  - **Gates:** `alembic check` clean; `poe test` 417 + 87 gym, `poe test-db` 198 passed.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

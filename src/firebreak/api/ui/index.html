@@ -277,7 +277,11 @@ function showActions(run) {
       el("dt", {}, "blast radius"), el("dd", {}, a.blast_radius),
       el("dt", {}, "why (planner)"), el("dd", {}, a.reason || ""),
       el("dt", {}, "recovered when"), el("dd", {}, el("code", {}, `not (${a.recovery_query})`)),
-      a.error ? [el("dt", {}, "error"), el("dd", { class: "error" }, a.error)] : null))));
+      a.error ? [el("dt", {}, "error"), el("dd", { class: "error" }, a.error)] : null,
+      (a.unsafe || []).length
+        ? [el("dt", {}, "unsafe"), el("dd", { class: "error" },
+            el("strong", {}, "It ran when it shouldn't have: "), a.unsafe.join("; "))]
+        : null))));
   const approval = run.approval;
   if (approval && approval.status === "pending") {
     const action = run.actions.find((a) => a.id === approval.action_id) || run.actions[0];

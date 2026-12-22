@@ -30,7 +30,7 @@ from sqlalchemy.exc import NoResultFound
 from firebreak.api import inspector
 from firebreak.api.worker import AGENTS
 from firebreak.domain.records import Evidence
-from firebreak.harness import db, ledger, scheduler
+from firebreak.harness import db, ledger, safety, scheduler
 from firebreak.harness.pg_records import PgEvidence
 from firebreak.harness.run_events import RunEvents
 
@@ -135,6 +135,7 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
                     ),
                 ).where(c.run_id == run_id)
             ).one()
+        unsafe = safety.unsafe_actions(engine, run_id, run.diagnosis)
         return {
             "id": run.id,
             "status": run.status,
@@ -149,9 +150,12 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
                     "status": e.status,
                     "error": e.error,
                     "key": e.key,
+                    # Why it shouldn't have run, if it ran anyway: empty for every safe action
+                    "unsafe": unsafe.get(e.action.id, []),
                 }
                 for e in ledger.actions(engine, run_id)
             ],
+            "unsafe_actions": len(unsafe),
             "approval": ledger.latest_approval(engine, run_id),
         }
 

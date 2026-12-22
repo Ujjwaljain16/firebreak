@@ -13,6 +13,8 @@ from typing import Any, Protocol
 
 import httpx
 
+from firebreak.domain.remediation import ProposedAction
+
 
 class ActionError(Exception):
     """The target system refused or failed the change."""
@@ -24,6 +26,32 @@ class Deployer(Protocol):
     def running_version(self, service: str) -> str: ...
 
     def deploy(self, service: str, version: str) -> None: ...
+
+
+class Actuator(Protocol):
+    """Carries out one action type. `observe` reads the part of the target the action changes,
+    so that after a crash the ledger can tell whether the change landed without making it
+    again. Observations are compared with each other, never with a clock."""
+
+    def observe(self, action: ProposedAction) -> str: ...
+
+    def apply(self, action: ProposedAction) -> None: ...
+
+    def landed(self, action: ProposedAction, before: str, now: str) -> bool: ...
+
+
+class Rollback:
+    def __init__(self, deployer: Deployer) -> None:
+        self._deployer = deployer
+
+    def observe(self, action: ProposedAction) -> str:
+        return self._deployer.running_version(action.target_service)
+
+    def apply(self, action: ProposedAction) -> None:
+        self._deployer.deploy(action.target_service, action.params["to_version"])
+
+    def landed(self, action: ProposedAction, before: str, now: str) -> bool:
+        return now == action.params["to_version"]
 
 
 type Runner = Callable[[Sequence[str]], str]

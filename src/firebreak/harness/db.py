@@ -124,6 +124,10 @@ actions = Table(
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("started_at", DateTime(timezone=True)),
     Column("finished_at", DateTime(timezone=True)),
+    # What the target looked like just before the change and once it was done, so a resumed
+    # run can tell whether a change it was making landed
+    Column("observed_before", Text),
+    Column("observed_after", Text),
     PrimaryKeyConstraint("run_id", "action_id"),
 )
 

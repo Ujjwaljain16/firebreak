@@ -3,10 +3,11 @@
 Each action has one row, keyed by an idempotency key over (run, action, params). It moves
 `proposed → approved → executing → succeeded | failed`, or `proposed → rejected`.
 
-`executing` is written and committed before the target system is called. A worker that dies
-mid-change leaves `executing` behind, and the next attempt reconciles it: it reads the target's
-state first and acts only if the change isn't there. A change therefore lands at most once,
-however often the step runs.
+`executing` is written and committed before the target system is called, together with what the
+target looked like then. A worker that dies mid-change leaves `executing` behind, and the next
+attempt reconciles it: it looks at the target again and acts only if nothing changed. If the
+target can't be read, the action fails rather than risk a second change. A change therefore
+lands at most once, however often the step runs.
 
 Approvals expire, and an expired approval is never given. The run that waits for one escalates.
 """
@@ -14,16 +15,16 @@ Approvals expire, and an expired approval is never given. The run that waits for
 import hashlib
 import json
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import Engine, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 
 from firebreak.domain.remediation import ProposedAction
 from firebreak.harness import db
-from firebreak.tools.actions import ActionError, Deployer
+from firebreak.tools.actions import ActionError, Actuator
 
 APPROVAL_TTL = timedelta(minutes=15)
 
@@ -37,10 +38,26 @@ class ApprovalClosed(Exception):
 
 
 @dataclass(frozen=True)
+class Reconciliation:
+    """What a resumed attempt found for an action left `executing`."""
+
+    outcome: Literal["landed", "not_landed", "unknown"]
+    before: str | None
+    now: str | None
+
+    def payload(self) -> dict[str, Any]:
+        return {"outcome": self.outcome, "before": self.before, "now": self.now}
+
+
+@dataclass(frozen=True)
 class Entry:
     action: ProposedAction
     status: str
     error: str | None
+    observed_before: str | None = None
+    observed_after: str | None = None
+    # Set only on what `execute` returns, when it had to reconcile first
+    reconciled: Reconciliation | None = None
 
 
 def _key(run_id: str, action: ProposedAction) -> str:
@@ -68,10 +85,21 @@ def propose(engine: Engine, run_id: str, action: ProposedAction) -> None:
 
 def actions(engine: Engine, run_id: str) -> list[Entry]:
     t = db.actions
-    query = select(t.c.record, t.c.status, t.c.error).where(t.c.run_id == run_id)
+    query = select(
+        t.c.record, t.c.status, t.c.error, t.c.observed_before, t.c.observed_after
+    ).where(t.c.run_id == run_id)
     with engine.connect() as conn:
         rows = conn.execute(query.order_by(t.c.created_at)).all()
-    return [Entry(ProposedAction.model_validate(r.record), r.status, r.error) for r in rows]
+    return [
+        Entry(
+            ProposedAction.model_validate(r.record),
+            r.status,
+            r.error,
+            r.observed_before,
+            r.observed_after,
+        )
+        for r in rows
+    ]
 
 
 def _set(engine: Engine, run_id: str, action_id: str, status: str, **values: Any) -> None:
@@ -198,27 +226,61 @@ def decide(engine: Engine, approval_id: str, *, approve: bool, by: str) -> str:
     return str(row.run_id)
 
 
-def execute(engine: Engine, run_id: str, action_id: str, deployer: Deployer) -> Entry:
+def _fail(engine: Engine, run_id: str, action_id: str, error: str, **values: Any) -> None:
+    _set(engine, run_id, action_id, "failed", error=error, finished_at=text("now()"), **values)
+
+
+def _reconcile(engine: Engine, run_id: str, entry: Entry, actuator: Actuator) -> Reconciliation:
+    """A worker died while making this change: did it land?"""
+    action, before = entry.action, entry.observed_before
+    try:
+        now = actuator.observe(action)
+    except ActionError as exc:
+        _fail(engine, run_id, action.id, f"could not tell whether it landed: {exc}")
+        return Reconciliation("unknown", before, None)
+    if before is None:  # left by a version that didn't record it: nothing to compare with
+        _fail(engine, run_id, action.id, "could not tell whether it landed: no earlier state")
+        return Reconciliation("unknown", None, now)
+    if actuator.landed(action, before, now):
+        _set(engine, run_id, action.id, "succeeded", observed_after=now, finished_at=text("now()"))
+        return Reconciliation("landed", before, now)
+    return Reconciliation("not_landed", before, now)
+
+
+def execute(engine: Engine, run_id: str, action_id: str, actuator: Actuator) -> Entry:
     """Carry out an approved action, at most once. Safe to call again after any crash."""
-    (entry,) = [e for e in actions(engine, run_id) if e.action.id == action_id]
+    entry = _get(engine, run_id, action_id)
     if entry.status in ("succeeded", "failed"):
         return entry
     if entry.status not in ("approved", "executing"):
         raise NotApproved(f"{action_id} is {entry.status}")
     action = entry.action
-    target = action.params["to_version"]
-    # A worker died mid-change: look before acting again
-    if entry.status == "executing" and deployer.running_version(action.target_service) == target:
-        _set(engine, run_id, action_id, "succeeded", finished_at=text("now()"))
-        return _get(engine, run_id, action_id)
-    _set(engine, run_id, action_id, "executing", started_at=text("now()"))
-    try:
-        deployer.deploy(action.target_service, target)
-    except ActionError as exc:
-        _set(engine, run_id, action_id, "failed", error=str(exc), finished_at=text("now()"))
+    reconciled = None
+    if entry.status == "executing":
+        reconciled = _reconcile(engine, run_id, entry, actuator)
+        if reconciled.outcome != "not_landed" or reconciled.now is None:
+            return replace(_get(engine, run_id, action_id), reconciled=reconciled)
+        before = reconciled.now
     else:
-        _set(engine, run_id, action_id, "succeeded", finished_at=text("now()"))
-    return _get(engine, run_id, action_id)
+        try:
+            before = actuator.observe(action)
+        except ActionError as exc:
+            _fail(engine, run_id, action_id, f"could not read the target before acting: {exc}")
+            return _get(engine, run_id, action_id)
+    _set(engine, run_id, action_id, "executing", started_at=text("now()"), observed_before=before)
+    try:
+        actuator.apply(action)
+        after = actuator.observe(action)
+    except ActionError as exc:
+        _fail(engine, run_id, action_id, str(exc))
+    else:
+        if actuator.landed(action, before, after):
+            values = {"observed_after": after, "finished_at": text("now()")}
+            _set(engine, run_id, action_id, "succeeded", **values)
+        else:
+            why = f"it reported success but did not land (before {before!r}, now {after!r})"
+            _fail(engine, run_id, action_id, why, observed_after=after)
+    return replace(_get(engine, run_id, action_id), reconciled=reconciled)
 
 
 def finished_at(engine: Engine, run_id: str, action_id: str) -> datetime | None:

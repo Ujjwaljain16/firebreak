@@ -7,6 +7,7 @@ cannot import gym_control, by design (decisions.md D-037, D-076). An agent sees 
 
 import asyncio
 import contextlib
+import functools
 import hashlib
 import hmac
 import json
@@ -31,6 +32,8 @@ from firebreak.evals.routing import render_routing
 from firebreak.evals.scoring import RunScore, load_run, summarise
 from firebreak.graph.investigator import InvestigationError
 from firebreak.graph.loop import OutOfSteps
+from firebreak.harness import db
+from firebreak.harness.context import Memory
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 GYM_DIR = REPO_ROOT / "gym"
@@ -56,6 +59,19 @@ def _single_agent(alert: dict[str, Any], records: Path) -> Diagnosis:
     return asyncio.run(cli.run(alert, records, records / "cassettes", metadata))
 
 
+@functools.cache
+def _memory() -> Memory:
+    return cli.memory_from_env(db.connect())
+
+
+def _single_agent_memory(alert: dict[str, Any], records: Path) -> Diagnosis:
+    # The same agent briefed from memory: paired with single-agent on the same runs, a
+    # difference is what memory gave it
+    run_dir = records.parent.parent
+    metadata = {"run": run_dir.name, "git": git_describe(), "memory": True}
+    return asyncio.run(cli.run(alert, records, records / "cassettes", metadata, memory=_memory()))
+
+
 def _single_agent_mcp(alert: dict[str, Any], records: Path) -> Diagnosis:
     # The same agent with its telemetry through Grafana's MCP server: paired with
     # single-agent on the same runs, a difference is the transport's (experiment M5.5)
@@ -76,6 +92,15 @@ def _multi_agent(alert: dict[str, Any], records: Path) -> Diagnosis:
     run_dir = records.parent.parent
     metadata = {"run": run_dir.name, "git": git_describe()}
     return asyncio.run(cli.run(alert, records, records / "cassettes", metadata, multi_agent=True))
+
+
+def _multi_agent_memory(alert: dict[str, Any], records: Path) -> Diagnosis:
+    run_dir = records.parent.parent
+    metadata = {"run": run_dir.name, "git": git_describe(), "memory": True}
+    run = cli.run(
+        alert, records, records / "cassettes", metadata, multi_agent=True, memory=_memory()
+    )
+    return asyncio.run(run)
 
 
 def _multi_agent_no_verifier(alert: dict[str, Any], records: Path) -> Diagnosis:
@@ -150,7 +175,9 @@ AGENTS: dict[str, Agent] = {
     "graph-walk": _graph_walk,
     "single-agent": _single_agent,
     "single-agent-mcp": _single_agent_mcp,
+    "single-agent-memory": _single_agent_memory,
     "multi-agent": _multi_agent,
+    "multi-agent-memory": _multi_agent_memory,
     "multi-agent-no-verifier": _multi_agent_no_verifier,
 }
 

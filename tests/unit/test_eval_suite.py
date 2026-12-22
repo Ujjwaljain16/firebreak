@@ -177,3 +177,32 @@ def test_the_single_agent_runs_over_either_backend(
     monkeypatch.setattr(suite, "git_describe", lambda: "abc")
     AGENTS[name](ALERT, agent_dir(tmp_path, name))
     assert seen.get("telemetry") == backend
+
+
+@pytest.mark.parametrize(
+    ("name", "briefed"),
+    [
+        ("single-agent", False),
+        ("single-agent-memory", True),
+        ("multi-agent", False),
+        ("multi-agent-memory", True),
+    ],
+)
+def test_only_the_memory_agents_are_briefed_from_memory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, briefed: bool
+) -> None:
+    seen: dict[str, Any] = {}
+    memory = object()
+
+    async def run(
+        alert: dict[str, Any], out: Path, cassettes: Path, *args: Any, **kw: Any
+    ) -> Diagnosis:
+        seen.update(kw)
+        return Diagnosis(agent="a", status="no_fault")
+
+    monkeypatch.setattr(suite.cli, "run", run)
+    monkeypatch.setattr(suite, "git_describe", lambda: "abc")
+    monkeypatch.setattr(suite, "_memory", lambda: memory)
+    AGENTS[name](ALERT, agent_dir(tmp_path, name))
+    assert (seen.get("memory") is memory) == briefed
+    assert seen.get("multi_agent", False) == name.startswith("multi")

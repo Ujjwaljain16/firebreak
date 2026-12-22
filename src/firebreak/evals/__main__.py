@@ -3,6 +3,7 @@ python -m firebreak.evals score --suite gym-v0 --agent heuristic -k 5 <run_dir>.
 python -m firebreak.evals compare --agent heuristic --agent single-agent [--name m2] <run_dir>...
 python -m firebreak.evals routing --suite gym-v2 --agent single-agent <run_dir>...
 python -m firebreak.evals remember --agent single-agent <run_dir>...
+python -m firebreak.evals rcaeval fetch [--suite RE2] [--with-logs-traces]
 
 With several --agent, each diagnoses every run (a paired comparison) and gets its own report.
 """
@@ -13,7 +14,10 @@ import os
 import sys
 from pathlib import Path
 
+import httpx
+
 from firebreak.api.worker import EpisodeWriter
+from firebreak.evals import rcaeval
 from firebreak.evals.remember import remember_runs
 from firebreak.evals.suite import (
     AGENTS,
@@ -25,6 +29,8 @@ from firebreak.evals.suite import (
 )
 from firebreak.harness import db
 from firebreak.memory.embeddings import from_env
+
+RCAEVAL_ROOT = Path("data/rcaeval")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -64,8 +70,18 @@ def main(argv: list[str] | None = None) -> int:
     seed.add_argument("--agent", required=True, choices=sorted(AGENTS))
     seed.add_argument("--tenant", default="default")
     seed.add_argument("run_dirs", nargs="+", type=Path)
+    rca = sub.add_parser("rcaeval", help="RCAEval's dataset (D-105)")
+    rca_sub = rca.add_subparsers(dest="rcaeval_command", required=True)
+    fetch = rca_sub.add_parser("fetch", help="Download and check one suite's cases")
+    fetch.add_argument("--suite", default="RE2")
+    fetch.add_argument("--root", type=Path, default=RCAEVAL_ROOT)
+    fetch.add_argument(
+        "--with-logs-traces", action="store_true", help="Also logs and traces (RE2: about 3.4 GB)"
+    )
     args = parser.parse_args(argv)
 
+    if args.command == "rcaeval":
+        return _fetch(args.suite, args.root, args.with_logs_traces)
     if args.command == "remember":
         return _remember(args.agent, args.tenant, args.run_dirs)
 
@@ -92,6 +108,16 @@ def main(argv: list[str] | None = None) -> int:
     else:
         reports = [write_report(args.suite, a, args.k, args.run_dirs) for a in agents]
     sys.stdout.write("".join(f"{r}\n" for r in reports))
+    return 0
+
+
+def _fetch(suite: str, root: Path, with_logs_traces: bool) -> int:
+    with httpx.Client(base_url=rcaeval.HUB, follow_redirects=True, timeout=120) as client:
+        result = rcaeval.fetch(client, root, suite, with_logs_traces)
+    mb = result.bytes / 1e6
+    sys.stdout.write(
+        f"{result.downloaded} downloaded ({mb:.1f} MB), {result.skipped} already there, in {root}\n"
+    )
     return 0
 
 

@@ -294,3 +294,19 @@ def test_link_congestion_the_time_is_spent_between_checkout_and_payment() -> Non
         # More of each call is spent outside payment than inside it
         assert call["self_ms"] > 150
         assert call["self_ms"] > served["duration_ms"]
+
+
+def test_conn_reset_the_gateway_fails_requests_checkout_completed() -> None:
+    out = _load("conn-reset-01")
+    errors = _changes(out, "errors_by_service")
+    assert errors["gateway"]["after"] > 1.0
+    assert errors["checkout"]["after"] == 0  # checkout answers every order with 201
+    assert errors["payment"]["after"] == 0
+    new = {(t["service"], t["template"]) for t in _new_errors(out)}
+    assert new == {("gateway", "upstream checkout unreachable (ReadError)")}
+    failing = [t for t in out["traces"].values() if t["errors"]]
+    assert failing
+    for trace in failing:
+        # The order went through all the way to payment's INSERT; only the reply was lost
+        assert ("payment", "INSERT") in {(s["service"], s["name"]) for s in trace["slowest_path"]}
+        assert {s["service"] for s in trace["errors"]} == {"gateway"}

@@ -1,0 +1,37 @@
+id: conn-reset-01
+description: >
+  Connections from the gateway to checkout start being reset before checkout's answer gets
+  back. Checkout is healthy and places every order, payment charges every one, yet shoppers see
+  each checkout fail at the gateway. The work is done; only the reply is lost on the way back.
+source: https://deploy.live/blog/kubernetes-networking-problems-due-to-the-conntrack/
+load:
+  rps: 20
+  seed: 808
+timeline:
+  - at_s: 120
+    role: cause
+    fault:
+      kind: toxic
+      proxy: gateway-to-checkout
+      type: reset_peer
+      attributes: { timeout: 1000 }
+alert:
+  name: GatewayCheckoutErrors
+  expr: >-
+    sum(rate(http_server_request_duration_seconds_count{service_name="gateway",http_route="/api/checkout",http_response_status_code=~"5.."}[1m]))
+    / sum(rate(http_server_request_duration_seconds_count{service_name="gateway",http_route="/api/checkout"}[1m])) > 0.2
+  for_s: 30
+  severity: critical
+  service: gateway
+  summary: More than 20% of POST /api/checkout requests at the gateway are failing with 5xx
+  timeout_s: 240
+ground_truth:
+  root_cause_service: gateway
+  fault_class: dependency_unavailable
+  root_cause_component: gateway-to-checkout network path
+  notes: >
+    Modelled on an incident where a node's connection-tracking table filled and the edge proxy's
+    connections to healthy backends were reset. Evidence: gateway's calls end in ReadError while
+    checkout's own spans return 201 and payment keeps creating charges. The caller owns the path.
+observe_after_alert_s: 60
+tags: [errors, network, real_world]

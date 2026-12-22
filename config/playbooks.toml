@@ -1,0 +1,20 @@
+# Investigation hints for the Lead, written by people. A playbook matches an alert when its
+# `alert` (the alert name) and `service` (the alert's service label) both match, where given;
+# each needs at least one. Raise `version` whenever this file changes: loading a newer version
+# deprecates the playbooks of the one before.
+version = 1
+
+[[playbook]]
+name = "checkout-errors"
+alert = "GatewayCheckoutErrors"
+hint = "For checkout 5xx, check payment p99 and its connection pool saturation first, then deploys in the last hour."
+
+[[playbook]]
+name = "checkout-slow"
+alert = "GatewayCheckoutSlow"
+hint = "For slow checkouts, compare each hop's p95 along the trace: payment's database link and cart's cache are the usual suspects."
+
+[[playbook]]
+name = "charges-below-orders"
+alert = "ChargesBelowOrderValue"
+hint = "Orders succeed but charges fall short: look for payment errors swallowed upstream, not for latency."

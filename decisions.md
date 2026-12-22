@@ -1260,6 +1260,18 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   9. **Playbooks are loaded when a process starts with memory on** (`open_memory` loads `config/playbooks.toml`; an already-loaded version changes nothing), which is the first reader D-088 waited for.
 - **Deferred:** re-retrieving past incidents in later Lead rounds with what the run has found, and the findings and hypothesis-board sections of report §12.4, which the Lead's brief already carries unbudgeted. Experiment 7 (M6.9) decides whether memory earns its tokens.
 
+## D-091: The memory inspector, and tenant isolation held by tests until RLS
+- **Date:** 2026-12-22 · **Status:** Accepted
+- **Context:** M6.8 (report §12.4, §13): "why did the Lead see this?" needs an answer after the fact, and every memory table carries `tenant_id` (D-082) with no row-level security until M9. One missing filter would show one tenant another's incidents.
+- **Decision:**
+  1. **`GET /v1/runs/{id}/memory`**, behind the API token, reads the run's `context.assembled` events (D-090) and returns one entry per briefed call: role, task, time, the sections with their tokens and omissions, the playbooks given, and the episodes shown with their scores. A run with none returns `{"calls": []}`.
+  2. **Then and now side by side.** Each episode keeps what the event recorded (its status and cause at the time) and gains `current`: its status, occurrences and `superseded_by` as `memory_episodes` holds them now, or `null` when it's gone. A later supersession or recurrence shows without rewriting history.
+  3. **The join reads the run's tenant only.** Runs carry no tenant until M9, so that is `default`, as in the worker and the assembler. An event naming another tenant's episode joins to nothing.
+  4. **The run page** gets a Memory panel, built from text nodes only, like the rest of the page. It reloads when a `context.assembled` event streams in.
+  5. **Isolation is a test per read path** (`tests/unit/test_tenant_isolation.py`), each writing the same content to two tenants: retrieval (both rankings and the candidate fetch), the write path's dedup, recurrence and supersession, the service map (neighbours, `edges_at`, closing quiet edges, the manifest), the runbook catalogue that policy reads, `playbooks_for` and loading, and the inspector join. No path leaked. Dropping each of the 18 `tenant_id` filters in `memory/` and the inspector in turn, 17 fail a test; the one left is the `FOR UPDATE` lock in `runbooks.add_version`, whose rows are discarded.
+- **Consequences:** a new memory query without a tenant filter isn't caught unless its read path gets a test here. RLS in M9 makes that a database guarantee instead of a review one.
+- **Revisit when:** M9 brings tenants on runs and RLS: the inspector then takes the run's own tenant, and these tests stay as the check that RLS is on.
+
 
 ## Pending decisions (decide at the named milestone, with data)
 

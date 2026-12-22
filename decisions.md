@@ -1172,6 +1172,39 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   7. **Nothing a run produces is written to either.** A test walks the app's source and fails if any module outside the two memory modules calls a writer (`add_version`, `deprecate`, `load`). The Scribe proposing changes for a person to approve (report §13.1) is later work.
 - **Deferred:** the Lead reading playbooks is M6.6's context assembler. No command loads `config/playbooks.toml` yet; that comes with its first reader.
 
+## D-086: Hybrid retrieval of past episodes
+- **Date:** 2026-12-22 · **Status:** Accepted
+- **Context:** M6.5 (report §13.2): find the past episodes most like a new incident. D-084 left open whether full-text search and re-scoring add anything to the vector half.
+- **Decision:** `memory/retrieve.py`, `retrieve(conn, tenant_id, signature, embedder, now)`:
+  1. **Candidates are the tenant's own live episodes:** never superseded, and only verified unless the caller asks for unverified ones too.
+  2. **Two lists of up to 20 each:**
+     - nearest vectors by pgvector cosine, only among episodes embedded by the same model;
+     - full-text matches on the generated `search` column, ranked by `ts_rank`. Words belong to no model, so an episode from another model can still be found this way.
+  3. **Full-text search ORs the words.** `plainto_tsquery('simple', ...)` parses the signature text safely but ANDs every word, and one whole signature never matches another. Its ANDs become ORs, and `ts_rank` does the ranking.
+  4. **Reciprocal Rank Fusion, k = 60,** then re-scored by:
+     - recency: halves every 90 days, from `updated_at`, so a recurrence refreshes it. The 90 days is a guess with no data behind it yet;
+     - outcome: verified 1.0, unverified 0.3;
+     - topology overlap: `0.5 + 0.5 × Jaccard` of the signatures' services. An episode on other services is halved, not dropped, because a signature can miss a service. No services to compare counts as 1.0.
+
+     Ties break by episode id. The top 3 are returned.
+  5. **No cross-encoder reranker.** P-003 keeps one only if it shows a gain, and none was measured.
+- **Evidence:** recall@3, leave-one-out over the 47 recorded single-agent runs (the same items as D-084), run through Postgres and the retrieval code itself (`python -m firebreak.evals.memory_recall evals/runs/*`). Every episode is verified and written at the same instant, so recency and outcome weigh nothing here, and the re-scoring step is topology overlap alone.
+
+  | Mode, hashing embedder (256 buckets) | recall@3, any scenario | recall@3, other scenarios only |
+  |---|---|---|
+  | vector only | 45/47 | 14/32 |
+  | full text only | 41/47 | 12/32 |
+  | RRF only | **47/47** | 15/32 |
+  | RRF + re-scoring (what `retrieve` does) | 45/47 | **16/32** |
+
+  Vector-only reproduces D-084's hashing row exactly, so the SQL path ranks as the in-memory one did.
+- **How to read it:**
+  - **Fusion helps a little.** RRF alone is the only mode that finds a rerun for all 47 runs. Across scenarios it finds one more than vector alone.
+  - **Re-scoring is a wash at this size.** Across scenarios it adds one more hit (16/32 against vector's 14/32), but on reruns it loses the two hits fusion gained. Those are a few hits out of 32 and 47, within noise.
+  - **So the hybrid doesn't clearly win.** It's kept because it is never worse than vector alone here, and because recency and outcome, which this eval can't exercise, need the re-scoring step.
+  - **Full text alone is the weakest half.** Every signature shares its fixed phrasing ("alert", "on", "trace ends"), which dilutes `ts_rank`.
+- **Not measured:** all-MiniLM-L6-v2, the model D-084 chose. Its CUDA torch wheel (2.6 GiB) has left uv's cache and wasn't downloaded again for this. Run the same command with `--embedder sentence-transformers/all-MiniLM-L6-v2` (after `uv sync --extra embeddings`) when the model is next installed, at the latest alongside experiment 7 (M6.9), and add the numbers here as a follow-on.
+
 ## Pending decisions (decide at the named milestone, with data)
 
 ### P-001: Log template mining (M2) · Resolved by D-048

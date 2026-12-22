@@ -1683,6 +1683,47 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - **Gates:** `poe check` clean; `poe test` 481 + 87 gym.
 - **Not covered:** secrets split across lines, and ones with no recognisable shape and low entropy, such as a short password in prose. Redaction narrows the leak; it doesn't close it.
 
+## D-108: The classical bar on RCAEval RE2 is N-Sigma at Avg@5 0.83 to 0.94; our BARO reproduces the published one
+- **Date:** 2026-12-23 · **Status:** Accepted (M8.1, M8.2)
+- **Context:** experiment 6 compares an agent with classical RCA on RCAEval RE2 (D-106). Its classical half needs only metrics. The comparison is only worth something if our baselines are RCAEval's, not a paraphrase of them.
+- **Decision:**
+  1. **The data:**
+     - All 270 RE2 cases were fetched (`rcaeval fetch`): 541 files, 113.8 MB, in about 4 minutes.
+     - Every file matched the Hub's hash. A second fetch downloaded nothing.
+     - The data stays in the git-ignored `data/rcaeval/`.
+  2. **The baselines follow RCAEval's code line by line, not its paper's prose.**
+     - **Windows:** 600 one-second rows either side of inject time (`main.py`'s default `--length 20`).
+     - **Preparation:** p50 latency is dropped and p90 kept, inf becomes missing, gaps are forward-filled and then zero, and memory is in MB.
+     - **Columns:** constant columns are dropped in each window.
+     - **Scoring:** each metric gets its largest z-score after the fault: median and IQR for BARO, mean and standard deviation for N-Sigma. A zero scale counts as 1.
+     - **Ranking:** a stable sort, then services by first appearance, with `-db` folded into its service.
+     - **Random floor:** a seeded shuffle, with one seed per case.
+  3. **The check:** RCAEval's README publishes BARO's Avg@5 on RE2-TT by fault (CPU 0.72, MEM 0.99, DISK 1.00, SOCKET 0.83, DELAY 0.63, LOSS 0.64). Ours gives the same six numbers to two decimals. The report prints both rows.
+  4. **The results** (`evals/reports/20261222T2349Z-rcaeval-re2-classical.md`, 90 cases a system, 95% bootstrap CIs over cases):
+
+     | System | Method | AC@1 | AC@3 | Avg@5 |
+     |---|---|---|---|---|
+     | Online Boutique | BARO | 0.14 [0.08, 0.22] | 0.88 [0.81, 0.94] | 0.74 [0.69, 0.79] |
+     | Online Boutique | N-Sigma | 0.79 [0.70, 0.87] | 0.94 [0.89, 0.99] | 0.91 [0.86, 0.95] |
+     | Online Boutique | random | 0.10 | 0.23 | 0.26 |
+     | Sock Shop | BARO | 0.07 [0.02, 0.12] | 0.96 [0.91, 0.99] | 0.76 [0.73, 0.79] |
+     | Sock Shop | N-Sigma | 0.86 [0.78, 0.92] | 0.96 [0.91, 0.99] | 0.94 [0.91, 0.98] |
+     | Sock Shop | random | 0.17 | 0.38 | 0.39 |
+     | Train Ticket | BARO | 0.67 [0.57, 0.77] | 0.82 [0.74, 0.90] | 0.80 [0.72, 0.87] |
+     | Train Ticket | N-Sigma | 0.76 [0.66, 0.83] | 0.83 [0.76, 0.91] | 0.83 [0.76, 0.90] |
+     | Train Ticket | random | 0.04 | 0.08 | 0.08 |
+
+  5. **Why BARO's AC@1 is low on OB and SS, left as is:** BARO ranks first `redis_diskio` in 77 of 90 OB cases and `session-db_diskio` in 81 of 90 SS cases. Neither is ever a root cause. Both are zero most of the time, so their IQR is 0, the scale becomes 1, and raw byte counts top the ranking. RCAEval's default code (no `dk_select_useful`) does the same. Filtering them would be our own variant, so it isn't done.
+  6. **The bar an agent has to clear** is N-Sigma's: AC@1 of 0.76 to 0.86, and Avg@5 of 0.83 to 0.94, from metrics alone.
+- **Alternatives considered:**
+  - **Installing RCAEval to run its baselines.** Not needed: the published numbers reproduce exactly, and it would bring torch (D-106).
+  - **Breaking ties by name.** Rejected: RCAEval keeps column order, and matching it is what made the reproduction exact.
+- **Consequences:**
+  - Experiment 6's classical half is done and can be cited.
+  - An agent on RE2 needs AC@1 above about 0.8 to beat a classical method that has no model.
+  - Only metrics are used, while the agent will also see logs and traces. The multi-source baselines need the parked 3.4 GB download.
+- **Revisit when:** the owner fetches RE2's logs and traces (then multi-source BARO and N-Sigma), or RCAEval publishes a new revision.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

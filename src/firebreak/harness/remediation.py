@@ -118,7 +118,8 @@ async def remediate(
     config: Remediation,
     events: RunEvents,
 ) -> Outcome:
-    """Plan, decide, wait for a person if needed, act once, then check recovery."""
+    """Plan, decide, wait for a person if needed, act once, then check recovery. A fix that
+    didn't bring recovery is undone once, the same way, and the run escalates."""
     entries = ledger.actions(engine, run.id)
     if not entries:
         proposed = plan(diagnosis, deploys, run.alert)
@@ -129,11 +130,69 @@ async def remediate(
         payload = proposed.model_dump(mode="json")
         events.add("remediation.proposed", task=proposed.id, payload=payload)
         entries = ledger.actions(engine, run.id)
-    entry = entries[0]
+    fix = entries[0]
+    carried = await _carry(engine, run, fix, diagnosis, config, events, "fix")
+    if not isinstance(carried, ledger.Entry):
+        return carried
+    action = fix.action
+
+    recovered = await _recovery(engine, run, action, diagnosis, config, events)
+    if not isinstance(recovered, bool):
+        return recovered
+    if recovered:
+        return _end("completed", diagnosis)
+
+    why = f"the service did not recover after {action.action_type} on {action.target_service}"
+    undo = undo_for(action)
+    if undo is None:
+        return _end("escalated", diagnosis, f"{why}; there is nothing to undo")
+    entry = next((e for e in entries if e.action.id == undo.id), None)
+    if entry is None:
+        ledger.propose(engine, run.id, undo)
+        payload = undo.model_dump(mode="json")
+        events.add("remediation.undo_proposed", task=undo.id, payload=payload)
+        entry = next(e for e in ledger.actions(engine, run.id) if e.action.id == undo.id)
+    undone = await _carry(engine, run, entry, diagnosis, config, events, "undo")
+    if not isinstance(undone, ledger.Entry):
+        if undone["status"] != "escalated":
+            return undone
+        return _end("escalated", diagnosis, f"{why}; {undone.get('terminal_reason', '')}")
+    back = undo.params["to_version"]
+    return _end("escalated", diagnosis, f"{why}; undone: {undo.target_service} is back on {back}")
+
+
+def undo_for(action: ProposedAction) -> ProposedAction | None:
+    """What puts a fix back when it didn't help: the release a rollback replaced. A restart
+    leaves nothing to put back, and an undo is never undone."""
+    if action.undoes is not None or action.action_type != "rollback_deploy":
+        return None
+    before, after = action.params["from_version"], action.params["to_version"]
+    return ProposedAction.create(
+        "rollback_deploy",
+        action.target_service,
+        {"from_version": after, "to_version": before},
+        action.recovery_query,
+        reason=f"rolling {action.target_service} back to {after} did not bring recovery",
+        undoes=action.id,
+    )
+
+
+async def _carry(
+    engine: Engine,
+    run: Run,
+    entry: ledger.Entry,
+    diagnosis: Diagnosis,
+    config: Remediation,
+    events: RunEvents,
+    label: str,
+) -> ledger.Entry | Outcome:
+    """Take one ledger entry through policy, a person if needed, and execution. Returns the
+    succeeded entry, or the outcome the run stops on (parked or escalated)."""
     action = entry.action
     actuators = config.actuator_by_type()
 
-    if entry.status == "proposed" and ledger.latest_approval_id(engine, run.id) is None:
+    asked = ledger.latest_approval_id(engine, run.id, action.id)
+    if entry.status == "proposed" and asked is None:
         with engine.connect() as conn:
             catalogue = runbooks.catalogue(conn, config.tenant_id)
         decision = policy.decide(
@@ -142,6 +201,7 @@ async def remediate(
             environment=config.environment,
             diagnosis_status=diagnosis.status,
             known_services=config.deployer.services(),
+            # An undo is the one second action a run may take, and it's judged as the fix was
             executed_this_run=0,
             catalogue=catalogue,
             actuators=actuators.keys(),
@@ -151,33 +211,35 @@ async def remediate(
         if decision.verdict == "forbidden":
             ledger.reject(engine, run.id, action.id)
             why = "; ".join(decision.reasons)
-            return _end("escalated", diagnosis, f"remediation forbidden: {why}")
+            return _end("escalated", diagnosis, f"the {label} is forbidden: {why}")
         if decision.verdict == "auto":
             ledger.approve_automatically(engine, run.id, action.id)
         else:
             approval = ledger.request_approval(engine, run.id, action.id, ttl=config.approval_ttl)
             expires = ledger.expiry(engine, approval).isoformat()
-            asked = {"approval_id": approval, "expires_at": expires}
-            events.add("approval.requested", task=action.id, payload=asked)
-        entry = ledger.actions(engine, run.id)[0]
+            requested = {"approval_id": approval, "expires_at": expires}
+            events.add("approval.requested", task=action.id, payload=requested)
+        entry = _entry(engine, run.id, action.id)
 
     if entry.status == "proposed":  # a person has been asked
-        approval = ledger.latest_approval_id(engine, run.id)
+        approval = ledger.latest_approval_id(engine, run.id, action.id)
         if approval is None:
             raise RuntimeError(f"{action.id} is proposed with no approval requested")
         status = ledger.approval_status(engine, approval)
         if status == "expired":
             ledger.reject(engine, run.id, action.id)
-            return _end("escalated", diagnosis, "the approval expired before anyone decided")
+            why = f"the approval for the {label} expired before anyone decided"
+            return _end("escalated", diagnosis, why)
         if status == "pending":
             return Outcome(
                 status="waiting_approval",
                 diagnosis=diagnosis.model_dump(mode="json"),
                 wake_at=ledger.expiry(engine, approval),
             )
-        entry = ledger.actions(engine, run.id)[0]
+        entry = _entry(engine, run.id, action.id)
     if entry.status == "rejected":
-        return _end("escalated", diagnosis, "the fix was rejected; a person takes it from here")
+        why = f"the {label} was rejected; a person takes it from here"
+        return _end("escalated", diagnosis, why)
 
     if entry.status in ("approved", "executing"):
         actuator = actuators.get(action.action_type)
@@ -191,11 +253,28 @@ async def remediate(
         kind = "action.succeeded" if entry.status == "succeeded" else "action.failed"
         events.add(kind, task=action.id, payload={"error": entry.error} if entry.error else {})
     if entry.status == "failed":
-        return _end("escalated", diagnosis, f"the {action.action_type} failed: {entry.error}")
+        why = f"the {label} ({action.action_type}) failed: {entry.error}"
+        return _end("escalated", diagnosis, why)
+    return entry
 
-    # Every check is due at a fixed time after the change landed. Until it is, the run parks
-    # rather than holding a worker, and each check taken is recorded once, so a resumed run
-    # takes the next one and repeats none
+
+def _entry(engine: Engine, run_id: str, action_id: str) -> ledger.Entry:
+    return next(e for e in ledger.actions(engine, run_id) if e.action.id == action_id)
+
+
+async def _recovery(
+    engine: Engine,
+    run: Run,
+    action: ProposedAction,
+    diagnosis: Diagnosis,
+    config: Remediation,
+    events: RunEvents,
+) -> bool | Outcome:
+    """Did the service recover after `action`? Or the outcome to park on until a check is due.
+
+    Every check is due at a fixed time after the change landed. Until it is, the run parks
+    rather than holding a worker, and each check taken is recorded once, so a resumed run
+    takes the next one and repeats none."""
     landed = ledger.finished_at(engine, run.id, action.id)
     if landed is None:
         raise RuntimeError(f"{action.id} succeeded with no finish time")
@@ -216,7 +295,4 @@ async def remediate(
         sampled[check] = firing
     firing = any(sampled.values())
     events.add("recovery.checked", task=action.id, payload={"recovered": not firing})
-    if firing:
-        why = f"the service did not recover after {action.action_type} on {action.target_service}"
-        return _end("escalated", diagnosis, why)
-    return _end("completed", diagnosis)
+    return not firing

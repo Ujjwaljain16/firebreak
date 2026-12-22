@@ -188,12 +188,14 @@ def latest_approval(engine: Engine, run_id: str) -> dict[str, Any] | None:
     return None if found is None else approval(engine, found)
 
 
-def latest_approval_id(engine: Engine, run_id: str) -> str | None:
+def latest_approval_id(engine: Engine, run_id: str, action_id: str | None = None) -> str | None:
+    """The run's newest approval request, or the newest for one of its actions."""
     a = db.approvals
+    query = select(a.c.id).where(a.c.run_id == run_id)
+    if action_id is not None:
+        query = query.where(a.c.action_id == action_id)
     with engine.connect() as conn:
-        found = conn.execute(
-            select(a.c.id).where(a.c.run_id == run_id).order_by(a.c.created_at.desc()).limit(1)
-        ).scalar()
+        found = conn.execute(query.order_by(a.c.created_at.desc()).limit(1)).scalar()
     return None if found is None else str(found)
 
 

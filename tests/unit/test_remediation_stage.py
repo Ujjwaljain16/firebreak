@@ -186,7 +186,8 @@ async def test_a_fix_that_does_not_bring_recovery_escalates(
     outcome = await _remediate(queue, run, _config(gym, FakeProm(gym, recovers=False)))
     assert outcome["status"] == "escalated"
     assert "did not recover" in outcome.get("terminal_reason", "")
-    assert gym.deploys == [("checkout", "1.4.0")]  # applied once, not retried
+    # applied once, not retried, then undone once (D-093.7)
+    assert gym.deploys == [("checkout", "1.4.0"), ("checkout", "1.5.0")]
 
 
 async def test_nothing_is_done_without_a_safe_action(queue: Engine, run: scheduler.Run) -> None:

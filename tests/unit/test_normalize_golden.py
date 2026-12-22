@@ -310,3 +310,23 @@ def test_conn_reset_the_gateway_fails_requests_checkout_completed() -> None:
         # The order went through all the way to payment's INSERT; only the reply was lost
         assert ("payment", "INSERT") in {(s["service"], s["name"]) for s in trace["slowest_path"]}
         assert {s["service"] for s in trace["errors"]} == {"gateway"}
+
+
+def test_timeout_cut_the_release_turns_a_slow_payment_into_failed_checkouts() -> None:
+    out = _load("timeout-cut-01")
+    (deploy,) = out["deploys"]["deploys"]
+    assert (deploy["service"], deploy["version"]) == ("checkout", "1.7.0")
+    # The second cause: payment got slower well before the release
+    p95 = _changes(out, "p95_by_service")
+    assert p95["payment"]["relative"] > 3
+    assert p95["payment"]["at"] < deploy["at"] - 60
+    # The first: checkout gives up on payment after the release, while payment fails nothing
+    errors = _changes(out, "errors_by_service")
+    assert errors["payment"]["after"] == 0
+    assert errors["checkout"]["after"] > 1.0
+    assert 0 <= errors["checkout"]["at"] - deploy["at"] <= 90
+    new = {(t["service"], t["template"]) for t in _new_errors(out)}
+    assert ("checkout", "order failed: payment unreachable (ReadTimeout)") in new
+    # ...and payment goes on charging for orders checkout reports as failed
+    (ratio,) = out["metrics"]["charged_per_ordered"]["series"]
+    assert ratio["last"] > 2

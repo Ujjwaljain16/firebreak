@@ -273,3 +273,24 @@ def test_fanout_deploy_cart_takes_more_calls_per_shopper_request() -> None:
     assert all(s["max"] == 0 for s in out["metrics"]["errors_by_service"]["series"])
     assert _changes(out, "p95_by_service")["cart"]["relative"] < 0.5
     assert _new_errors(out) == []
+
+
+def _spans(trace: dict[str, Any], service: str, name: str) -> list[dict[str, Any]]:
+    return [s for s in trace["slowest_path"] if (s["service"], s["name"]) == (service, name)]
+
+
+def test_link_congestion_the_time_is_spent_between_checkout_and_payment() -> None:
+    out = _load("link-congestion-01")
+    p95 = _changes(out, "p95_by_service")
+    assert p95["checkout"]["relative"] > 5
+    assert p95["payment"]["relative"] < 0.5  # payment's own requests are as fast as before
+    assert all(s["max"] == 0 for s in out["metrics"]["errors_by_service"]["series"])
+    assert out["deploys"]["deploys"] == []
+    slow = [t for t in out["traces"].values() if t["duration_ms"] > 400]
+    assert slow
+    for trace in slow:
+        (call,) = _spans(trace, "checkout", "POST")
+        (served,) = _spans(trace, "payment", "POST /charges")
+        # More of each call is spent outside payment than inside it
+        assert call["self_ms"] > 150
+        assert call["self_ms"] > served["duration_ms"]

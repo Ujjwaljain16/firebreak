@@ -8,7 +8,7 @@ lexical baseline the learned model has to beat on recall@3.
 import hashlib
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Protocol
 
 type Vector = list[float]
@@ -80,3 +80,17 @@ class SentenceEmbedder:
 
 def cosine(a: Vector, b: Vector) -> float:
     return sum(x * y for x, y in zip(a, b, strict=True))
+
+
+MINILM = "sentence-transformers/all-MiniLM-L6-v2"
+
+
+def from_env(env: Mapping[str, str]) -> Embedder:
+    """FIREBREAK_EMBEDDER: `hashing` (the default, no model) or `minilm` (D-084), which needs
+    `uv sync --extra embeddings`."""
+    name = env.get("FIREBREAK_EMBEDDER", "hashing")
+    if name == "hashing":
+        return HashingEmbedder()
+    if name == "minilm":
+        return SentenceEmbedder(MINILM)
+    raise ValueError(f"FIREBREAK_EMBEDDER must be hashing or minilm, not {name!r}")

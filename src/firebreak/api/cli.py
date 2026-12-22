@@ -25,7 +25,13 @@ import uvicorn
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
 from firebreak.api.app import create_app
-from firebreak.api.worker import Gateways, RunExecutor, checkpoint_serde, graph_tag
+from firebreak.api.worker import (
+    EpisodeWriter,
+    Gateways,
+    RunExecutor,
+    checkpoint_serde,
+    graph_tag,
+)
 from firebreak.domain.diagnosis import Diagnosis
 from firebreak.domain.records import Evidence, LlmCall
 from firebreak.graph import team
@@ -43,6 +49,7 @@ from firebreak.harness.records import JsonlSink
 from firebreak.harness.remediation import Remediation
 from firebreak.harness.scheduler import LEASE_S, Run, Worker
 from firebreak.harness.tool_gateway import EvidenceSink, ToolGateway
+from firebreak.memory import embeddings
 from firebreak.memory.topology import apply_manifest, edges_at
 from firebreak.tools.actions import GymDeployer, PrometheusProbe
 from firebreak.tools.mcp_client import load_manifest
@@ -203,8 +210,10 @@ async def serve(
     replay: Path | None = None,
     lease_s: float = LEASE_S,
     remediate: bool = False,
+    remember: bool = False,
 ) -> None:
     engine = db.connect()
+    writer = EpisodeWriter(engine, embeddings.from_env(os.environ)) if remember else None
     gateways = live_gateways if replay is None else replay_gateways(replay)
     saver = AsyncPostgresSaver.from_conn_string(db.libpq_url(), serde=checkpoint_serde())
     async with saver as checkpointer:
@@ -218,7 +227,12 @@ async def serve(
                 environment=policy.environment(os.environ),
             )
         executor = RunExecutor(
-            engine, checkpointer, gateways, prometheus_url=prometheus, remediation=remediation
+            engine,
+            checkpointer,
+            gateways,
+            prometheus_url=prometheus,
+            remediation=remediation,
+            remember=writer,
         )
         worker = Worker(engine, name, executor, lease_s=lease_s, heartbeat_s=lease_s / 3)
         await worker.run(until_empty=once)
@@ -284,6 +298,12 @@ def main(argv: list[str] | None = None) -> int:
         help="after a diagnosis, propose and apply a fix in the gym (FIREBREAK_ENVIRONMENT "
         "sets what needs approval; default production: everything does)",
     )
+    wk.add_argument(
+        "--remember",
+        action="store_true",
+        help="write each finished run to memory as an episode (FIREBREAK_EMBEDDER: hashing, "
+        "the default, or minilm)",
+    )
     srv = sub.add_parser("api", help="Serve the HTTP API (webhook, runs, events)")
     srv.add_argument("--port", type=int, default=8780)
     topo = sub.add_parser("topology-sync", help="Update the service map from Tempo's service graph")
@@ -302,6 +322,7 @@ def main(argv: list[str] | None = None) -> int:
             replay=args.replay,
             lease_s=args.lease_s,
             remediate=args.remediate,
+            remember=args.remember,
         )
         asyncio.run(work, loop_factory=_loop)
         return 0

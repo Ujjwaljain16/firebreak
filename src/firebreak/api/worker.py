@@ -13,6 +13,7 @@ made it, so a task that runs again sends exactly the requests it sent the first 
 import asyncio
 from collections.abc import Callable, Sequence
 from contextlib import AbstractAsyncContextManager
+from datetime import UTC, datetime
 from typing import Any, cast
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -22,17 +23,21 @@ from sqlalchemy import Engine
 
 from firebreak.baselines import graph_walk, heuristic
 from firebreak.domain.diagnosis import Diagnosis
+from firebreak.domain.investigation import Verdict
 from firebreak.domain.records import Evidence, LlmCall
 from firebreak.graph import single, team
 from firebreak.graph.loop import InvestigationError
-from firebreak.harness import scheduler
+from firebreak.graph.verifier import verdict_id
+from firebreak.harness import ledger, scheduler
 from firebreak.harness.budget import Budget, Limits
 from firebreak.harness.model_gateway import CallSink, ModelGateway
 from firebreak.harness.pg_records import PgCalls, PgEvidence
 from firebreak.harness.remediation import Remediation, remediate
-from firebreak.harness.run_events import RunEvents
+from firebreak.harness.run_events import Event, RunEvents
 from firebreak.harness.scheduler import Outcome, Run
 from firebreak.harness.tool_gateway import EvidenceMiss, EvidenceSink, ToolGateway
+from firebreak.memory import episodes
+from firebreak.memory.embeddings import Embedder
 
 AGENTS = ("single-agent", "multi-agent", "heuristic", "graph-walk")
 BASELINES = {"heuristic": heuristic.diagnose, "graph-walk": graph_walk.diagnose}
@@ -58,6 +63,83 @@ type Gateways = Callable[
     AbstractAsyncContextManager[tuple[ModelGateway, ToolGateway]],
 ]
 
+type Remember = Callable[[episodes.Outcome], episodes.Written]
+
+# A cancelled run's partial answer is a person's call to stop, not a finished investigation
+REMEMBERED = ("completed", "escalated")
+
+
+class EpisodeWriter:
+    """Writes a finished run's episode to memory (D-087). Off unless the worker is started with
+    `--remember`. One tenant until M9."""
+
+    def __init__(
+        self,
+        engine: Engine,
+        embedder: Embedder,
+        tenant_id: str = "default",
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self._engine = engine
+        self._embedder = embedder
+        self._tenant_id = tenant_id
+        self._clock = clock
+
+    def __call__(self, outcome: episodes.Outcome) -> episodes.Written:
+        with self._engine.begin() as conn:
+            return episodes.remember(conn, self._tenant_id, outcome, self._embedder, self._clock())
+
+
+def top_verdict(
+    diagnosis: Diagnosis, verdicts: Sequence[Verdict], rounds: int
+) -> episodes.Verdict | None:
+    """The Verifier's latest ruling on the top hypothesis. Verdicts are kept sorted by id, not
+    by time, so the latest is found by walking the rounds back from the last."""
+    if not diagnosis.hypotheses:
+        return None
+    top = diagnosis.hypotheses[0]
+    by_id = {v.id: v for v in verdicts}
+    for round_ in range(rounds, -1, -1):
+        if (found := by_id.get(verdict_id(top, round_))) is not None:
+            return found.status
+    return None
+
+
+async def final_verdicts(
+    checkpointer: BaseCheckpointSaver[Any], run_id: str
+) -> tuple[list[Verdict], int]:
+    """The team's verdicts and its last round, from the run's latest checkpoint. A single agent
+    has neither, and a baseline keeps no checkpoint at all."""
+    saved = await checkpointer.aget_tuple({"configurable": {"thread_id": run_id}})
+    if saved is None:
+        return [], 0
+    values: dict[str, Any] = saved.checkpoint["channel_values"]
+    return list(values.get("verdicts", [])), int(values.get("round", 0))
+
+
+def refuted(verdicts: Sequence[Verdict]) -> tuple[tuple[str, str], ...]:
+    return tuple(
+        dict.fromkeys((v.service, v.fault_class) for v in verdicts if v.status == "refuted")
+    )
+
+
+def recovered(
+    diagnosis: Diagnosis, actions: Sequence[ledger.Entry], events: Sequence[Event]
+) -> bool | None:
+    """Did the recovery check pass after a fix aimed at the top hypothesis? None when no such
+    fix was checked. An approval, or a fix that ran, says nothing about the diagnosis: only
+    the check does."""
+    if not diagnosis.hypotheses:
+        return None
+    top = diagnosis.hypotheses[0].service
+    aimed = {e.action.id for e in actions if e.action.target_service == top}
+    checks = [
+        bool(e.payload.get("recovered"))
+        for e in events
+        if e.kind == "recovery.checked" and e.task in aimed
+    ]
+    return any(checks) if checks else None
+
 
 def graph_tag() -> tuple[int | None, str | None]:
     """The graph step and task the caller is running in, or (None, None) outside a graph."""
@@ -82,6 +164,7 @@ class RunExecutor:
         prometheus_url: str = "http://127.0.0.1:9090",
         events: Callable[[Engine, str], RunEvents] = RunEvents,
         remediation: Remediation | None = None,
+        remember: Remember | None = None,
     ) -> None:
         self._engine = engine
         self._checkpointer = checkpointer
@@ -90,6 +173,7 @@ class RunExecutor:
         self._prometheus_url = prometheus_url
         self._events = events
         self._remediation = remediation
+        self._remember = remember
 
     async def __call__(self, run: Run) -> Outcome:
         events = self._events(self._engine, run.id)
@@ -99,9 +183,42 @@ class RunExecutor:
             wake_at = outcome.get("wake_at")
             events.add("run.parked", payload={"wake_at": wake_at.isoformat() if wake_at else None})
             return outcome
+        if self._remember is not None and outcome["status"] in REMEMBERED:
+            await self._write_episode(run, outcome, events, self._remember)
         ended = {k: v for k, v in outcome.items() if k in ("status", "terminal_reason")}
         events.add("run.finished", payload=ended)
         return outcome
+
+    async def _write_episode(
+        self, run: Run, outcome: Outcome, events: RunEvents, write: Remember
+    ) -> None:
+        """Memory is a side effect of a finished run: whatever goes wrong here is logged and
+        the run's outcome stands as it is."""
+        try:
+            rendered = outcome.get("diagnosis")
+            if not rendered:
+                return
+            diagnosis = Diagnosis.model_validate(rendered)
+            if not episodes.names_a_cause(diagnosis):
+                events.add("memory.skipped", payload={"reason": f"the run was {diagnosis.status}"})
+                return
+            verdicts, rounds = await final_verdicts(self._checkpointer, run.id)
+            evidence = PgEvidence(self._engine, run.id).read(Evidence)
+            episode = episodes.Outcome(
+                run_id=run.id,
+                alert=run.alert,
+                evidence=[e.model_dump(mode="json") for e in evidence],
+                diagnosis=diagnosis,
+                verdict=top_verdict(diagnosis, verdicts, rounds),
+                recovered=recovered(diagnosis, ledger.actions(self._engine, run.id), events.read()),
+                refuted=refuted(verdicts),
+            )
+            written = await asyncio.to_thread(write, episode)
+        except Exception as exc:
+            events.add("memory.failed", payload={"error": f"{type(exc).__name__}: {exc}"})
+            return
+        payload = {"kind": written.kind, "episode_id": written.episode_id}
+        events.add("memory.written", payload=payload)
 
     async def _execute(self, run: Run, events: RunEvents) -> Outcome:
         if run.agent not in AGENTS:

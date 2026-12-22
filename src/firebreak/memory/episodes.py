@@ -27,6 +27,8 @@ RECURRENCE = 0.85
 SUPERSEDES = 0.93
 CANDIDATES = 5
 
+type Verdict = Literal["verified", "refuted", "insufficient"]
+
 
 @dataclass(frozen=True)
 class Outcome:
@@ -36,7 +38,7 @@ class Outcome:
     diagnosis: Diagnosis
     # Checks outside the agent: the Verifier's ruling on the top hypothesis, the recovery check
     # after a fix aimed at it, and a person who confirmed it
-    verdict: Literal["verified", "refuted", "insufficient"] | None = None
+    verdict: Verdict | None = None
     recovered: bool | None = None
     confirmed_by: str | None = None
     refuted: tuple[tuple[str, str], ...] = ()
@@ -59,6 +61,11 @@ def _cause(diagnosis: Diagnosis) -> tuple[str | None, str | None]:
         top = diagnosis.hypotheses[0]
         return top.service, top.fault_class
     return None, None  # inconclusive or escalated: no cause to remember
+
+
+def names_a_cause(diagnosis: Diagnosis) -> bool:
+    """False for an inconclusive or escalated answer, which leaves nothing to remember."""
+    return _cause(diagnosis) != (None, None)
 
 
 def is_verified(outcome: Outcome) -> bool:

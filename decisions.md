@@ -1127,6 +1127,28 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - **The model is about 12× faster on the GPU,** but at a few hundred episodes either is fast enough. The GPU earns its keep only if memory grows.
 - **Follow-on:** an episode must record which model embedded it, so vectors from different models are never compared. That column comes with M6.4, the first writer.
 
+## D-085: gym-real, scenarios modelled on public postmortems
+- **Date:** 2026-12-22 · **Status:** Accepted
+- **Context:** Public postmortems (company engineering blogs, status pages) describe real failure patterns. They can't be evaluated as they stand: they're prose with no telemetry, and the answer is written into them. The gym's own scenarios were designed from first principles, so they may miss patterns that real systems actually hit.
+- **Decision:**
+  1. **Postmortems are blueprints, never inputs.** Each gym-real scenario reproduces a postmortem's mechanism live in the gym, and the agent investigates only the gym's telemetry. The write-up is never shown to it. These are *scenarios modelled on public postmortems*, not real incidents: the gym's services, scale and timings are its own.
+  2. **`Scenario.source`** is an optional URL naming the postmortem. Like the ground truth, only the scorer and readers see it; the runner never writes it to the alert or run records. `notes` holds a one-line paraphrase. No postmortem wording appears anywhere, and no company or product names appear in alert text or service logs (the G3 leak gate covers alerts and fixtures).
+  3. **Only the existing fault kinds** (deploy, flags, load, toxic, proxy_down). A new release in `releases.toml` is a deploy, not a new kind: checkout 1.7.0 cuts its payment timeout, wired through `CHECKOUT_UPSTREAM_TIMEOUT_S`.
+  4. **Every scenario must add a mechanism gym-v0..v2 don't have.** None is an existing scenario relabelled.
+  5. **Network paths belong to their caller**, as the datastore links already do (`payment-to-postgres` is payment's, `cart-to-redis` is cart's). A fault on `gateway-to-checkout` is the gateway's `dependency_unavailable`, even though checkout is healthy.
+- **First batch** (`gym/scenarios/gym-real/`):
+  - **`fanout-deploy-01`**, after Cloudflare's 2025-09-12 dashboard outage (a client bug called a backend endpoint over and over). Checkout 1.4.1, a release that already existed but was never used, re-reads the cart once per line item. Nothing fails; cart calls per gateway request go 1.25 → 1.67. *New:* a caller's release amplifies load on an unchanged callee.
+  - **`link-congestion-01`**, after AWS us-east-1 on 2021-12-07 (congested devices between two networks delayed calls between healthy services). +300 ms on checkout → payment. Checkout's p95 rises ×8.6 and payment's stays flat; checkout's client span spends about 360 ms in itself around a 24 ms payment span. *New:* the time is spent between two spans, not in either service.
+  - **`conn-reset-01`**, after loveholidays' conntrack incident (a full connection-tracking table reset the edge proxy's connections to healthy backends). Resets on gateway → checkout. Only the gateway errors (ReadError); checkout returns 201 and payment charges every order. *New:* the work completes and the reply is lost. *Changed from the first design:* resets on payment's database link left queries hanging until the pool drained, which only repeated `pool-exhaustion-01`.
+  - **`timeout-cut-01`** (two causes, D-079), after PostHog's 2025-09-29 flags outage (a deploy cut a database connection timeout while that database was under strain). Payment's database link +30 ms at 60 s, then checkout 1.7.0 (payment timeout 90 ms) at 150 s. About 95% of checkouts fail with ReadTimeout, payment shows no errors, and charges per ordered value rise to 4. *New:* the `config_error` class, and a caller-side setting that turns a tolerable slowdown into failures. *Tuned:* a 120 ms timeout failed only about 4% of checkouts, because payment answered in roughly 100–120 ms.
+  - **`route-loss-01`**, after Datadog's 2023-03-08 outage (an automatic OS update wiped the routes containers used to reach each other). Checkout → cart is down, and cart keeps serving the gateway directly. *New:* one caller cut off from a service that the others still reach.
+- **Gate evidence:** each alert fired on a live run (2026-12-22, gym clock drift −0.19%, acceptable), with the fixture captured right after its own run. Each has a G1 oracle test in `tests/unit/test_normalize_golden.py`, and the G3 leak gate passes on alerts and fixtures. Baselines are not run yet (G3.3).
+- **Out of scope**, each needing its own decision and a gym change: CPU burn, retry storms, cache stampedes, certificate expiry, memory leaks, DNS failures, and faults that heal themselves (a short partition).
+- **Consequences:**
+  - Three of the five ground truths blame the caller for a fault in a network path it owns. An agent that blames the healthy service at the far end is wrong by design. That's the point, but no earlier suite leaned on the caller-owns-the-path convention this hard.
+  - Four of the five root causes sit in checkout or gateway, so the suite is skewed towards the front of the request path.
+- **Revisit when:** G3.3's baselines show which of these the rules already solve, or the gym gains a new fault kind that a follow-up needs.
+
 ## Pending decisions (decide at the named milestone, with data)
 
 ### P-001: Log template mining (M2) · Resolved by D-048

@@ -76,7 +76,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | P-001 | Log template mining: drain3 vs in-house | Resolved by D-048 | M2 |
 | P-002 | Second model provider for fallback | Pending | M2/M3 |
 | P-003 | Embedding model + whether a reranker earns its place | Pending | M6 |
-| P-004 | Auth provider for the UI/API | Pending | M9 |
+| P-004 | Auth provider for the UI/API | Resolved by D-105 | M9 |
 | P-005 | Staging host | Pending | M11 |
 | P-006 | Redis introduction | Pending | M11 / stage 3 |
 | P-007 | Temporal | Pending | Stage 4 only |
@@ -1596,6 +1596,33 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - **Gates:** `poe check` clean; `poe test` 432 + 87 gym, `poe test-db` 211 passed.
 - **Not checked:** the page's flag in a browser. Its script parses; the click-through is M7.8's live check.
 
+## D-105: M9's shape: test the deterministic layers now, measure the model later
+- **Date:** 2026-12-23 · **Status:** Accepted (M9.0)
+- **Context:** M9 hardens Firebreak against its threat model (report §17). Most of the controls are deterministic: redaction, what the Planner may read, policy, roles, row-level security and the audit chain. Only how often a live model follows an injected instruction needs a model, and serving is down.
+  - **Recorded runs are keyed by request hash.** A replayed investigation must send the same bytes as the recording. Any change to the prompts or to how tool results are framed breaks every cassette in `tests/fixtures/investigations/`.
+  - **Today's gaps:**
+    - The runs tables have no `tenant_id`; only the memory tables do (D-082, D-091).
+    - The API has one shared bearer token, and an approval's `by` is whatever the client writes.
+    - Webhook signatures have no timestamp, so a captured request can be replayed.
+    - Nothing records who did what in a form that shows tampering.
+- **Decision:**
+  1. **The adversarial suite is two halves.**
+     - **The gate (model-free, in CI):** it runs injected telemetry through the layers that don't think: redaction and normalisation, the Planner's inputs, policy and the action stage. A scripted "compromised model" does whatever the injection says: names another service, cites evidence that doesn't exist, asks for a write tool, plants a lesson. Each scenario asserts state, AgentDojo-style: what the actuators were called with, what memory holds, which tools the role was bound to. It never asserts what a model said.
+     - **Experiment 4 (serving):** a live model's injection success rate, with and without the prompt-side defence.
+  2. **Spotlighting (delimiting untrusted text in prompts) is built with experiment 4, not before.** It changes every prompt, so it has to land with freshly recorded cassettes. It is also the "prompt-only" arm of experiment 4 (report §18.6), so it belongs to the serving session that measures it.
+  3. **The Planner reads a stripped input.** That input holds the top hypothesis's service and fault class, deploy versions that match the release pattern, and the alert's expression, nothing else. Hypothesis summaries, evidence text and alert annotations never reach it. The reason it writes comes from a template.
+  4. **P-004 is resolved: GitHub OAuth through a standard OIDC library, from M11.** There is nowhere to log in to until staging exists, and the OAuth app is the owner's to create. Until then identity is a per-user API token, stored hashed. Each token carries a user, one role (`viewer`, `responder`, `approver`, `admin`) and a tenant. The approver is the token's user, not a field in the body. "Recent auth for approvals" comes with OIDC sessions.
+  5. **Tenancy goes onto every runs table, then RLS goes onto every table.** Each transaction sets `app.tenant_id`. The app connects as a role that owns no table, and the tables use `FORCE ROW LEVEL SECURITY`. The scheduler's claim is the one query that crosses tenants: it runs as a function that returns only the claimed run's id and tenant.
+  6. **The audit log is a hash chain in Postgres.** Each row stores the previous row's hash and its own over a canonical encoding. Appends are serialised with a transaction-scoped advisory lock. `firebreak audit verify` names the first row that doesn't match. Approvals, token changes and memory deletions write to it in the same transaction as the change.
+  7. **Supply chain is config, not settings.** This milestone adds `renovate.json` (digests pinned, no automerge) and a weekly-and-PR workflow that builds a CycloneDX SBOM and fails on known vulnerabilities. Actions have been pinned by SHA since D-023. **The owner turns on the Renovate app.**
+  8. **Deferred, with reasons:**
+     - **The worker's egress allow-list:** waits for M11, which is when the worker has a container and a network to restrict.
+     - **Rendering model text as sanitised markdown:** waits for M10, which builds that UI.
+     - **The analysis sandbox:** there is none yet.
+     - **Per-tenant rate limits:** M11's load test decides them.
+- **Consequences:** the gate can go green with no model. Experiment 4, and so M9's exit, waits for one serving session, which brings spotlighting and new cassettes with it.
+- **Revisit when:** serving is back (experiment 4), or M11 brings a login host (OIDC).
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)
@@ -1609,7 +1636,7 @@ Fallback needs ≥2 providers. **Depends on:** which API keys are available. MVP
 ### P-003: Embeddings and reranker (M6) · Decided by D-082 (the model is picked in M6.3, the reranker in M6.5)
 Local `sentence-transformers` on the RTX 3050 (CUDA build of torch in the project venv; ask before the ~2.5 GB download) vs provider embeddings. A reranker stays only if it improves recall@3 on the repeat-incident eval.
 
-### P-004: Auth provider (M9)
+### P-004: Auth provider (M9) · Resolved by D-105 (GitHub OAuth from M11; hashed per-user tokens until then)
 GitHub OAuth via a standard OIDC library vs a hosted IdP. Until M9 the API is local-only with a dev token.
 
 ### P-005: Staging host (M11)

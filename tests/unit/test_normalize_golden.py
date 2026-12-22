@@ -257,3 +257,19 @@ def test_silent_failure_shows_only_in_the_business_metric_and_the_deploy() -> No
         assert series["last"] == 0
         assert series["change"]["relative"] <= 0
     assert _new_errors(out) == []
+
+
+# gym-real: scenarios modelled on public postmortems (D-085) ------------------------------------
+
+
+def test_fanout_deploy_cart_takes_more_calls_per_shopper_request() -> None:
+    out = _load("fanout-deploy-01")
+    (deploy,) = out["deploys"]["deploys"]
+    assert (deploy["service"], deploy["version"]) == ("checkout", "1.4.1")
+    rates = {r["service_name"]: r for r in out["metrics"]["rate_by_service"]["series"]}
+    # About 1.25 cart calls per gateway request before the release; by the end, far more
+    assert rates["cart"]["last"] / rates["gateway"]["last"] > 1.5
+    # Nothing fails and cart's own latency doesn't rise: only its traffic does
+    assert all(s["max"] == 0 for s in out["metrics"]["errors_by_service"]["series"])
+    assert _changes(out, "p95_by_service")["cart"]["relative"] < 0.5
+    assert _new_errors(out) == []

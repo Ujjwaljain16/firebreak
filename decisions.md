@@ -1159,6 +1159,22 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   10. **Log templates are matched on, never shown.** A template is normalised log text, so a log line can be phrased as an instruction. Templates stay in the signature and in full-text search, but the context assembler (M6.6) shows a model only the cause, status and summary. Raw sample lines are never stored.
 - **Deferred to M6.6:** writing episodes from the worker at the end of a run (verdicts from the graph state, recovery from the remediation stage) and from the eval runner, which M6.9 needs to seed memory. M6.6 wires memory into runs anyway, reads and writes together.
 
+## D-087: The memory write path, and ground truth as the postmortem in evals
+- **Date:** 2026-12-22 · **Status:** Accepted
+- **Context:** M6.6 wires D-085's write policy into runs. Two writers: the worker, at the end of every run, and the eval runner, which experiment 7 (M6.9) uses to seed memory from recorded runs.
+- **Decision:**
+  1. **The worker writes when a run finishes,** completed or escalated, never when it parks for an approval. A cancelled run's partial answer is a person's call to stop, not a finished investigation, so it isn't remembered. An inconclusive answer names no cause, so it's skipped (D-085.1) and logged as `memory.skipped`.
+  2. **What goes in:**
+     - the run's evidence from Postgres;
+     - the Verifier's latest verdict on the top hypothesis, read from the final checkpoint's `verdicts` (by `verdict_id`, walking back from the last round), and every refuted hypothesis;
+     - `recovered` is true only if a `recovery.checked` event passed for an action in the ledger aimed at the top hypothesis's service. A check after a fix aimed elsewhere says nothing about the diagnosis.
+  3. **An approval is not a confirmation.** A person approving a rollback agrees to try it, not that the diagnosis is right. `confirmed_by` stays empty in the worker until a person can confirm a diagnosis outright.
+  4. **Opt-in:** `firebreak worker --remember` injects an `EpisodeWriter`; without it nothing is written. The embedder comes from `FIREBREAK_EMBEDDER`: `hashing` (the default, no model) or `minilm` (D-084, needs the `embeddings` extra). One tenant, `default`, until M9.
+  5. **Memory never changes a run.** Any failure while remembering is logged as a `memory.failed` run event, and the run ends exactly as it would have. A successful write logs `memory.written` with its kind (`new`, `recurrence`, `superseding` or `already`), just before `run.finished`.
+  6. **In evals, ground truth plays the postmortem.** `python -m firebreak.evals remember --agent <a> <run_dir>...` marks an episode `confirmed_by="ground-truth"` only when the top hypothesis matches ground truth on both service and fault class (a `no_fault` scenario: the answer is `no_fault`). A wrong answer is stored unverified, never confirmed, as the worker would store it. Recorded runs keep no verdicts or recovery checks, so ground truth is the only check outside the agent there.
+  7. **Idempotent:** an eval run's id is `eval:<run dir>:<agent>`, so seeding the same runs twice writes nothing new, and a worker run finished twice (claimed again after dying at the very end) finds its run in `memory_episode_runs` (D-085.6).
+- **Why ground truth and not the agent's word:** seeding memory with the agent's own answers as verified would let its mistakes come back as precedent. With ground truth as the confirmation, experiment 7 measures what memory adds when the stored episodes are as trustworthy as a postmortem would make them, which is the case memory is meant for.
+
 ## D-088: Procedural memory: the action catalogue in versioned runbooks, and playbooks
 - **Date:** 2026-12-22 · **Status:** Accepted
 - **Context:** M6.7 (report §13.1, "Procedural"). The action catalogue was code: `policy.MATRIX` held `rollback_deploy`'s verdict per environment. Report §13.1 puts it, and the Lead's investigation hints, in versioned tables that people write and runs only read.

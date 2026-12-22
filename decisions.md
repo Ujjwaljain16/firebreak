@@ -1659,6 +1659,30 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - the owner fetches RE2's logs and traces: run the multi-source variant;
   - live traces near 5,000 a month: reopen the trace store.
 
+## D-107: Redaction catches more secret shapes, and reaches the alert brief and deploys
+- **Date:** 2026-12-23 · **Status:** Accepted (M9.1)
+- **Decision:**
+  1. **New shapes** in `security/redaction`:
+     - PEM private-key blocks;
+     - JWTs;
+     - AWS access key ids;
+     - GitHub, fine-grained GitHub and Slack tokens;
+     - credentials in URLs (the scheme and host are kept);
+     - `client_secret`, `refresh_token`, `pwd`, `private_key`, `credentials` and `session` as keys;
+     - card numbers. These are 13–19 digits starting 3–6 that pass Luhn, so epoch milliseconds and order numbers stay.
+  2. **Long random tokens.** A run of 32 or more key characters is masked when it mixes upper case, lower case and digits and its entropy is at least 4 bits a character. Trace ids, span ids, UUIDs and content hashes are single-case hex, so they are never touched.
+  3. **Wider reach:**
+     - The alert brief redacts its labels' and annotations' string values, since external systems write them.
+     - Deploy summaries redact their service and version fields.
+     - Logs, span attributes and status messages were already redacted.
+  4. **Clean text is left byte for byte.** Recorded runs replay by request hash, so a rule that changed text with no secret in it would break them.
+- **Evidence:**
+  - `test_redaction.py`: 18 seeded secrets masked, 8 look-alikes untouched, idempotence, and a Luhn negative.
+  - Every captured gym fixture, with a secret spliced into each log line, gives a summary that holds none of them (17 fixtures).
+  - The normaliser golden files are unchanged, and the replay tests pass.
+  - **Gates:** `poe check` clean; `poe test` 481 + 87 gym.
+- **Not covered:** secrets split across lines, and ones with no recognisable shape and low entropy, such as a short password in prose. Redaction narrows the leak; it doesn't close it.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

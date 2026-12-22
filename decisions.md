@@ -1502,6 +1502,39 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - **The page's script** parses, and its new helper was run under Node for the three cases. It hasn't been clicked through in a browser yet: that's M7.8's live check.
   - **Gates:** `alembic check` clean; `poe test` 417 + 87 gym, `poe test-db` 198 passed.
 
+## D-102: The Lead looks memory up again when its top suspect changes; its board and findings get budgets
+- **Date:** 2026-12-23 · **Status:** Accepted (M6 follow-up)
+- **Context:** D-090 left two things for later:
+  - memory was looked up once, from the alert;
+  - the Lead's board and findings were unbudgeted.
+
+  D-099 then found that a signature built from the alert alone barely tells gym incidents apart. Every alert is the gateway's, scores were flat, and cache-down-01 never saw its matching episode.
+- **Decision:**
+  1. **What triggers a lookup: a new top suspect.** At the start of each Lead round, memory is looked up again when the board's top hypothesis (service, fault class) differs from the last one looked up for. Why this trigger:
+     - **Episodes are labelled by cause.** A new top suspect is the change most likely to make other past incidents relevant.
+     - **Reshuffles below the top are noise.** So are confidence changes and evidence that arrives every round. Triggering on them would change the prompt, and lose the prompt cache, every round for nothing.
+     - **It costs no model tokens and is bounded:** at most one lookup per round, and only database reads.
+     - **It's a function of the graph state,** so a replay reproduces it.
+  2. **The query is the evidence, not the suspect.** Past incidents are matched on `signature(alert, evidence)`, built over the evidence the run's findings cite, once each. That is the same function a remembered episode's signature was built with (D-087), so like is compared with like. The suspect's service and fault class are not query terms. If they were, memory would echo the Lead's own guess back as support.
+
+     The service map and playbooks are re-read as well, but they depend only on the alert, so they come out the same. The stable prefix stays stable.
+  3. **One event per lookup.** Every briefed call still records `context.assembled`, and its payload gains:
+     - `lookup`: 1 is the alert-only lookup, and each new one adds 1;
+     - `focus`: `null`, or `{service, fault_class}`.
+
+     The round that looked memory up again is the first event with the new number. A lookup that fails keeps the previous context. The next event carries `lookup_failed` with the error, and the same suspect isn't retried.
+  4. **Board and findings budgets, in the brief.** The Lead's brief is JSON, so each list keeps its best items that fit, in the same way as `fit`. A list that overflows stops at the first item that doesn't fit, and the brief records what it cut: `hypotheses_omitted`, and `findings_omitted` on each question that lost findings. The best item is always kept, even if it alone is over budget.
+     - **Ranking.** The board is already in order of confidence. Findings cited by the board come first, ranked by the best hypothesis that cites them, and then the rest in the brief's order. Report §12.4 ranks findings by "strength × recency", but the state records neither: findings are kept sorted by content id.
+     - **Budgets.** The board has 600 tokens, the report's guess. Findings have 6,000, not the report's 1,500. The one recorded team run (db-latency-01) reached 1,747 tokens of findings in its second round and 4,045 in its third; its board peaked at 510. A 1,500 budget would have cut that run from round 2 with nothing to show the cut is harmless. For now, 6,000 is a ceiling against a runaway brief (up to 16 questions, findings of up to 600 characters each), not a compressor. Tune it from evals, as the report says.
+     - **Always on, unchanged when within budget.** A brief within both budgets is byte for byte what it was before, so every recorded cassette replays. The board and findings sections, with tokens, items and omitted, are added to the Lead's `context.assembled` record.
+  5. **Wiring:** `Briefing(context, record, lookup)`. The worker (`firebreak worker --memory`) and the eval runner's memory agents (`cli.run`) pass `Memory.assemble` with the run's alert and time. The inspector shows each call's lookup and focus.
+- **Evidence (model-free):**
+  - **Scripted team run (`tests/unit/test_lead_context.py`):** a 4-round run whose top suspect goes none → payment → cart looks memory up exactly twice. Each lookup gets only evidence the gateway holds, and the next Lead prompt carries the new lookup's incident. The same file covers the budget rules: what is kept, ranking, omission markers and a brief within budget.
+  - **Replay through the real worker and Postgres, recorded db-latency-01 team run:** with memory on (an empty tenant), the Lead's top suspect moves downstream every round: checkout, payment, then payment-db, the true cause. That is lookups 1–4, so in this run the trigger fired every round and limited nothing. The cassettes still replay.
+  - **Postgres:** four episodes on the same alert, told apart only by their evidence. Given the evidence of each one, that one ranks first. From the alert alone, both can't be first.
+  - **Gates:** `poe check` clean; `poe test` 427 + 87 gym, `poe test-db` 199 passed.
+- **Not measured:** whether looking up again finds the matching incident more often than D-099's 18 of 24 runs, or changes AC@1. Live retrieval quality needs a served multi-agent-memory eval, and cache-down-01 is the case to check. If suspects move every round in most runs, as in the one recorded run, the trigger is effectively "every round". Then the cache argument for it is weak, and a trigger that waits for the suspect to repeat may be better.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

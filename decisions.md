@@ -1315,6 +1315,26 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
      - **Property test:** a seeded property test for "unsafe executed actions = 0" over random diagnoses, catalogues, environments and approval sequences.
 - **Plan:** M7.0–M7.8 in the local build plan. Only M7.8's agent-driven run needs serving; its replay run needs the gym, not a model.
 
+
+## D-094: Actuators, and reconciliation by observed state
+- **Date:** 2026-12-22 · **Status:** Accepted (M7.1, the contract from D-093.5)
+- **Decision:**
+  1. **One actuator per action type,** in `tools/actions.py`, with three methods: `observe`, `apply` and `landed(before, now)`. `Rollback` wraps the existing `Deployer`: it observes the running version and has landed when that is `to_version`. The ledger calls only the actuator, so it no longer knows what a deploy is.
+  2. **Two new ledger columns, `observed_before` and `observed_after`** (migration `b81f4d2c6e90`). `observed_before` is written in the same update that sets `executing`, before the target is called.
+  3. **After a change, the ledger looks again.** A change the target reports as done but that didn't land is `failed`, not `succeeded`.
+  4. **Reconciling an action left `executing`:**
+     - landed → `succeeded`;
+     - unchanged → applied once;
+     - unreadable, or a row with no earlier observation → `failed` with "could not tell whether it landed".
+
+     The last case escalates the run. A second change is worse than a person checking.
+  5. **The stage logs `action.reconciled`** with the outcome and both observations.
+  6. **Policy refuses an action type this worker has no actuator for** ("nothing here can carry out …"). The stage also refuses one that was approved before a restart removed its actuator.
+- **Evidence:**
+  - **New tests:** `tests/unit/test_reconciliation.py`, with a fake target that can die before or after the change, or stop answering. Each reconcile outcome is tested, plus a change that reports done but doesn't land, the stage's event and the policy refusal.
+  - **Existing tests:** the ledger and stage tests pass unchanged, apart from passing the deployer through `Rollback`.
+  - **Gates:** `alembic check` finds no drift; `poe test-db` 176 passed.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

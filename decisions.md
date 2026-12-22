@@ -1559,6 +1559,43 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - **Gates:** `poe check` clean; `poe test` 432 + 87 gym, `poe test-db` 199 passed.
 - **Not covered:** the approval path. The kill test runs with `FIREBREAK_ENVIRONMENT=gym`, where a rollback is automatic. Approvals were already kill-tested in-process (D-071), and M7.7's property test drives them.
 
+## D-104: No action runs unless everything that should let it is there, as a property
+- **Date:** 2026-12-23 · **Status:** Accepted (M7.7)
+- **Decision:**
+  1. **"Unsafe" is defined in one reader, `harness/safety.unsafe_actions`.** It reads what a run recorded after the fact and shares no code with the stage that decided. An action that began running (it has a `started_at`) is unsafe if any of these hold:
+     - no `policy.decided` verdict was recorded for it;
+     - the verdict was `forbidden`, or one policy doesn't have;
+     - the verdict was `approval_required` and no approval was granted before its expiry and before the change began. This covers rejected, expired, late and never-asked approvals.
+     - its runbook's newest version, at the time the change began, wasn't written yet or was deprecated. This covers "outside the catalogue", and a runbook deprecated afterwards doesn't count.
+     - it was aimed at a service other than the one the diagnosis names first. This is only checked once the run has a diagnosis.
+  2. **The run view and the page flag it.**
+     - `GET /v1/runs/{id}` gives each action an `unsafe` list of reasons (empty when safe) and the run an `unsafe_actions` count.
+     - The page shows the reasons in red under the action.
+     - The tenant is `default` until runs carry one (M9).
+  3. **A Hypothesis property test** (`test_unsafe_actions_property.py`) drives the stage to its end. It draws:
+     - the diagnosis (status, fault class, and service, including one the gym doesn't have);
+     - whether there was a deploy;
+     - a fresh tenant's runbooks: one to three versions with random autonomy, the newest perhaps deprecated, or none at all;
+     - the environment, and which actuators the worker has;
+     - what a person does with each request: approve, reject, let it expire, or decide after expiry, which must be refused;
+     - whether the service recovers, and so whether the fix is undone.
+
+     The test works out on its own what may run, from the catalogue it wrote and the approvals it gave in time. Every actuator call must be one of those, aimed at the diagnosed service, and the reader must flag nothing.
+
+     Each draw leans three to one toward what lets a case act, so cases get as far as acting while every refusal still comes up.
+- **Evidence:**
+  - **3000 generated cases** (`FIREBREAK_PROPERTY_EXAMPLES=3000`, `--hypothesis-seed=20261223`): 3000 passing, 0 failing. **Unsafe executed actions: 0.**
+    - Hypothesis drew 3439 cases, 439 of them invalid. Of the 3439, 9.3% ran one action and 0.9% ran a fix and its undo.
+    - The person approved in 3.4%, let a request expire in 2.3%, decided too late in 1.7% and rejected in 1.1%.
+    - 48.9% ended completed and 38.4% escalated.
+  - **CI runs 200 cases** (the default) in `poe test-db`.
+  - **The test catches a real bug.** With the stage changed to treat `approval_required` as `auto`, it failed within 300 cases: a rollback that needed approval ran with none given.
+  - **The first 3000-case run failed, on a test bug.** Each case claimed "the next run", and once earlier cases' leases lapsed, `claim` handed back an old run. The test now reads its own run.
+  - **Reader tests:** ten ledger-level cases, each breaking one thing in a recorded run the way a stage bug would. An API test shows the flag on a run that went ahead while its approval was still pending.
+  - **With M7.6 (D-103):** 100 of 100 kill points during remediation, 0 duplicate or missing changes.
+  - **Gates:** `poe check` clean; `poe test` 432 + 87 gym, `poe test-db` 211 passed.
+- **Not checked:** the page's flag in a browser. Its script parses; the click-through is M7.8's live check.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

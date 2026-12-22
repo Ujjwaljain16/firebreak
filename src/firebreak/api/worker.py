@@ -181,8 +181,9 @@ class RunExecutor:
     async def __call__(self, run: Run) -> Outcome:
         events = self._events(self._engine, run.id)
         outcome = await self._execute(run, events)
-        if outcome["status"] == "waiting_approval":
-            # Not finished: set aside until a person decides or the approval expires
+        if outcome["status"] in scheduler.WAITING:
+            # Not finished: set aside until a person decides, the approval expires, or the
+            # next recovery check is due
             wake_at = outcome.get("wake_at")
             events.add("run.parked", payload={"wake_at": wake_at.isoformat() if wake_at else None})
             return outcome

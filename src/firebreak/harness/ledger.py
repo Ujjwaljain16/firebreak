@@ -283,6 +283,13 @@ def execute(engine: Engine, run_id: str, action_id: str, actuator: Actuator) -> 
     return replace(_get(engine, run_id, action_id), reconciled=reconciled)
 
 
+def database_now(engine: Engine) -> datetime:
+    """The database's clock, which stamps `finished_at` and decides when a parked run wakes.
+    Waits are measured on it, not on this host's clock, which can differ by seconds."""
+    with engine.connect() as conn:
+        return conn.execute(select(func.now())).scalar_one()
+
+
 def finished_at(engine: Engine, run_id: str, action_id: str) -> datetime | None:
     t = db.actions
     with engine.connect() as conn:

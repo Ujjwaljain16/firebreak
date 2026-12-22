@@ -12,10 +12,9 @@ ledger and a recovery check. It is called again each time the run is claimed, an
 from the ledger, so nothing is planned, asked or done twice.
 """
 
-import asyncio
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any, Protocol
 from urllib.parse import parse_qs, urlsplit
 
@@ -194,18 +193,30 @@ async def remediate(
     if entry.status == "failed":
         return _end("escalated", diagnosis, f"the {action.action_type} failed: {entry.error}")
 
-    # Measured from when the change landed, so a resumed run doesn't wait twice
+    # Every check is due at a fixed time after the change landed. Until it is, the run parks
+    # rather than holding a worker, and each check taken is recorded once, so a resumed run
+    # takes the next one and repeats none
     landed = ledger.finished_at(engine, run.id, action.id)
-    if landed is not None:
-        waited = (datetime.now(UTC) - landed).total_seconds()
-        await asyncio.sleep(max(0.0, config.settle_s - waited))
-    firing = False
-    for check in range(config.checks):
-        firing = await config.probe.firing(action.recovery_query) or firing
-        if check < config.checks - 1:
-            await asyncio.sleep(config.interval_s)
+    if landed is None:
+        raise RuntimeError(f"{action.id} succeeded with no finish time")
+    sampled = {
+        int(e.payload["check"]): bool(e.payload["firing"])
+        for e in events.read()
+        if e.kind == "recovery.sampled" and e.payload.get("action") == action.id
+    }
+    for check in range(len(sampled), config.checks):
+        due = landed + timedelta(seconds=config.settle_s + check * config.interval_s)
+        if ledger.database_now(engine) < due:
+            return Outcome(
+                status="waiting_timer", diagnosis=diagnosis.model_dump(mode="json"), wake_at=due
+            )
+        firing = await config.probe.firing(action.recovery_query)
+        sample = {"action": action.id, "check": check, "firing": firing}
+        events.add("recovery.sampled", task=f"{action.id}#{check}", payload=sample)
+        sampled[check] = firing
+    firing = any(sampled.values())
     events.add("recovery.checked", task=action.id, payload={"recovered": not firing})
     if firing:
-        why = f"the service did not recover after rolling {action.target_service} back"
+        why = f"the service did not recover after {action.action_type} on {action.target_service}"
         return _end("escalated", diagnosis, why)
     return _end("completed", diagnosis)

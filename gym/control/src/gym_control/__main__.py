@@ -6,6 +6,7 @@ import json
 import sys
 
 from gym_control.gym import REPO_ROOT, Gym
+from gym_control.lock import GymBusy, clear_held
 from gym_control.runner import PreflightError, ScenarioRunner
 from gym_control.scenarios import find_scenario, load_scenario
 
@@ -49,6 +50,7 @@ def main() -> int:
             case "end":
                 gym.stop_load()
                 gym.reset()
+                clear_held(RUNS)
                 result = gym.status()
             case "deploy":
                 gym.deploy(args.service, args.version)
@@ -62,7 +64,7 @@ def main() -> int:
                 try:
                     runner = ScenarioRunner(gym, RUNS)
                     out = runner.run(scenario, allow_drift=args.allow_drift, hold=args.hold)
-                except PreflightError as exc:
+                except (PreflightError, GymBusy) as exc:
                     sys.stderr.write(f"{exc}\n")
                     return 2
                 result = json.loads((out / "run.json").read_text(encoding="utf-8")) | {

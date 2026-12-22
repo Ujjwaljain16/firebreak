@@ -1535,6 +1535,30 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - **Gates:** `poe check` clean; `poe test` 427 + 87 gym, `poe test-db` 199 passed.
 - **Not measured:** whether looking up again finds the matching incident more often than D-099's 18 of 24 runs, or changes AC@1. Live retrieval quality needs a served multi-agent-memory eval, and cache-down-01 is the case to check. If suspects move every round in most runs, as in the one recorded run, the trigger is effectively "every round". Then the cache argument for it is weak, and a trigger that waits for the suspect to repeat may be better.
 
+## D-103: Killing workers during remediation repeats and loses no change
+- **Date:** 2026-12-23 · **Status:** Accepted (M7.6). This is the follow-up D-071 left: until now, kills during a fix had only been simulated in-process.
+- **Decision:**
+  1. **A file-backed target** (`FIREBREAK_ACTUATOR=file:<path>`) stands in for the gym.
+     - One JSON file holds running versions, start times, whether the alert fires, and every change made. It outlives the worker that changed it.
+     - Each change rewrites the whole file with an atomic replace. A kill leaves a change either made and logged, or not made, so a duplicate in its log can only come from Firebreak.
+     - A change takes `latency_s` (half before it lands, half after), and a recovery check takes half of it. That gives a kill time to land inside either one.
+  2. **The worker takes `--settle-s` and `--check-interval-s`,** so a test can wait seconds instead of the default 60 s + 20 s.
+  3. **A test-only recording, `db-latency-01-rollback`.** It has something to remediate: it is `db-latency-01` with its answer reordered so checkout's deploy regression (seen in the recording's own deploy history) ranks first. A README in the fixture says so. No recorded investigation with cassettes had a diagnosis the planner can fix, and recording one would need a live model.
+  4. **The kill test** (`test_killing_the_worker_during_remediation_never_repeats_or_loses_a_change`) works like this:
+     - It kills a real replay worker, started with `--remediate` against the file target. The kill comes after a seeded number of run events plus 0–400 ms.
+     - The kill points run from just before the fix is proposed to the last change or wake-up for a check. That covers planning, policy, the change, the parks between recovery checks, the checks, and the undo.
+     - A fresh worker then finishes the run.
+     - Half the cases recover. In the other half the alert keeps firing, so the fix is undone and the run escalates.
+     - Each run must match an uninterrupted one on its status, reason, diagnosis, events and ledger statuses, and the target's change log must match exactly.
+- **Evidence:** seed 20261128, 100 kill points (`evals/chaos/20261222T2221Z-remediation-kills-seed20261128.jsonl`).
+  - **100 of 100 matched,** with 0 duplicate or missing changes. All 100 kills landed before the run ended.
+  - **51 runs found a change in flight** and reconciled it (`action.reconciled`).
+  - **52 cases recovered** (21 reconciled) and **48 were undone** (30 reconciled). A run averages 14 s.
+  - **The earlier 100-point run** ended the kill points one event before the run's end. It matched 100 of 100 too, but 11 kills came after the run had already finished: in the case that recovers, the last check, its verdict and the run's end happen within milliseconds. So the range now ends at the last real work.
+  - **CI** runs 15 points, the first 15 of the same sequence.
+  - **Gates:** `poe check` clean; `poe test` 432 + 87 gym, `poe test-db` 199 passed.
+- **Not covered:** the approval path. The kill test runs with `FIREBREAK_ENVIRONMENT=gym`, where a rollback is automatic. Approvals were already kill-tested in-process (D-071), and M7.7's property test drives them.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

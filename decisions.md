@@ -1457,6 +1457,32 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   4. **Recurrence on new instances is still unmeasured.** That needs new load seeds (a runner flag) and a retrieval signature that carries evidence, not just the alert.
 - **Revisit when:** the runner can vary load seeds, or retrieval gains an evidence-based signature (MiniLM, or the post-triage re-query), or the naming effect is tested with an ablation.
 
+
+## D-100: A fix that didn't help is undone once, as a second ledger entry
+- **Date:** 2026-12-23 · **Status:** Accepted (M7.4, from D-093.7, with one deviation)
+- **Decision:**
+  1. **The undo is a second `ProposedAction`, with `undoes` set to the fix's id.** For a rollback it is a rollback the other way: from the fix's `to_version` back to its `from_version`, with the same recovery query.
+  2. **It goes through the same path as the fix:** policy, an approval when the environment needs one, the ledger and reconciliation. The stage's per-action steps are now one helper, used twice. Policy judges the undo as it judged the fix, so production asks a person again. It is the one second action a run may take.
+  3. **Then the run escalates, whatever happens.** The reason says the service didn't recover and what became of the undo: done (with the release it's back on), rejected, expired, forbidden or failed. There's no recovery check after the undo. It puts back the state before Firebreak acted, and a person takes it from there.
+  4. **No undo:**
+     - for a restart, which has nothing to put back ("there is nothing to undo");
+     - for an undo;
+     - for a fix that failed or never ran: the stage only reaches the undo after a fix succeeded and recovery was checked.
+  5. **Approvals are looked up per action,** so the undo's request is separate from the fix's (`ledger.latest_approval_id(..., action_id)`).
+- **Deviation from D-093.7:** the undo is a rule in the Planner's module (`undo_for`), not a field on the runbook version. One action type has an undo. A runbook column would need a migration and a way to express "swap these two params", for no second user. *Revisit when* a second action type needs an undo.
+- **Changed behaviour:** a rollback that didn't bring recovery used to escalate with the rollback in place. Now the run deploys the previous release again first. The old stage test now expects both deploys.
+- **Evidence:**
+  - **Tests:** `tests/unit/test_undo.py`:
+    - the undo's shape;
+    - no undo of an undo or of a restart;
+    - not recovered → undone once → escalated, and calling the stage again changes nothing;
+    - recovered → no undo;
+    - in production, the undo parks for its own approval;
+    - a rejected undo leaves the fix in place and says so;
+    - a restart escalates with nothing to undo;
+    - a worker killed after the undo landed is reconciled, not repeated.
+  - **Gates:** `poe test` 417 + 87 gym, `poe test-db` 195 passed.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

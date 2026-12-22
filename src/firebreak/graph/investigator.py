@@ -22,6 +22,7 @@ from firebreak.graph.outage import escalate_if_blind
 from firebreak.harness.context import Briefing
 from firebreak.harness.model_gateway import ModelGateway
 from firebreak.harness.tool_gateway import ToolGateway
+from firebreak.security.redaction import redact
 from firebreak.telemetry.tracing import span
 
 AGENT = "single-agent-v1"
@@ -67,11 +68,22 @@ SUBMIT_TOOL: dict[str, Any] = {
 }
 
 
+def _redacted(fields: Any) -> Any:
+    """Labels and annotations can come from outside systems, so they are untrusted text."""
+    if not isinstance(fields, Mapping):
+        return fields
+    return {k: redact(v) if isinstance(v, str) else v for k, v in fields.items()}  # pyright: ignore[reportUnknownVariableType]
+
+
 def brief_alert(alert: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "status": alert.get("status"),
         "alerts": [
-            {k: a.get(k) for k in ("labels", "annotations", "startsAt")}
+            {
+                "labels": _redacted(a.get("labels")),
+                "annotations": _redacted(a.get("annotations")),
+                "startsAt": a.get("startsAt"),
+            }
             for a in alert.get("alerts", [])
         ],
     }

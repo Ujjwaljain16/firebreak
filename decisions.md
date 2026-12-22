@@ -80,7 +80,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | P-005 | Staging host | Pending | M11 |
 | P-006 | Redis introduction | Pending | M11 / stage 3 |
 | P-007 | Temporal | Pending | Stage 4 only |
-| P-008 | LangSmith vs OTel-native (Langfuse/Phoenix) as primary agent-trace store | Pending | M8 |
+| P-008 | LangSmith vs OTel-native (Langfuse/Phoenix) as primary agent-trace store | Resolved by D-106 | M8 |
 | P-009 | Chart library for evidence plots | Pending | M10 |
 | P-010 | MCP client: `langchain-mcp-adapters` vs the MCP Python SDK 2.x directly | Pending | M5 |
 
@@ -1623,6 +1623,42 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Consequences:** the gate can go green with no model. Experiment 4, and so M9's exit, waits for one serving session, which brings spotlighting and new cassettes with it.
 - **Revisit when:** serving is back (experiment 4), or M11 brings a login host (OIDC).
 
+## D-106: M8's shape: classical baselines on RCAEval first, the harness's own telemetry beside the gym's, a nightly that needs no model
+- **Date:** 2026-12-23 · **Status:** Accepted (M8.0)
+- **Context:** M8 is the eval pipeline and observability: nightly evals, metrics and traces for the harness, Grafana dashboards for Firebreak, and RCAEval RE2 replay with classical baselines (experiment 6). Serving is down and there's no unattended model route for CI (Q4). So M8 has to be split into what runs without a model and what waits for one.
+- **Decision:**
+  1. **RCAEval comes in as data, not as a dependency.**
+     - **Source:** the Hugging Face copy, `phamquiluan/RCAEval`, pinned to revision `8b6c06a7a15bcecdbf70b611a13b789c5925dc17`. Licence MIT (dataset card and repo). The `RCAEval` package isn't installed: it pulls torch and a causal-discovery stack for baselines Firebreak doesn't run.
+     - **What is downloaded:** RE2's 270 cases (OB, SS and TT, 90 each). Only `metrics.parquet` and `inject_time.txt` per case, plus the `cases.parquet` index. That's about 115 MB (OB and SS about 0.16 MB a case, TT about 0.93 MB). Each file is checked against the sha256 the Hub lists for it, and nothing is committed: it goes to `data/rcaeval/` (git-ignored).
+     - **What isn't:** RE2's logs and traces, about 3.4 GB (an OB case's traces are about 10 MB, a TT case's about 27 MB). That's over the 1 GB a session may fetch unasked. The replay backend (M8.7) is built against a few sample cases fetched on demand, and the full download is parked for the owner.
+     - **Ground truth:** the root-cause service and fault come from the index, not from parsing case names.
+  2. **Classical baselines are written here, from their papers.** BARO's robust scoring and N-Sigma are a few lines each over the metrics, and they're the strongest simple baselines in RCAEval's tables. They're scored on the same AC@1, AC@3 and Avg@5 for the root-cause service as the paper, with bootstrap CIs. Causal-graph baselines (PC, RCD, CIRCA) aren't reimplemented: comparing with them uses the paper's published numbers, labelled as such.
+  3. **Firebreak's telemetry stays apart from the gym's** (report §18.1).
+     - Prometheus metrics are named as in the report, through `prometheus-client`: the API serves `/metrics`, and the worker gets a metrics port.
+     - The tracing module that already wraps LangSmith (D-052) also emits OpenTelemetry spans under the GenAI names (`invoke_agent`, `chat`, `execute_tool`). Both are off unless configured.
+     - A compose profile `obs` runs a second `grafana/otel-lgtm` on its own host ports, with Firebreak's dashboards provisioned from `deploy/dashboards/`.
+  4. **The nightly needs no model.**
+     - It runs the gym suites with the heuristic and graph-walk baselines (the existing eval workflow, called from it), the kill test and the unsafe-action property at higher counts with a fresh seed it records, and the RCAEval baselines.
+     - A committed floor (`evals/nightly-floor.json`) fails it on a regression, and a failure opens or updates one issue.
+     - A live-model leg is declared but skipped until a CI model route exists (Q4).
+  5. **P-008 is resolved: LangSmith stays the agent-trace store.** Tracing is off in tests and CI. The live evals that do trace are attended batches: the largest so far, on 2026-12-22, was about 75 root traces. That's far under the free tier's monthly 5,000. The OTel spans from point 3 already give an OTel-native copy that Langfuse or Phoenix could read, so moving later needs no new instrumentation.
+  6. **What needs serving or the owner:**
+     - **Experiment 6**, an agent diagnosing RE2 cases through the replay backend (live model), and the full logs and traces download.
+     - **LangSmith experiments per merged PR** (report §18.4), which need an unattended model route (Q4). Uploading datasets alone doesn't pay off without experiments (as in M2.8).
+- **Alternatives considered:**
+  - **Installing `RCAEval` and running its baselines.** Rejected: torch and a large dependency tree for a few lines of statistics. Its BARO may still be run once, in a throwaway environment, as a check on ours.
+  - **The Zenodo archives** (5.2 GB of zips, 38 GB extracted). Rejected: they can't be fetched one file at a time.
+  - **Sending Firebreak's metrics to the gym's `otel-lgtm`.** Rejected: an investigation would then see Firebreak's own traffic in the telemetry it's diagnosing.
+  - **Langfuse or Phoenix now.** Rejected: nothing measured says LangSmith's free tier is short, and the OTel copy keeps the move cheap.
+- **Consequences:**
+  - Experiment 6's classical half can be published before any model run. Its agent half needs a serving session.
+  - The OTel spans and the LangSmith runs come from the same `span()` calls, so they can't disagree about the tree.
+  - Firebreak gains `prometheus-client`, the OpenTelemetry SDK and exporter, and `pyarrow` and `numpy` for the RCAEval reader.
+- **Revisit when:**
+  - a CI model route exists (Q4): turn on the live leg and per-PR experiments;
+  - the owner fetches RE2's logs and traces: run the multi-source variant;
+  - live traces near 5,000 a month: reopen the trace store.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)
@@ -1648,7 +1684,7 @@ Only if a load test shows a need for shared rate limiting, breaker state or SSE 
 ### P-007: Temporal (scale stage 4 only)
 Re-evaluate maturity of the Temporal LangGraph plugin (public preview as of Jul 2026) if and when needed.
 
-### P-008: Primary agent-trace store (M8)
+### P-008: Primary agent-trace store (M8) · Resolved by D-106 (LangSmith stays, with an OTel copy of the same spans)
 LangSmith (default) vs Langfuse/Phoenix via OTel. **Depends on:** free-tier limits vs eval trace volume, measured in M2.
 
 ### P-009: Chart library (M10)

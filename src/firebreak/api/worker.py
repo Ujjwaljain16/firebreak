@@ -335,15 +335,24 @@ async def _recover_events(graph: Any, config: Any, events: RunEvents) -> None:
     (task, kind), so anything already logged is left as it is. This runs when a run resumes,
     to keep the log roughly in order, and again when it ends, when the history has settled."""
     history = [snapshot async for snapshot in graph.aget_state_history(config)]
-    for snapshot in reversed(history):  # oldest first
+    oldest_first = list(reversed(history))
+    for i, snapshot in enumerate(oldest_first):
+        # A later checkpoint exists only once every task of this step has finished. The Postgres
+        # saver stores a task's own write record in the background, so a worker killed just
+        # after a step can leave the next checkpoint without its tasks' results: the step still
+        # finished (the 2026-12-22 kill-test divergence).
+        step_done = i + 1 < len(oldest_first)
         for task in snapshot.tasks:
-            if task.name == "__start__" or task.result is None:
+            if task.name == "__start__" or (task.result is None and not step_done):
                 continue
             events.add("node.started", node=task.name, task=task.id, payload={"recovered": True})
-            updated = (
-                sorted(cast(dict[str, Any], task.result)) if isinstance(task.result, dict) else []
-            )
-            payload = {"updated": updated, "recovered": True}
+            payload: dict[str, Any]
+            if task.result is None:
+                payload = {"updated": [], "recovered": True, "result_lost": True}
+            else:
+                result = task.result
+                updated = sorted(cast(dict[str, Any], result)) if isinstance(result, dict) else []
+                payload = {"updated": updated, "recovered": True}
             events.add("node.finished", node=task.name, task=task.id, payload=payload)
 
 

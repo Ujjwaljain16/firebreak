@@ -1127,7 +1127,103 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - **The model is about 12× faster on the GPU,** but at a few hundred episodes either is fast enough. The GPU earns its keep only if memory grows.
 - **Follow-on:** an episode must record which model embedded it, so vectors from different models are never compared. That column comes with M6.4, the first writer.
 
-## D-085: gym-real, scenarios modelled on public postmortems
+## D-085: What a run leaves in memory
+- **Date:** 2026-12-01 · **Status:** Accepted
+- **Context:** M6.4's write policy (report §13.2): deterministic rules, not a model, decide what a finished run leaves in memory, and memory must never become a channel for untrusted text.
+- **Decision:**
+  1. **Every run that named a cause, or found none, leaves an episode.** An inconclusive or escalated run names no cause, so there's nothing to remember from it.
+  2. **Verified means a check outside the agent's own word agreed:**
+     - the Verifier's verdict on the top hypothesis is `verified`;
+     - the recovery check after a fix aimed at it passed;
+     - or a person confirmed it.
+
+     A refutation outweighs a recovery. Anything else is stored as `unverified`, which retrieval skips by default (M6.5).
+  3. **Recurrence:** same tenant, same embedding model, same cause, and cosine similarity of at least **0.85** to a live episode. The episode's `occurrences` goes up, and a verified recurrence upgrades an unverified episode.
+  4. **Supersession:** a *verified* new episode with a different cause, at similarity of at least **0.93**, supersedes the older one, which keeps its row for history. An unverified answer never supersedes anything.
+  5. **The thresholds are measured, not guessed.** Pairwise MiniLM similarity over the 47 recorded single-agent runs:
+
+     | Pair | n | median | share ≥ 0.85 | share ≥ 0.93 |
+     |---|---|---|---|---|
+     | same scenario | 135 | 0.95 | 73% | 56% |
+     | same cause, other scenario | 63 | 0.64 | 19% | 2% |
+     | different cause | 883 | 0.70 | 4% | 0% |
+
+  6. **Idempotent:** `memory_episode_runs` records each run that fed an episode, the first and every recurrence. Writing a run twice, as a resumed run may, changes nothing.
+  7. **Like with like:** each episode records its `embedding_model`, and only vectors from the same model are compared.
+  8. **What's stored:**
+     - the signature (D-084);
+     - refuted hypotheses as (service, fault class);
+     - the decisive queries (tool and arguments of the evidence the top hypothesis cited);
+     - a summary.
+  9. **The summary is a template, not a model call.** The plan had the cheap tier write it. A fixed sentence from the structured fields says the same thing, needs no model, and can't carry anything untrusted.
+  10. **Log templates are matched on, never shown.** A template is normalised log text, so a log line can be phrased as an instruction. Templates stay in the signature and in full-text search, but the context assembler (M6.6) shows a model only the cause, status and summary. Raw sample lines are never stored.
+- **Deferred to M6.6:** writing episodes from the worker at the end of a run (verdicts from the graph state, recovery from the remediation stage) and from the eval runner, which M6.9 needs to seed memory. M6.6 wires memory into runs anyway, reads and writes together.
+
+## D-086: Hybrid retrieval of past episodes
+- **Date:** 2026-12-22 · **Status:** Accepted
+- **Context:** M6.5 (report §13.2): find the past episodes most like a new incident. D-084 left open whether full-text search and re-scoring add anything to the vector half.
+- **Decision:** `memory/retrieve.py`, `retrieve(conn, tenant_id, signature, embedder, now)`:
+  1. **Candidates are the tenant's own live episodes:** never superseded, and only verified unless the caller asks for unverified ones too.
+  2. **Two lists of up to 20 each:**
+     - nearest vectors by pgvector cosine, only among episodes embedded by the same model;
+     - full-text matches on the generated `search` column, ranked by `ts_rank`. Words belong to no model, so an episode from another model can still be found this way.
+  3. **Full-text search ORs the words.** `plainto_tsquery('simple', ...)` parses the signature text safely but ANDs every word, and one whole signature never matches another. Its ANDs become ORs, and `ts_rank` does the ranking.
+  4. **Reciprocal Rank Fusion, k = 60,** then re-scored by:
+     - recency: halves every 90 days, from `updated_at`, so a recurrence refreshes it. The 90 days is a guess with no data behind it yet;
+     - outcome: verified 1.0, unverified 0.3;
+     - topology overlap: `0.5 + 0.5 × Jaccard` of the signatures' services. An episode on other services is halved, not dropped, because a signature can miss a service. No services to compare counts as 1.0.
+
+     Ties break by episode id. The top 3 are returned.
+  5. **No cross-encoder reranker.** P-003 keeps one only if it shows a gain, and none was measured.
+- **Evidence:** recall@3, leave-one-out over the 47 recorded single-agent runs (the same items as D-084), run through Postgres and the retrieval code itself (`python -m firebreak.evals.memory_recall evals/runs/*`). Every episode is verified and written at the same instant, so recency and outcome weigh nothing here, and the re-scoring step is topology overlap alone.
+
+  | Mode, hashing embedder (256 buckets) | recall@3, any scenario | recall@3, other scenarios only |
+  |---|---|---|
+  | vector only | 45/47 | 14/32 |
+  | full text only | 41/47 | 12/32 |
+  | RRF only | **47/47** | 15/32 |
+  | RRF + re-scoring (what `retrieve` does) | 45/47 | **16/32** |
+
+  Vector-only reproduces D-084's hashing row exactly, so the SQL path ranks as the in-memory one did.
+- **How to read it:**
+  - **Fusion helps a little.** RRF alone is the only mode that finds a rerun for all 47 runs. Across scenarios it finds one more than vector alone.
+  - **Re-scoring is a wash at this size.** Across scenarios it adds one more hit (16/32 against vector's 14/32), but on reruns it loses the two hits fusion gained. Those are a few hits out of 32 and 47, within noise.
+  - **So the hybrid doesn't clearly win.** It's kept because it is never worse than vector alone here, and because recency and outcome, which this eval can't exercise, need the re-scoring step.
+  - **Full text alone is the weakest half.** Every signature shares its fixed phrasing ("alert", "on", "trace ends"), which dilutes `ts_rank`.
+- **Not measured:** all-MiniLM-L6-v2, the model D-084 chose. Its CUDA torch wheel (2.6 GiB) has left uv's cache and wasn't downloaded again for this. Run the same command with `--embedder sentence-transformers/all-MiniLM-L6-v2` (after `uv sync --extra embeddings`) when the model is next installed, at the latest alongside experiment 7 (M6.9), and add the numbers here as a follow-on.
+
+## D-087: The memory write path, and ground truth as the postmortem in evals
+- **Date:** 2026-12-22 · **Status:** Accepted
+- **Context:** M6.6 wires D-085's write policy into runs. Two writers: the worker, at the end of every run, and the eval runner, which experiment 7 (M6.9) uses to seed memory from recorded runs.
+- **Decision:**
+  1. **The worker writes when a run finishes,** completed or escalated, never when it parks for an approval. A cancelled run's partial answer is a person's call to stop, not a finished investigation, so it isn't remembered. An inconclusive answer names no cause, so it's skipped (D-085.1) and logged as `memory.skipped`.
+  2. **What goes in:**
+     - the run's evidence from Postgres;
+     - the Verifier's latest verdict on the top hypothesis, read from the final checkpoint's `verdicts` (by `verdict_id`, walking back from the last round), and every refuted hypothesis;
+     - `recovered` is true only if a `recovery.checked` event passed for an action in the ledger aimed at the top hypothesis's service. A check after a fix aimed elsewhere says nothing about the diagnosis.
+  3. **An approval is not a confirmation.** A person approving a rollback agrees to try it, not that the diagnosis is right. `confirmed_by` stays empty in the worker until a person can confirm a diagnosis outright.
+  4. **Opt-in:** `firebreak worker --remember` injects an `EpisodeWriter`; without it nothing is written. The embedder comes from `FIREBREAK_EMBEDDER`: `hashing` (the default, no model) or `minilm` (D-084, needs the `embeddings` extra). One tenant, `default`, until M9.
+  5. **Memory never changes a run.** Any failure while remembering is logged as a `memory.failed` run event, and the run ends exactly as it would have. A successful write logs `memory.written` with its kind (`new`, `recurrence`, `superseding` or `already`), just before `run.finished`.
+  6. **In evals, ground truth plays the postmortem.** `python -m firebreak.evals remember --agent <a> <run_dir>...` marks an episode `confirmed_by="ground-truth"` only when the top hypothesis matches ground truth on both service and fault class (a `no_fault` scenario: the answer is `no_fault`). A wrong answer is stored unverified, never confirmed, as the worker would store it. Recorded runs keep no verdicts or recovery checks, so ground truth is the only check outside the agent there.
+  7. **Idempotent:** an eval run's id is `eval:<run dir>:<agent>`, so seeding the same runs twice writes nothing new, and a worker run finished twice (claimed again after dying at the very end) finds its run in `memory_episode_runs` (D-085.6).
+- **Why ground truth and not the agent's word:** seeding memory with the agent's own answers as verified would let its mistakes come back as precedent. With ground truth as the confirmation, experiment 7 measures what memory adds when the stored episodes are as trustworthy as a postmortem would make them, which is the case memory is meant for.
+
+## D-088: Procedural memory: the action catalogue in versioned runbooks, and playbooks
+- **Date:** 2026-12-22 · **Status:** Accepted
+- **Context:** M6.7 (report §13.1, "Procedural"). The action catalogue was code: `policy.MATRIX` held `rollback_deploy`'s verdict per environment. Report §13.1 puts it, and the Lead's investigation hints, in versioned tables that people write and runs only read.
+- **Decision:**
+  1. **Runbooks:** `runbooks` (one row per action per tenant) and `runbook_versions` (description, parameter names, autonomy per environment, author). Writing a runbook adds the next version; a version that shouldn't be used is deprecated, never deleted.
+  2. **The catalogue is each runbook's newest version, unless it is deprecated.** Then the action is out of the catalogue, and policy refuses it, until someone writes a new version. It never falls back to an older version on its own: a deprecation is a person saying "stop", not "undo".
+  3. **Append-only in the database, not just in the code.** A trigger on `runbook_versions` and `playbooks` refuses every `DELETE`, and every `UPDATE` except deprecating a live row once.
+  4. **The seed:** the migration writes `rollback_deploy` v1 for the `default` tenant with the verdicts the code had (gym auto, staging and production approval required). `runbooks.SEED_CATALOGUE` keeps the same values as the policy's default for callers without a database, which is what keeps the policy unit tests unchanged. The remediation stage always reads its tenant's catalogue from the table (`Remediation.tenant_id`, `"default"` until runs carry a tenant in M9) and passes it in.
+  5. **A verdict the policy doesn't know is a refusal.** `add_version` rejects one up front; a runbook with no verdict for an environment is forbidden there.
+  6. **Playbooks** come from `config/playbooks.toml`, versioned as a whole file. Loading a newer version adds its rows and deprecates the previous ones; the same version again changes nothing; an older one is refused. Each playbook names an alert, a service or both, and `playbooks_for(conn, tenant_id, alert)` returns the live ones whose given fields match the alert's `alertname` and `service` labels.
+  7. **Nothing a run produces is written to either.** A test walks the app's source and fails if any module outside the two memory modules calls a writer (`add_version`, `deprecate`, `load`). The Scribe proposing changes for a person to approve (report §13.1) is later work.
+- **Deferred:** the Lead reading playbooks is M6.6's context assembler. No command loads `config/playbooks.toml` yet; that comes with its first reader.
+
+---
+
+## D-089: gym-real, scenarios modelled on public postmortems
 - **Date:** 2026-12-22 · **Status:** Accepted
 - **Context:** Public postmortems (company engineering blogs, status pages) describe real failure patterns. They can't be evaluated as they stand: they're prose with no telemetry, and the answer is written into them. The gym's own scenarios were designed from first principles, so they may miss patterns that real systems actually hit.
 - **Decision:**
@@ -1148,6 +1244,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - Three of the five ground truths blame the caller for a fault in a network path it owns. An agent that blames the healthy service at the far end is wrong by design. That's the point, but no earlier suite leaned on the caller-owns-the-path convention this hard.
   - Four of the five root causes sit in checkout or gateway, so the suite is skewed towards the front of the request path.
 - **Revisit when:** G3.3's baselines show which of these the rules already solve, or the gym gains a new fault kind that a follow-up needs.
+
 
 ## Pending decisions (decide at the named milestone, with data)
 

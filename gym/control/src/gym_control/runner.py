@@ -17,6 +17,7 @@ from typing import Any, Protocol
 
 from gym_control.alerting import AlertEvaluator, alertmanager_payload
 from gym_control.drift import DriftResult
+from gym_control.lock import RunLock, mark_held
 from gym_control.scenarios import Fault, Scenario, TimelineEvent
 
 EVAL_INTERVAL_S = 5.0
@@ -90,7 +91,13 @@ class ScenarioRunner:
 
     def run(self, scenario: Scenario, allow_drift: bool = False, *, hold: bool = False) -> Path:
         """With `hold`, a run that went to plan leaves its incident live (fault in place, load
-        running) for a remediation to act on; `gym_control end` cleans up afterwards."""
+        running) for a remediation to act on; `gym_control end` cleans up afterwards.
+
+        Only one run owns the gym at a time (D-080): a second one is refused with GymBusy."""
+        with RunLock(self._out_root, scenario.id):
+            return self._run(scenario, allow_drift, hold)
+
+    def _run(self, scenario: Scenario, allow_drift: bool, hold: bool) -> Path:
         drift = self._gym.drift(self._drift_seconds)
         if not drift.acceptable and not allow_drift:
             raise PreflightError(
@@ -114,6 +121,8 @@ class ScenarioRunner:
                 self._gym.stop_load()
                 self._gym.reset()
             out_dir = self._write(scenario, record)
+            if hold and not failed:
+                mark_held(self._out_root, scenario.id, out_dir)
         return out_dir
 
     def _play(self, scenario: Scenario, record: RunRecord) -> None:

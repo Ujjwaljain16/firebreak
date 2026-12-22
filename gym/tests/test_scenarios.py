@@ -8,6 +8,7 @@ import pytest
 from gym_control.alerting import AlertEvaluator, alertmanager_payload
 from gym_control.deploys import Releases
 from gym_control.drift import DriftResult
+from gym_control.lock import GymBusy, RunLock, held
 from gym_control.runner import Clock, PreflightError, ScenarioRunner
 from gym_control.scenarios import (
     AlertRule,
@@ -346,7 +347,7 @@ def test_gym_is_reset_and_records_written_even_when_a_fault_fails(tmp_path: Path
     with pytest.raises(RuntimeError, match="toxiproxy"):
         _runner(tmp_path, gym).run(_scenario())
     assert gym.calls[-2:] == ["stop_load", "reset"]
-    (out,) = tmp_path.iterdir()
+    (out,) = [p for p in tmp_path.iterdir() if p.is_dir()]
     assert json.loads((out / "run.json").read_text())["outcome"] == "error"
 
 
@@ -355,6 +356,17 @@ def test_a_held_run_leaves_the_incident_live_for_whoever_fixes_it(tmp_path: Path
     gym = FakeGym(FakeClock())
     _runner(tmp_path, gym).run(_scenario(), hold=True)
     assert gym.calls == ["reset", "fresh_telemetry", "start_load 10.0 1"]
+    # Nothing else may run until the held incident is ended (D-080)
+    assert held(tmp_path) == "unit-01"
+    with pytest.raises(GymBusy, match="held"):
+        _runner(tmp_path, FakeGym(FakeClock())).run(_scenario())
+
+
+def test_a_run_is_refused_while_another_owns_the_gym(tmp_path: Path) -> None:
+    gym = FakeGym(FakeClock())
+    with RunLock(tmp_path, "other-01"), pytest.raises(GymBusy, match="other-01"):
+        _runner(tmp_path, gym).run(_scenario())
+    assert gym.calls == []  # refused before touching the gym
 
 
 def test_a_held_run_that_fails_still_cleans_up(tmp_path: Path) -> None:

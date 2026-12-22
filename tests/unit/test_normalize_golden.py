@@ -259,7 +259,7 @@ def test_silent_failure_shows_only_in_the_business_metric_and_the_deploy() -> No
     assert _new_errors(out) == []
 
 
-# gym-real: scenarios modelled on public postmortems (D-085) ------------------------------------
+# gym-real: scenarios modelled on public postmortems (D-089) ------------------------------------
 
 
 def test_fanout_deploy_cart_takes_more_calls_per_shopper_request() -> None:

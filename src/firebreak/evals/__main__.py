@@ -2,15 +2,19 @@
 python -m firebreak.evals score --suite gym-v0 --agent heuristic -k 5 <run_dir>...
 python -m firebreak.evals compare --agent heuristic --agent single-agent [--name m2] <run_dir>...
 python -m firebreak.evals routing --suite gym-v2 --agent single-agent <run_dir>...
+python -m firebreak.evals remember --agent single-agent <run_dir>...
 
 With several --agent, each diagnoses every run (a paired comparison) and gets its own report.
 """
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
+from firebreak.api.worker import EpisodeWriter
+from firebreak.evals.remember import remember_runs
 from firebreak.evals.suite import (
     AGENTS,
     run_suite,
@@ -19,6 +23,8 @@ from firebreak.evals.suite import (
     write_report,
     write_routing,
 )
+from firebreak.harness import db
+from firebreak.memory.embeddings import from_env
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -54,7 +60,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     sub.choices["compare"].add_argument("run_dirs", nargs="+", type=Path)
     sub.choices["routing"].add_argument("run_dirs", nargs="+", type=Path)
+    seed = sub.add_parser("remember", help="Write recorded runs to memory as episodes")
+    seed.add_argument("--agent", required=True, choices=sorted(AGENTS))
+    seed.add_argument("--tenant", default="default")
+    seed.add_argument("run_dirs", nargs="+", type=Path)
     args = parser.parse_args(argv)
+
+    if args.command == "remember":
+        return _remember(args.agent, args.tenant, args.run_dirs)
 
     if args.command == "run" and args.list:
         sys.stdout.write(json.dumps(scenario_ids(args.suite)) + "\n")
@@ -79,6 +92,25 @@ def main(argv: list[str] | None = None) -> int:
     else:
         reports = [write_report(args.suite, a, args.k, args.run_dirs) for a in agents]
     sys.stdout.write("".join(f"{r}\n" for r in reports))
+    return 0
+
+
+def _remember(agent: str, tenant: str, run_dirs: list[Path]) -> int:
+    """Embedder from FIREBREAK_EMBEDDER, the same as the worker's, so the vectors compare."""
+    engine = db.connect()
+    try:
+        done = remember_runs(run_dirs, agent, EpisodeWriter(engine, from_env(os.environ), tenant))
+    finally:
+        engine.dispose()
+    for r in done:
+        kind = r.written.kind if r.written else "skipped"
+        confirmed = " confirmed" if r.confirmed else ""
+        sys.stdout.write(f"{r.run_dir.name} {kind}{confirmed}\n")
+    written = [r for r in done if r.written]
+    confirmed = sum(r.confirmed for r in written)
+    sys.stdout.write(
+        f"{len(written)} written ({confirmed} confirmed), {len(done) - len(written)} skipped\n"
+    )
     return 0
 
 

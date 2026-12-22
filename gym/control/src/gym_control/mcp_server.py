@@ -19,6 +19,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from gym_control.gym import REPO_ROOT, STOPPABLE, Gym
+from gym_control.lock import GymBusy, clear_held
 from gym_control.runner import GymLike, PreflightError, ScenarioRunner
 from gym_control.scenarios import Scenario, find_scenario, load_scenario
 
@@ -97,6 +98,7 @@ def build_server(
         def action(gym: GymOps) -> dict[str, Any]:
             gym.stop_load()
             gym.reset()
+            clear_held(runs)
             return gym.status()
 
         return await with_gym(action)
@@ -142,7 +144,7 @@ def build_server(
         try:
             scenario = load_scenario(find_scenario(scenarios, scenario_id))
             out = await with_gym(lambda gym: run(gym, runs, scenario, allow_drift, hold))
-        except (FileNotFoundError, PreflightError) as exc:
+        except (FileNotFoundError, PreflightError, GymBusy) as exc:
             raise ToolError(str(exc)) from exc
         record: dict[str, Any] = json.loads((out / "run.json").read_text(encoding="utf-8"))
         return record | {"run_id": out.name, "out_dir": str(out)}

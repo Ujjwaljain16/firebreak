@@ -232,5 +232,14 @@ def test_killing_the_worker_anywhere_never_changes_the_result(queue: Engine, pg_
                 f.write(json.dumps(asdict(result)) + "\n")
 
     diverged = [r for r in results if not r.matches]
-    assert not diverged, f"{len(diverged)} of {len(results)} kill points diverged: see {report}"
+    # The differences come first in each result's problems, before the run's own event log;
+    # name them here, since CI keeps the console, not the report file
+    why = "\n".join(
+        f"  point {r.point} ({r.agent}, after {r.kill_after_events} events + {r.jitter_ms} ms): "
+        f"{r.problems[:4]}"
+        for r in diverged
+    )
+    assert not diverged, (
+        f"{len(diverged)} of {len(results)} kill points diverged (report {report}):\n{why}"
+    )
     assert sum(r.killed for r in results) >= 0.9 * len(results)  # the kills really happened

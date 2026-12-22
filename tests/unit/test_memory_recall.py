@@ -1,7 +1,10 @@
 import json
 from pathlib import Path
 
-from firebreak.evals.memory_recall import Item, items_from_runs, recall_at_k
+import pytest
+from sqlalchemy import Engine
+
+from firebreak.evals.memory_recall import MODES, Item, items_from_runs, recall_at_k, recall_by_mode
 from firebreak.memory.embeddings import HashingEmbedder
 
 
@@ -54,3 +57,20 @@ def test_items_come_from_a_runs_alert_evidence_and_ground_truth(tmp_path: Path) 
     (item,) = items_from_runs([run, empty], "single-agent")
     assert (item.scenario_id, item.cause) == ("db-latency-01", ("payment", "dependency_latency"))
     assert "deploy checkout" in item.text
+
+
+@pytest.mark.db
+def test_recall_by_mode_scores_each_half_and_the_hybrid(pg: Engine) -> None:
+    items = [
+        Item(i.run_id, i.scenario_id, i.cause, i.text, ("gateway", i.cause[0] or "")) for i in ITEMS
+    ]
+    with pg.connect() as conn:
+        result = recall_by_mode(conn, items, HashingEmbedder(dim=256), k=1)
+        conn.rollback()
+    assert set(result) == set(MODES)
+    # The same five queries as recall_at_k; with k=1 hashing finds them all
+    assert result["vector"] == recall_at_k(
+        items, HashingEmbedder(dim=256).embed([i.text for i in items]), k=1
+    )
+    assert all(r.queries == 5 for r in result.values())
+    assert all(r.hits == 5 for r in result.values())

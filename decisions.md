@@ -1159,6 +1159,19 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   10. **Log templates are matched on, never shown.** A template is normalised log text, so a log line can be phrased as an instruction. Templates stay in the signature and in full-text search, but the context assembler (M6.6) shows a model only the cause, status and summary. Raw sample lines are never stored.
 - **Deferred to M6.6:** writing episodes from the worker at the end of a run (verdicts from the graph state, recovery from the remediation stage) and from the eval runner, which M6.9 needs to seed memory. M6.6 wires memory into runs anyway, reads and writes together.
 
+## D-088: Procedural memory: the action catalogue in versioned runbooks, and playbooks
+- **Date:** 2026-12-22 · **Status:** Accepted
+- **Context:** M6.7 (report §13.1, "Procedural"). The action catalogue was code: `policy.MATRIX` held `rollback_deploy`'s verdict per environment. Report §13.1 puts it, and the Lead's investigation hints, in versioned tables that people write and runs only read.
+- **Decision:**
+  1. **Runbooks:** `runbooks` (one row per action per tenant) and `runbook_versions` (description, parameter names, autonomy per environment, author). Writing a runbook adds the next version; a version that shouldn't be used is deprecated, never deleted.
+  2. **The catalogue is each runbook's newest version, unless it is deprecated.** Then the action is out of the catalogue, and policy refuses it, until someone writes a new version. It never falls back to an older version on its own: a deprecation is a person saying "stop", not "undo".
+  3. **Append-only in the database, not just in the code.** A trigger on `runbook_versions` and `playbooks` refuses every `DELETE`, and every `UPDATE` except deprecating a live row once.
+  4. **The seed:** the migration writes `rollback_deploy` v1 for the `default` tenant with the verdicts the code had (gym auto, staging and production approval required). `runbooks.SEED_CATALOGUE` keeps the same values as the policy's default for callers without a database, which is what keeps the policy unit tests unchanged. The remediation stage always reads its tenant's catalogue from the table (`Remediation.tenant_id`, `"default"` until runs carry a tenant in M9) and passes it in.
+  5. **A verdict the policy doesn't know is a refusal.** `add_version` rejects one up front; a runbook with no verdict for an environment is forbidden there.
+  6. **Playbooks** come from `config/playbooks.toml`, versioned as a whole file. Loading a newer version adds its rows and deprecates the previous ones; the same version again changes nothing; an older one is refused. Each playbook names an alert, a service or both, and `playbooks_for(conn, tenant_id, alert)` returns the live ones whose given fields match the alert's `alertname` and `service` labels.
+  7. **Nothing a run produces is written to either.** A test walks the app's source and fails if any module outside the two memory modules calls a writer (`add_version`, `deprecate`, `load`). The Scribe proposing changes for a person to approve (report §13.1) is later work.
+- **Deferred:** the Lead reading playbooks is M6.6's context assembler. No command loads `config/playbooks.toml` yet; that comes with its first reader.
+
 ## Pending decisions (decide at the named milestone, with data)
 
 ### P-001: Log template mining (M2) · Resolved by D-048

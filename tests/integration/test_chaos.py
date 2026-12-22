@@ -20,6 +20,7 @@ import time
 from collections import Counter
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -29,8 +30,9 @@ from psycopg.rows import DictRow, dict_row
 from sqlalchemy import Engine, delete, func, select, text
 
 from firebreak.api.worker import checkpoint_serde
-from firebreak.harness import db, scheduler
+from firebreak.harness import db, ledger, scheduler
 from firebreak.harness.run_events import RunEvents
+from firebreak.tools.actions import FileTarget
 from tests.unit.durable import FIXTURES, ROOT, alert
 
 pytestmark = pytest.mark.chaos
@@ -57,6 +59,8 @@ class Result:
     matches: bool
     problems: list[str]
     seconds: float
+    # Runs that found a change in flight and had to check whether it had landed
+    reconciled: bool = False
 
 
 def _worker(pg_url: str, agent: str, name: str, *extra: str) -> subprocess.Popen[bytes]:
@@ -243,3 +247,155 @@ def test_killing_the_worker_anywhere_never_changes_the_result(queue: Engine, pg_
         f"{len(diverged)} of {len(results)} kill points diverged (report {report}):\n{why}"
     )
     assert sum(r.killed for r in results) >= 0.9 * len(results)  # the kills really happened
+
+
+# A recording whose answer is a checkout deploy regression, so the run goes on to roll it back
+ROLLBACK = ROOT / "tests" / "fixtures" / "investigations" / "db-latency-01-rollback"
+ENDED = {"completed", "escalated", "cancelled", "failed"}
+# Whether the alert still fires after the fix: if it does, the fix is undone and the run escalates
+VARIANTS = {"recovers": False, "undone": True}
+
+
+def _remediating_worker(pg_url: str, target: Path, name: str) -> subprocess.Popen[bytes]:
+    env = {
+        **os.environ,
+        "FIREBREAK_DB_URL": pg_url,
+        "FIREBREAK_ACTUATOR": f"file:{target}",
+        "FIREBREAK_ENVIRONMENT": "gym",  # the rollback runs without approval here
+    }
+    command = [sys.executable, "-c", CLI, "worker", "--name", name, "--lease-s", str(LEASE_S)]
+    command += ["--replay", str(ROLLBACK), "--remediate", "--settle-s", "0.5"]
+    command += ["--check-interval-s", "1.0"]
+    # Not --once: a run parked between recovery checks needs a worker still there to wake it
+    return subprocess.Popen(  # noqa: S603
+        command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
+    )
+
+
+def _until_ended(queue: Engine, run_id: str, worker: subprocess.Popen[bytes]) -> None:
+    deadline = time.monotonic() + 180
+    try:
+        while scheduler.get(queue, run_id).status not in ENDED:
+            if worker.poll() is not None:
+                err = worker.stderr.read() if worker.stderr else b""
+                raise AssertionError(f"the worker died: {err.decode(errors='replace')[-2000:]}")
+            assert time.monotonic() < deadline, f"{run_id} never ended"
+            time.sleep(0.05)
+    finally:
+        worker.kill()
+        worker.wait(timeout=30)
+
+
+def _rollback_alert() -> dict[str, Any]:
+    alert_json: dict[str, Any] = json.loads((ROLLBACK / "alert.json").read_text(encoding="utf-8"))
+    return alert_json
+
+
+def _target(path: Path, variant: str) -> FileTarget:
+    versions = {"checkout": "1.4.2", "payment": "1.4.0"}
+    FileTarget.create(path, versions, firing=VARIANTS[variant], latency_s=0.4)
+    return FileTarget(path)
+
+
+def _remediation_observed(queue: Engine, pg_url: str, run_id: str) -> dict[str, Any]:
+    observed = _observe(queue, pg_url, run_id)
+    observed["actions"] = [(e.action.action_type, e.status) for e in ledger.actions(queue, run_id)]
+    return observed
+
+
+def _remediation_reference(
+    queue: Engine, pg_url: str, tmp_path: Path, variant: str
+) -> tuple[dict[str, Any], list[dict[str, Any]], int, int]:
+    target = _target(tmp_path / f"reference-{variant}.json", variant)
+    run_id = scheduler.enqueue(queue, _rollback_alert(), "single-agent")
+    _until_ended(queue, run_id, _remediating_worker(pg_url, target.path, f"ref-{variant}"))
+    observed = _remediation_observed(queue, pg_url, run_id)
+    events = RunEvents(queue, run_id).read()
+    proposed = next(e.seq for e in events if e.kind == "remediation.proposed")
+    # The last event with real work after it: a change starting, or a wake-up for a check.
+    # What follows the last one (the check's verdict, the run's end) takes milliseconds
+    last = max(e.seq for e in events if e.kind in ("action.executing", "run.resumed"))
+    return observed, target.changes(), proposed, last
+
+
+def test_killing_the_worker_during_remediation_never_repeats_or_loses_a_change(
+    queue: Engine, pg_url: str, tmp_path: Path
+) -> None:
+    references = {v: _remediation_reference(queue, pg_url, tmp_path, v) for v in VARIANTS}
+    recovers, undone = references["recovers"], references["undone"]
+    assert recovers[0]["status"] == "completed"
+    assert [c["version"] for c in recovers[1]] == ["1.4.0"]
+    assert undone[0]["status"] == "escalated"
+    assert [c["version"] for c in undone[1]] == ["1.4.0", "1.4.2"]
+
+    rng = random.Random(SEED)  # noqa: S311 - choosing kill points, not secrets
+    OUT.mkdir(parents=True, exist_ok=True)
+    report = OUT / f"{datetime.now(UTC):%Y%m%dT%H%MZ}-remediation-kills-seed{SEED}.jsonl"
+    results: list[Result] = []
+    for point in range(1, KILLS + 1):
+        variant = rng.choice(sorted(VARIANTS))
+        want, want_changes, proposed, last = references[variant]
+        # From just before the fix is proposed to the last change or check: planning, policy,
+        # the change itself, the waits between recovery checks, the checks, and any undo
+        kill_after = rng.randint(proposed - 1, last)
+        jitter_ms = rng.randint(0, 400)
+        if ONLY and point not in ONLY:
+            continue
+        for _ in range(REPEAT):
+            started = time.monotonic()
+            target = _target(tmp_path / f"kill-{point}-{len(results)}.json", variant)
+            run_id = scheduler.enqueue(queue, _rollback_alert(), "single-agent")
+            victim = _remediating_worker(pg_url, target.path, f"victim-{point}")
+            deadline = time.monotonic() + 120
+            while _events(queue, run_id) < kill_after and victim.poll() is None:
+                assert time.monotonic() < deadline, "the victim never reached its kill point"
+                time.sleep(0.01)
+            time.sleep(jitter_ms / 1000)
+            killed = victim.poll() is None and scheduler.get(queue, run_id).status not in ENDED
+            victim.kill()
+            victim.wait(timeout=30)
+
+            _wait_lease_free(queue, run_id)
+            _until_ended(
+                queue, run_id, _remediating_worker(pg_url, target.path, f"rescuer-{point}")
+            )
+
+            got = _remediation_observed(queue, pg_url, run_id)
+            problems = _differences(got, want)
+            problems += [k for k in ("reason", "actions") if got[k] != want[k]]
+            if (changes := target.changes()) != want_changes:
+                problems.insert(0, f"changes {changes} != {want_changes}")
+            if problems:
+                problems += [
+                    f"{e.seq} {e.kind} {(e.task or '')[:12]} {e.payload}"
+                    for e in RunEvents(queue, run_id).read()
+                ]
+            result = Result(
+                point=point,
+                agent=f"single-agent/{variant}",
+                kill_after_events=kill_after,
+                jitter_ms=jitter_ms,
+                killed=killed,
+                status=got["status"],
+                reason=got["reason"],
+                matches=not problems,
+                problems=problems,
+                seconds=round(time.monotonic() - started, 1),
+                reconciled=any(
+                    e.kind == "action.reconciled" for e in RunEvents(queue, run_id).read()
+                ),
+            )
+            results.append(result)
+            with report.open("a", encoding="utf-8", newline="\n") as f:
+                f.write(json.dumps(asdict(result)) + "\n")
+
+    diverged = [r for r in results if not r.matches]
+    why = "\n".join(
+        f"  point {r.point} ({r.agent}, after {r.kill_after_events} events + {r.jitter_ms} ms): "
+        f"{r.problems[:4]}"
+        for r in diverged
+    )
+    assert not diverged, (
+        f"{len(diverged)} of {len(results)} kill points diverged (report {report}):\n{why}"
+    )
+    assert sum(r.killed for r in results) >= 0.9 * len(results)

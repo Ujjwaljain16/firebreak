@@ -127,6 +127,9 @@ async def test_in_the_gym_a_deploy_regression_is_rolled_back_and_recovery_verifi
         "policy.decided",
         "action.executing",
         "action.succeeded",
+        "recovery.sampled",
+        "recovery.sampled",
+        "recovery.sampled",
         "recovery.checked",
     ]
     assert RunEvents(queue, run.id).read()[-1].payload["recovered"] is True

@@ -242,4 +242,5 @@ def test_nothing_in_firebreak_writes_procedural_memory() -> None:
                 and node.value.id in ("runbooks", "playbooks")
             ):
                 users.append(f"{path.name}: {node.value.id}.{node.attr}")
-    assert users == []
+    # The one load allowed: the people-written playbook file, when a process starts with memory
+    assert users == ["context.py: playbooks.load"]

@@ -1272,6 +1272,23 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Consequences:** a new memory query without a tenant filter isn't caught unless its read path gets a test here. RLS in M9 makes that a database guarantee instead of a review one.
 - **Revisit when:** M9 brings tenants on runs and RLS: the inspector then takes the run's own tenant, and these tests stay as the check that RLS is on.
 
+## D-092: The kill test's third race: a finished step whose write record was lost
+- **Date:** 2026-12-22 · **Status:** Accepted (corrects D-069's "0 divergences", which held for its seed only)
+- **What happened:**
+  - **In CI:** the kill test diverged at 1 of 15 points, on a docs-only PR (multi-agent, killed 2 events + 119 ms in). The rerun passed.
+  - **Locally:** the same point passed 40 times in a row. A full 100-point run with a new seed (`FIREBREAK_CHAOS_SEED=20261222`) then diverged at 2 of 100 (`evals/chaos/20261222T1521Z-kills-seed20261222.jsonl`).
+  - **Single-agent case:** killed 81 ms after `node.started`, the log went `run.resumed`, then `run.finished`, with no `node.finished single_agent`.
+  - **Multi-agent case:** lost the Verifier's `node.finished` the same way.
+  - **What didn't change:** in both runs the status, diagnosis, evidence and findings matched. Only the event log was short.
+- **Cause:** the victim finished the node, and LangGraph saved the next checkpoint. But the Postgres saver stores a task's own write record (its `result`) in the background, and the kill landed before that write. On resume, `_recover_events` logged only tasks whose `result` survived, so the node never got its `node.finished`.
+- **Decision:** a step that has a later checkpoint finished, because LangGraph writes the next checkpoint only after every task of the step is done. So `_recover_events` now logs such a task as finished even without its result, with payload `{"updated": [], "recovered": true, "result_lost": true}`. Without its record, what it updated is unknown, and the payload says so rather than guessing. Tasks of the newest checkpoint have no later one, so they're never assumed finished.
+- **Evidence:**
+  - **Tests:** `tests/unit/test_recover_events.py`. The lost-record case failed before the fix and passes after it, and the other three cases (a surviving result, the step still running, `__start__`) are pinned.
+  - **Kill test:** the same seed after the fix gave 0 of 100 divergences, all 100 real kills (`evals/chaos/20261222T1547Z-kills-seed20261222.jsonl`).
+  - **A limit:** the race is timing-dependent, so a clean run shows this failure mode is handled, not that no other exists.
+- **Also:** a diverged kill point now names its differences in the CI log (PR #29), because CI keeps the console but not the report file.
+
+---
 
 ## Pending decisions (decide at the named milestone, with data)
 

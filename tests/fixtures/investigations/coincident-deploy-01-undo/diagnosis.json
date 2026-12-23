@@ -1,0 +1,29 @@
+{
+  "agent": "single-agent-v1",
+  "status": "diagnosed",
+  "hypotheses": [
+    {
+      "service": "checkout",
+      "fault_class": "deploy_regression",
+      "confidence": 0.65,
+      "summary": "Checkout 1.4.2 deployed at 1798016645, shortly before the latency step, and was rolled back at 1798016754. Cart latency rose by far more than checkout's, and cart, the downstream service, is slow on its own. Payment latency did not change. This looks like a coincidental deploy and is probably a red herring.",
+      "evidence_ids": [
+        "ev-1bc48e1f",
+        "ev-1ab38ca4"
+      ]
+    },
+    {
+      "service": "cart",
+      "fault_class": "dependency_latency",
+      "confidence": 0.1,
+      "summary": "Cart p95 jumped from about 5 ms to about 360 ms at 1798016655. A slow trace shows the cart span's time going to Redis HSET calls to cart-redis (90 ms self time). Gateway and checkout latency follow from calling cart, and checkout GET and DELETE calls to cart-svc fit that. Payment is unaffected. The cart-redis dependency is the likely source of the slowdown.",
+      "evidence_ids": [
+        "ev-1ab38ca4",
+        "ev-98b8c19b",
+        "ev-fd30275f",
+        "ev-7985651e"
+      ]
+    }
+  ],
+  "unavailable": []
+}

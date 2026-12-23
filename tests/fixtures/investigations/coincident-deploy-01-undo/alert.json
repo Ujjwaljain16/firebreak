@@ -1,0 +1,38 @@
+{
+  "version": "4",
+  "groupKey": "{}:{alertname=\"GatewayCheckoutSlow\"}",
+  "truncatedAlerts": 0,
+  "status": "firing",
+  "receiver": "firebreak",
+  "groupLabels": {
+    "alertname": "GatewayCheckoutSlow"
+  },
+  "commonLabels": {
+    "alertname": "GatewayCheckoutSlow",
+    "service": "gateway",
+    "severity": "warning"
+  },
+  "commonAnnotations": {
+    "summary": "p95 latency of POST /api/checkout at the gateway is above 200 ms",
+    "value": "0.241"
+  },
+  "externalURL": "http://127.0.0.1:9090",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "GatewayCheckoutSlow",
+        "service": "gateway",
+        "severity": "warning"
+      },
+      "annotations": {
+        "summary": "p95 latency of POST /api/checkout at the gateway is above 200 ms",
+        "value": "0.241"
+      },
+      "startsAt": "2026-12-23T09:04:41.847335Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "generatorURL": "http://127.0.0.1:9090/graph?g0.expr=histogram_quantile%280.95%2C+sum+by+%28le%29+%28rate%28http_server_request_duration_seconds_bucket%7Bservice_name%3D%22gateway%22%2Chttp_route%3D%22%2Fapi%2Fcheckout%22%7D%5B1m%5D%29%29%29+%3E+0.2",
+      "fingerprint": "06509edd790428d0"
+    }
+  ]
+}

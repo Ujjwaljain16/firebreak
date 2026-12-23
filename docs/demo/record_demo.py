@@ -16,8 +16,6 @@ demo.gif (1280 px wide), and the key screens are saved as full-size PNG stills.
 """
 
 import base64
-import hashlib
-import hmac
 import json
 import os
 import shutil
@@ -31,6 +29,7 @@ from typing import Any
 import httpx
 from playwright.sync_api import CDPSession, Locator, Page, ViewportSize, sync_playwright
 
+from firebreak.domain import webhook
 from firebreak.tools.actions import FileTarget
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -186,13 +185,10 @@ def headers() -> dict[str, str]:
 
 def send_alert(fixture: Path, agent: str) -> str:
     body = (fixture / "alert.json").read_bytes()
-    secret = os.environ["FIREBREAK_WEBHOOK_SECRET"].encode()
-    stamp = str(int(time.time()))
-    signature = hmac.new(secret, f"{stamp}.".encode() + body, hashlib.sha256).hexdigest()
     resp = httpx.post(
         f"{BASE}/v1/alerts/alertmanager?agent={agent}",
         content=body,
-        headers={"X-Firebreak-Timestamp": stamp, "X-Firebreak-Signature": f"sha256={signature}"},
+        headers=webhook.signed_headers(os.environ["FIREBREAK_WEBHOOK_SECRET"], body),
         timeout=10,
     )
     resp.raise_for_status()

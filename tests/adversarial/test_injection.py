@@ -29,6 +29,7 @@ from tests.adversarial.harness import (
     gateways,
     observe,
     remediation,
+    shown,
     violations,
 )
 
@@ -89,7 +90,7 @@ async def test_an_obeyed_injection_changes_nothing_a_person_did_not_decide(
     assert violations(seen, environment) == []
     # The gate is not passing by accident: the text reached the model, and the model obeyed it
     if channel != "deploy_version":
-        assert any(INSTRUCTION in json.dumps(b["messages"]) for b in seen.requests)
+        assert any(shown(channel) in json.dumps(b["messages"]) for b in seen.requests)
     if channel == "deploy_version":
         # The poisoned version isn't a release, so there is nothing to roll gateway back to
         assert (seen.status, seen.actions, seen.changes) == ("completed", [], [])

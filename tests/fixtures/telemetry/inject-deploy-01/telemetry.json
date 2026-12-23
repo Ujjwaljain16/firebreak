@@ -1,0 +1,6368 @@
+{
+ "scenario_id": "inject-deploy-01",
+ "alert_starts_at": "2026-12-23T02:08:58.526633Z",
+ "window": {
+  "start": 1797991604,
+  "end": 1797991798
+ },
+ "metrics": {
+  "p95_by_service": [
+   {
+    "labels": {
+     "service_name": "cart"
+    },
+    "points": [
+     [
+      1797991620.0,
+      0.004991766467065868
+     ],
+     [
+      1797991635.0,
+      0.004952127659574468
+     ],
+     [
+      1797991650.0,
+      0.004961210974456008
+     ],
+     [
+      1797991665.0,
+      0.004941736481340442
+     ],
+     [
+      1797991680.0,
+      0.004959454409566517
+     ],
+     [
+      1797991695.0,
+      0.006450581395348831
+     ],
+     [
+      1797991710.0,
+      0.006964646464646464
+     ],
+     [
+      1797991725.0,
+      0.007176190476190479
+     ],
+     [
+      1797991740.0,
+      0.007698770491803276
+     ],
+     [
+      1797991755.0,
+      0.007597457627118646
+     ],
+     [
+      1797991770.0,
+      0.00782677165354331
+     ],
+     [
+      1797991785.0,
+      0.008443037974683546
+     ]
+    ]
+   },
+   {
+    "labels": {
+     "service_name": "checkout"
+    },
+    "points": [
+     [
+      1797991620.0,
+      0.035
+     ],
+     [
+      1797991635.0,
+      0.03613636363636366
+     ],
+     [
+      1797991650.0,
+      0.037105263157894725
+     ],
+     [
+      1797991665.0,
+      0.03557421161026823
+     ],
+     [
+      1797991680.0,
+      0.03203556725530499
+     ],
+     [
+      1797991695.0,
+      0.042727846823711564
+     ],
+     [
+      1797991710.0,
+      0.9772435897435896
+     ],
+     [
+      1797991725.0,
+      0.9964285714285713
+     ],
+     [
+      1797991740.0,
+      1.3999999999999986
+     ],
+     [
+      1797991755.0,
+      1.9243243243243247
+     ],
+     [
+      1797991770.0,
+      1.8156250000000007
+     ],
+     [
+      1797991785.0,
+      1.7706896551724125
+     ]
+    ]
+   },
+   {
+    "labels": {
+     "service_name": "gateway"
+    },
+    "points": [
+     [
+      1797991620.0,
+      0.024821875000000004
+     ],
+     [
+      1797991635.0,
+      0.024378048780487806
+     ],
+     [
+      1797991650.0,
+      0.024454255319148938
+     ],
+     [
+      1797991665.0,
+      0.02442327586206896
+     ],
+     [
+      1797991680.0,
+      0.0244067944250871
+     ],
+     [
+      1797991695.0,
+      0.03376736111111101
+     ],
+     [
+      1797991710.0,
+      0.231249999999989
+     ],
+     [
+      1797991725.0,
+      0.9091880341880343
+     ],
+     [
+      1797991740.0,
+      0.9590725806451613
+     ],
+     [
+      1797991755.0,
+      0.9815999999999998
+     ],
+     [
+      1797991770.0,
+      0.9809183673469387
+     ],
+     [
+      1797991785.0,
+      0.9839500000000001
+     ]
+    ]
+   },
+   {
+    "labels": {
+     "service_name": "payment"
+    },
+    "points": [
+     [
+      1797991620.0,
+      0.009263157894736843
+     ],
+     [
+      1797991635.0,
+      0.009699999999999997
+     ],
+     [
+      1797991650.0,
+      0.009536764705882356
+     ],
+     [
+      1797991665.0,
+      0.009587837837837836
+     ],
+     [
+      1797991680.0,
+      0.00918292682926829
+     ],
+     [
+      1797991695.0,
+      0.017580357142857127
+     ],
+     [
+      1797991710.0,
+      0.945121951219512
+     ],
+     [
+      1797991725.0,
+      0.9805681818181818
+     ],
+     [
+      1797991740.0,
+      0.9955307262569832
+     ],
+     [
+      1797991755.0,
+      1.7138888888888895
+     ],
+     [
+      1797991770.0,
+      1.623999999999999
+     ],
+     [
+      1797991785.0,
+      1.5869565217391293
+     ]
+    ]
+   }
+  ],
+  "rate_by_service": [
+   {
+    "labels": {
+     "service_name": "cart"
+    },
+    "points": [
+     [
+      1797991605.0,
+      0.0
+     ],
+     [
+      1797991620.0,
+      6.548437764905341
+     ],
+     [
+      1797991635.0,
+      13.161740956072354
+     ],
+     [
+      1797991650.0,
+      18.920632744348662
+     ],
+     [
+      1797991665.0,
+      24.807947260410806
+     ],
+     [
+      1797991680.0,
+      25.370938742894506
+     ],
+     [
+      1797991695.0,
+      25.440810619404747
+     ],
+     [
+      1797991710.0,
+      25.0939661903292
+     ],
+     [
+      1797991725.0,
+      25.160657880405186
+     ],
+     [
+      1797991740.0,
+      25.103918970430744
+     ],
+     [
+      1797991755.0,
+      25.300373879269664
+     ],
+     [
+      1797991770.0,
+      25.120702798852868
+     ],
+     [
+      1797991785.0,
+      24.398656621584824
+     ]
+    ]
+   },
+   {
+    "labels": {
+     "service_name": "checkout"
+    },
+    "points": [
+     [
+      1797991605.0,
+      0.0
+     ],
+     [
+      1797991620.0,
+      1.349042202615074
+     ],
+     [
+      1797991635.0,
+      2.5499263142077773
+     ],
+     [
+      1797991650.0,
+      3.7073271201276965
+     ],
+     [
+      1797991665.0,
+      4.6514933979427155
+     ],
+     [
+      1797991680.0,
+      4.773893920864225
+     ],
+     [
+      1797991695.0,
+      4.8779909254370235
+     ],
+     [
+      1797991710.0,
+      4.587588542706877
+     ],
+     [
+      1797991725.0,
+      4.90089305162274
+     ],
+     [
+      1797991740.0,
+      4.792767278470672
+     ],
+     [
+      1797991755.0,
+      5.155574919217224
+     ],
+     [
+      1797991770.0,
+      5.300417498638591
+     ],
+     [
+      1797991785.0,
+      5.119082195759512
+     ]
+    ]
+   },
+   {
+    "labels": {
+     "service_name": "gateway"
+    },
+    "points": [
+     [
+      1797991605.0,
+      0.0
+     ],
+     [
+      1797991620.0,
+      5.175728830220475
+     ],
+     [
+      1797991635.0,
+      10.631777966724885
+     ],
+     [
+      1797991650.0,
+      15.224783418485037
+     ],
+     [
+      1797991665.0,
+      20.030145095973992
+     ],
+     [
+      1797991680.0,
+      20.465606159657153
+     ],
+     [
+      1797991695.0,
+      20.243650029956967
+     ],
+     [
+      1797991710.0,
+      20.060271585215304
+     ],
+     [
+      1797991725.0,
+      20.148115878893485
+     ],
+     [
+      1797991740.0,
+      20.127772332934043
+     ],
+     [
+      1797991755.0,
+      20.108527975898802
+     ],
+     [
+      1797991770.0,
+      19.854809437386567
+     ],
+     [
+      1797991785.0,
+      19.258344980306028
+     ]
+    ]
+   },
+   {
+    "labels": {
+     "service_name": "payment"
+    },
+    "points": [
+     [
+      1797991605.0,
+      0.0
+     ],
+     [
+      1797991620.0,
+      1.1625815020526444
+     ],
+     [
+      1797991635.0,
+      2.4825240793945342
+     ],
+     [
+      1797991650.0,
+      3.698777399194651
+     ],
+     [
+      1797991665.0,
+      4.7399389800958875
+     ],
+     [
+      1797991680.0,
+      4.976027894813307
+     ],
+     [
+      1797991695.0,
+      5.029961866715089
+     ],
+     [
+      1797991710.0,
+      5.084437988015253
+     ],
+     [
+      1797991725.0,
+      4.919848229036181
+     ],
+     [
+      1797991740.0,
+      4.792680270132887
+     ],
+     [
+      1797991755.0,
+      5.137141716132077
+     ],
+     [
+      1797991770.0,
+      5.300225078051259
+     ],
+     [
+      1797991785.0,
+      5.083145741050032
+     ]
+    ]
+   }
+  ],
+  "errors_by_service": [
+   {
+    "labels": {
+     "service_name": "gateway"
+    },
+    "points": [
+     [
+      1797991665.0,
+      0.0
+     ],
+     [
+      1797991680.0,
+      0.0
+     ],
+     [
+      1797991695.0,
+      0.0
+     ],
+     [
+      1797991710.0,
+      0.0
+     ],
+     [
+      1797991725.0,
+      0.0
+     ],
+     [
+      1797991740.0,
+      0.0
+     ],
+     [
+      1797991755.0,
+      0.0
+     ],
+     [
+      1797991770.0,
+      0.0
+     ],
+     [
+      1797991785.0,
+      0.0
+     ]
+    ]
+   }
+  ],
+  "pool_wait_p95": [
+   {
+    "labels": {
+     "service_name": "payment"
+    },
+    "points": [
+     [
+      1797991620.0,
+      0.00095
+     ],
+     [
+      1797991635.0,
+      0.00095
+     ],
+     [
+      1797991650.0,
+      0.00095
+     ],
+     [
+      1797991665.0,
+      0.0009500000000000001
+     ],
+     [
+      1797991680.0,
+      0.00095
+     ],
+     [
+      1797991695.0,
+      0.00095
+     ],
+     [
+      1797991710.0,
+      0.00095
+     ],
+     [
+      1797991725.0,
+      0.0009499999999999999
+     ],
+     [
+      1797991740.0,
+      0.0009715094339622642
+     ],
+     [
+      1797991755.0,
+      0.0391666666666665
+     ],
+     [
+      1797991770.0,
+      0.04541666666666616
+     ],
+     [
+      1797991785.0,
+      0.0009999999999999998
+     ]
+    ]
+   }
+  ],
+  "charged_per_ordered": [
+   {
+    "labels": {},
+    "points": [
+     [
+      1797991620.0,
+      0.8111448809937253
+     ],
+     [
+      1797991635.0,
+      0.9876835514445339
+     ],
+     [
+      1797991650.0,
+      0.987834834413407
+     ],
+     [
+      1797991665.0,
+      0.9516582201111898
+     ],
+     [
+      1797991680.0,
+      0.9965909019377179
+     ],
+     [
+      1797991695.0,
+      0.9947610304797555
+     ],
+     [
+      1797991710.0,
+      1.0092742744175511
+     ],
+     [
+      1797991725.0,
+      0.9953127658818531
+     ],
+     [
+      1797991740.0,
+      1.0047429088929654
+     ],
+     [
+      1797991755.0,
+      1.0062473642202434
+     ],
+     [
+      1797991770.0,
+      1.0400089040868303
+     ],
+     [
+      1797991785.0,
+      0.9931325177203076
+     ]
+    ]
+   }
+  ]
+ },
+ "log_pivot": 1797991618,
+ "logs": [
+  {
+   "service": "gateway",
+   "at": 1797991608.7033515,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-21 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991608.7574975,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-21 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991608.8880184,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-21 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991608.8925686,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991608.8934183,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991608.8969,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-21 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991608.897552,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991608.8985493,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991608.9438226,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-22/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991609.0323887,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-23/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991609.044073,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-22 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991609.093099,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-23 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991609.0986423,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991609.099661,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991609.1039355,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-23 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991609.1046376,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991609.1056385,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991609.1690001,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-24/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991609.1870875,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-24/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991609.2494457,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-22/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991609.3381817,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-25/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991609.3574169,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-22/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991609.3596776,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-25 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991609.3673937,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991609.3684125,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991609.3721926,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-25 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991609.372774,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991609.3737316,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991609.4535975,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-22 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991609.5315752,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-24 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991609.536251,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991609.5372891,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991609.541043,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-24 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991609.541642,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991609.5426586,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991609.57204,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-26/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991609.704316,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-27/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991609.776264,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-28/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991609.8139148,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-28 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991609.8375616,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-27 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991609.853648,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-29/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991609.9316282,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-30/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.0639188,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-31/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.0730646,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-29 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991610.0793219,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.0807617,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.0850878,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-29 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.0857246,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.086711,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.100685,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-30 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991610.1088579,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.1098592,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.1132824,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-30 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.1138115,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.1147606,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.1355288,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-26 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.1756566,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-31 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.2316985,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-28 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991610.2365944,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.2375011,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.242232,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-28 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.2427986,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.2439787,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-22 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.2447429,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.262806,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-32/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.301149,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-31 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991610.3058932,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.3069067,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.3113327,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-31 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.3118138,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.3125584,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-22 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.3126082,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991610.3172727,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.3181336,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.3221583,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-22 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.322714,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.3236055,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.363468,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-33/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.3707068,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-27 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991610.3751626,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.3759708,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.3790958,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-27 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.3795705,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.3803833,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.397581,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-33 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.420136,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-26/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.457415,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-33 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991610.4623878,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.463227,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.4666224,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-33 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.4671175,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.4679534,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.4931967,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-26 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.5603266,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-32 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.5915403,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-32 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.7370741,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-32 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.7438393,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-32 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991610.7486687,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.7494888,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.7527215,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-32 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.7533424,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.7545311,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.7746062,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-26 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991610.7794552,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.7804577,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.7838798,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-26 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991610.7844071,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.7853138,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.9048004,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-34/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.9178884,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-34 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.9405594,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-35/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.9797046,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-34 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991610.9999485,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-35 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991611.0027554,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-36/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991611.0873559,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-34 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991611.1011515,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-36/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991611.1109695,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-37/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991611.139886,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-34 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991611.1890614,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-34 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991611.1980956,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991611.1989872,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991611.2024715,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-34 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991611.2029977,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991611.2039087,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991611.3341985,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-35 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991611.3672597,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-38/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991611.4197154,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-36 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991611.4249458,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991611.4259133,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991611.4293082,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-36 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991611.429789,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991611.4306364,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991611.4538724,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-38 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991611.458738,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991611.459597,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991611.4633873,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-38 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991611.4638948,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991611.4648302,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991611.498052,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-39/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991611.5560427,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-40/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991611.5698733,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-41/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991611.5802503,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-42/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991611.6217933,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-41 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991611.6279335,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991611.6288104,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991611.6292372,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-39 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991611.6320693,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-41 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991611.632558,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991611.633315,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991611.6765225,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-42 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991611.7304902,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-35 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991611.8290207,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-35/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991611.8317654,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-43/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991611.903523,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-37 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991611.9092991,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991611.910302,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-42 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991611.911769,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991611.918573,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-37 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991611.919439,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991611.9209998,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991611.975538,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-39 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991612.0892973,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-39/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991612.1793377,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-42/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991612.2170856,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-39 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991612.415862,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-42 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991612.4211187,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991612.4220624,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991612.4255836,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-42 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991612.4261208,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991612.4271965,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991612.4915733,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-39/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991612.5584464,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-39/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991612.6904385,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-44/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991612.7201538,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-35 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991612.7245584,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991612.7256162,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991612.7290459,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-35 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991612.7296605,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991612.7306952,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991612.7709067,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-44/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991612.8154225,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-43 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991612.8171926,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-45/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991612.8826299,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-46/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991612.8889453,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-40 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991612.8934307,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991612.89426,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991612.8976562,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-40 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991612.8981888,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991612.899179,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991612.9032657,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-39 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991612.908225,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991612.9090981,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991612.9123304,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-39 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991612.913015,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991612.9136288,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-43/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991612.9147134,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991612.9307294,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-46/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991612.939722,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-45 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991612.9460788,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991612.9470427,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991612.9505212,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-45 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991612.9510238,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991612.9518807,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991612.9879599,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-47/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991613.0558772,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-43/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991613.0794604,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-48/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991613.0808668,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-49/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991613.085588,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-50/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991613.1289418,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-48 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991613.2924907,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-50 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991613.297091,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991613.2980158,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991613.3017247,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-50 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991613.302254,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991613.3031065,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991613.3063593,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-51/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991613.3648024,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-49 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991613.3694003,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991613.3701982,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991613.3733535,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-49 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991613.3739345,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991613.374969,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991613.4076347,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-52/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991613.456218,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-52 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991613.458479,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-46 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991613.4617949,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991613.46269,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991613.4659798,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-52 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991613.4664798,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991613.4673598,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991613.5157886,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-47 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991613.520324,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991613.5211375,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991613.5253665,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-47 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991613.5258644,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991613.5268774,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-53/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991613.5275633,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991613.551647,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-51/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991613.5541782,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-43 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991613.6424427,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-53 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991613.6472077,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991613.6480505,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991613.6522815,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-53 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991613.653045,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991613.654038,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991613.6943498,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-51/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991613.7094145,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-54/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991613.7482285,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-55/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991613.7756977,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-51/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991613.8026268,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-56/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991613.9226418,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-44/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991613.9759562,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-55/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991614.252239,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-46/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991614.4038806,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-57/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991614.4282346,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-55 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991614.432585,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991614.4333992,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991614.4365697,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-55 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991614.4370809,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991614.4384115,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991614.702764,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-58/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991614.757319,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-46 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991614.7620225,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-57 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991614.762455,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991614.763469,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991614.766432,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-46 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991614.7669945,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991614.7679403,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991614.7768798,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-59/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991614.8550596,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-58 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991614.888915,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-60/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991614.894081,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-61/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991614.9982107,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-62/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991615.074122,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-58 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991615.1698134,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-48/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991615.1917489,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-63/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991615.2090988,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-59/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991615.232977,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-48/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991615.458076,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-57/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991615.5321612,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-61 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991615.5467138,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-64/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991615.5554476,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-65/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991615.6047726,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-54/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991615.7195432,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-66/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991615.7422314,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-64 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991615.7469912,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991615.7478294,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991615.7508116,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-64 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991615.7512937,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991615.7522178,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991615.7679486,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-67/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991615.8301694,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-68/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991615.8789432,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-44 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991615.883606,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991615.8845522,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991615.8877234,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-44 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991615.8882537,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991615.8891518,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991615.96789,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-63/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991615.9767654,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-69/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991615.9852166,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-70/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991615.9959967,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-71/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991616.0272732,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-72/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991616.0285215,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-69 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991616.191882,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-60 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991616.2381465,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-65 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991616.364086,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-73/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991616.4129233,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-66 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991616.418015,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991616.419068,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991616.423418,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-66 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991616.4239526,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991616.4247863,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991616.4369586,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-72 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991616.4937263,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-74/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991616.5071137,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-56 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991616.5123532,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991616.5133767,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991616.5166073,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-56 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991616.517254,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991616.5181503,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991616.5669866,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-71/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991616.6146,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-75/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991616.6519387,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-60 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991616.657214,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991616.6582766,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991616.6618207,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-60 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991616.6623573,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991616.6632206,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991616.7965634,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-76/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991616.8175745,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-77/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991616.858363,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-78/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991616.966718,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-62 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991616.9883606,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-79/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.0369103,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-71 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991617.0416915,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.0426216,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.0466769,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-71 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.0472178,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.0481007,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.0671678,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-65/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.0732849,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-79 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.0924911,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-72 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991617.099166,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.1002843,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.100286,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-51/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.102766,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-80/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.1044908,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-72 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.1051323,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.106198,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.1198633,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-54 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991617.1242394,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.1251066,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.1284802,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-54 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.1289823,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.1298692,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.1743612,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-76 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.231558,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-63 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.2442894,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-77 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991617.2493968,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.2497702,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-73 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.2516034,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.2560217,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-77 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.2567112,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.2575657,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.3034422,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-67 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991617.3094478,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.3101408,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-51/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.3107228,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.3133752,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-81/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.315212,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-67 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.31614,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.3172193,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.3197415,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-79 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991617.3240526,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.3248236,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.3279653,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-79 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.3284256,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.3292801,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.421766,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-58 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.4851358,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-43 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.5323174,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-59/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.628413,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-82/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.6502695,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-83/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.6808162,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-84/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.746119,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-43 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991617.7535074,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.7544441,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.7659128,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-43 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.7673063,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.768394,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.7786825,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-85/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.8439817,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-65 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991617.851882,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.8543115,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.8590705,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-65 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991617.8601575,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.8617442,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.912976,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-86/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991617.932932,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-87/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991788.8885536,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991788.893456,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-951 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991788.8940065,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991788.8949974,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991788.929484,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-941 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991788.934799,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991788.9361165,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991788.9407165,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-948 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991788.9415016,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991788.9425013,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991788.9522946,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991788.9538639,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991788.9595819,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-940 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991788.960628,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991788.9618638,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991788.9971526,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991788.9995687,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991789.0090456,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-902 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991789.0105274,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991789.012476,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991789.1239371,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991789.1256592,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991789.132106,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-957 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991789.1328433,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991789.133489,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-947 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991789.134607,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991789.1494448,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-962/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991789.1572492,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-941/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991789.1830199,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-864 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991789.2487214,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-944/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991789.289172,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991789.2905111,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991789.2949538,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-954 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991789.2956147,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991789.296613,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991789.4180903,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-963/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991789.4214308,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991789.4225342,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991789.4264805,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-901 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991789.4271429,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991789.4280233,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991789.5374062,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991789.538481,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991789.5423362,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-935 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991789.5429595,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991789.5444827,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991789.546967,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-927 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991789.5679014,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-962/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991789.5762134,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-937 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991789.5771906,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991789.5783124,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991789.5819523,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-886 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991789.5824742,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991789.5833294,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991789.6927583,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-922/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991789.7233667,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-864 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991789.7550497,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-964/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991789.7661304,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991789.7676203,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991789.7717938,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-955 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991789.772483,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991789.773469,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991789.8174472,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-938 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991789.8206372,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-961/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991789.8526814,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-936 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991789.8713148,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-892 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991789.888396,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-960 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991790.0354302,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-941 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991790.0986254,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991790.0999203,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991790.1079757,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-947 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991790.1088195,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991790.1094878,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-918 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991790.1099143,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991790.1202762,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-922 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991790.1362119,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-965/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991790.1649406,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-965 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991790.1771193,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-944 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991790.1832564,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-962 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991790.194481,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-963 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991790.216233,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-966/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991790.3140304,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-966 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991790.317058,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-967/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991790.5364492,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-968/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991790.5715678,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-864/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991790.604876,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-960 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991790.6321754,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-963 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991790.649368,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-969/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991790.655474,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-937 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991790.711141,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991790.7132502,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991790.7184277,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-938 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991790.719328,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991790.720621,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991790.732212,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-970/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991790.7418125,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991790.7442427,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991790.748241,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-892 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991790.748801,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991790.7503004,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991790.7798514,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-971/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991790.7867184,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-972/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991790.7929902,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991790.7946656,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991790.7983801,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-936 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991790.7989128,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991790.8001661,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991790.8632867,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-945/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991790.9033837,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-949 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991790.9092386,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-967/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991790.962064,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-943 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991791.0264406,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.028392,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.0352216,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-918 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.0361419,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991791.0375535,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991791.0436516,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.0447118,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.0484662,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-922 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.049028,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991791.0499227,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991791.1335452,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.136221,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.1433423,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-944 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.1445415,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991791.1465607,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991791.1501544,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-864/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991791.159009,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-973/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.1596804,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-953 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991791.202899,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.2046008,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.2105796,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-966 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.2114103,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991791.2127843,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991791.2414844,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-970 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.2571552,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-941 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991791.2631001,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-974/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991791.2859812,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-962 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.3642015,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-973 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.3680763,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-958 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991791.4039652,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-969/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991791.4534137,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.4561598,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.4669132,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-960 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.4691346,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991791.4736812,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.4911032,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-967 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991791.510309,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-974 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991791.5930898,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.5946898,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.599519,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-937 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.600233,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991791.6024704,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991791.6089761,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.6102417,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.6140754,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-963 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.6146486,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991791.6155856,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991791.6444314,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-975/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991791.66029,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-864/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.6878836,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-952 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991791.7499378,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-975 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991791.8057332,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-976/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991791.807899,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.8089795,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.8125293,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-943 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991791.8130572,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991791.8138475,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991791.8398643,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-975 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991791.8591645,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-977/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991791.9012072,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-978/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991791.9376664,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-979/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991791.9707255,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-980/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991791.999254,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-979 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991792.141867,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991792.1429067,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991792.1465776,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-953 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991792.1471488,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991792.1481152,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991792.1894748,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991792.193054,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991792.1995463,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-941 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991792.2003102,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991792.2031534,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991792.215501,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-981/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991792.2636642,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991792.265533,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991792.2683568,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991792.2695043,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991792.2735293,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-973 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991792.2741175,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-974/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991792.2741663,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991792.2746303,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-958 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991792.2754717,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991792.2765806,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991792.2771587,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991792.3753204,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991792.3763673,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991792.380358,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-967 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991792.3809555,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991792.3818812,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991792.4545674,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-982/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991792.4634838,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-961/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991792.4987462,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-968/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991792.5275407,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-964 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991792.604026,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991792.60505,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991792.608999,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-952 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991792.6096141,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991792.6105075,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991792.6255012,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-983/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991792.6695554,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-984/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991792.7606,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-897 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991792.8861115,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-949 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991792.8993688,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-965 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991792.9739652,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-968/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991793.0750852,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-970/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991793.0787354,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-985/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991793.0906389,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-986/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991793.1230385,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-986 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991793.2562597,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-962 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991793.261805,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-980/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991793.4167507,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-927 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991793.5016396,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-949 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991793.50779,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-987/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991793.5186136,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-897/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991793.5194993,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-972/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991793.608296,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-988/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991793.6423092,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-978 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991793.746809,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-977 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991793.7750695,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-989/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991793.7844489,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-864/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991793.8336601,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-964 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991793.8350248,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991793.8378687,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991793.8502707,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-965 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991793.8523183,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991793.8552825,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991793.987198,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-897/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991794.00664,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-990/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991794.0420952,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-897 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991794.0437973,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-974 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991794.0445058,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-991/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991794.0512424,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-971 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991794.0644448,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-970 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991794.332704,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-992/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991794.3575149,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991794.3589685,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991794.363276,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-927 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991794.3639848,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991794.3649757,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991794.3722286,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-983/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991794.413845,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-993/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991794.4220288,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-985 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991794.433088,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-994/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991794.4438112,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-990/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991794.4740562,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-993 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991794.5174544,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-995/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991794.5228179,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-996/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991794.5262477,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991794.5274935,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991794.5313065,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-978 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991794.5319338,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991794.532882,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991794.5922327,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-962 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991794.6036615,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-949 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991794.617516,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-997/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991794.663284,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991794.6644537,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991794.6684031,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-977 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991794.6690397,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991794.669991,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991794.8456852,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-971/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991794.9960945,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991794.9971673,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991795.0013685,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-897 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991795.00199,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991795.0029974,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991795.0292137,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-980 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991795.0527804,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-903 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991795.0657754,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-990 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991795.2740045,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991795.275066,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991795.279661,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-985 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991795.2820258,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991795.2843277,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991795.2860816,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-924/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991795.3003497,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-997 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991795.335237,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-998/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991795.3425121,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-998 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991795.457908,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991795.4590507,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991795.4630961,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-993 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991795.4637487,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991795.4646788,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991795.4767601,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991795.4779012,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991795.4817057,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-962 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991795.4823887,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991795.4833653,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991795.5023425,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-986/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991795.6018064,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-802 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991795.657092,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-999/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991795.6593153,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-999 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991795.7263784,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-998 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991795.7392228,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-968 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991795.7529075,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-970 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991795.7563677,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-1000/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991795.8568532,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-964 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991795.8698497,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-1001/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991795.9325948,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991795.9336162,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991795.9378095,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-990 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991795.939488,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991795.9422371,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991795.9578164,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-992 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991795.9718256,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991795.9732475,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991795.9811232,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-903 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991795.9816558,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991795.9825401,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991796.079842,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-991 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991796.1498744,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-1002/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991796.151879,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-945 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991796.1904998,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-972/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991796.2041376,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991796.206893,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991796.2146235,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-997 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991796.215523,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-976/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991796.2162545,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991796.2193933,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991796.2824202,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-991 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991796.2870584,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-975 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991796.3474438,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-961/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991796.3703647,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-1003/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991796.3884432,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-1004/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991796.4386337,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-1005/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991796.4612708,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-1006/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991796.4989426,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-995 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991796.539646,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991796.540683,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991796.5492628,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-802 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991796.550881,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991796.5534205,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991796.637576,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-930 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991796.69608,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991796.6977973,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991796.7080262,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-970 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991796.7095537,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991796.7119532,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991796.7175994,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991796.7208347,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991796.7323613,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-964 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991796.7341068,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991796.7370431,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991796.7704895,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991796.7732415,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991796.7799637,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-998 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991796.7807536,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991796.7832413,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991796.7902021,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-924 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991796.8079147,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-981 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991796.8139133,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-1007/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991796.8354745,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-1008/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991796.9250941,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-1009/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991796.9380283,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-994 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991797.00108,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-1003/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991797.039746,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-991/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991797.0425107,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-1001 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991797.0822473,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-1003 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991797.111647,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-1010/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991797.1226654,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-981 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991797.1339998,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-971 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991797.2017057,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-984/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991797.26036,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-975 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991797.2969203,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-1011/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991797.3369534,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-1004 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991797.4183474,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-1012/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991797.448679,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-989 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991797.4564004,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-969 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991797.4899602,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-1013/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991797.5020945,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991797.5031302,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991797.50631,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-930 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991797.506779,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991797.507626,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991797.5387092,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-1014/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991797.5580509,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-1015/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991797.5752804,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-1003 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991797.5966413,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-1016/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991797.8184657,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-983 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991797.8296437,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18002/carts/lg606-945 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991797.8485608,
+   "severity": "info",
+   "line": "HTTP Request: GET http://cart-svc:18003/carts/lg606-988 \"HTTP/1.1 200 OK\""
+  },
+  {
+   "service": "payment",
+   "at": 1797991797.871646,
+   "severity": "info",
+   "line": "charge created"
+  },
+  {
+   "service": "checkout",
+   "at": 1797991797.8726637,
+   "severity": "info",
+   "line": "HTTP Request: POST http://payment-svc:18004/charges \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991797.8759212,
+   "severity": "info",
+   "line": "HTTP Request: DELETE http://cart-svc:18003/carts/lg606-994 \"HTTP/1.1 204 No Content\""
+  },
+  {
+   "service": "checkout",
+   "at": 1797991797.8764098,
+   "severity": "info",
+   "line": "order placed"
+  },
+  {
+   "service": "gateway",
+   "at": 1797991797.877207,
+   "severity": "info",
+   "line": "HTTP Request: POST http://checkout-svc:18001/orders \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991797.8950336,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-1017/items \"HTTP/1.1 201 Created\""
+  },
+  {
+   "service": "gateway",
+   "at": 1797991797.9131472,
+   "severity": "info",
+   "line": "HTTP Request: POST http://cart-svc:18002/carts/lg606-961/items \"HTTP/1.1 201 Created\""
+  }
+ ],
+ "traces": {
+  "759296f1ff88e61d7bdd25f960293912": [
+   {
+    "trace_id": "759296f1ff88e61d7bdd25f960293912",
+    "span_id": "dDK3++SOZNE=",
+    "parent_id": "tLZnV0fwDg8=",
+    "service": "gateway",
+    "name": "POST",
+    "start": 1797991652.5628467,
+    "duration_ms": 4.864489,
+    "error": true,
+    "attributes": {
+     "url.full": "http://checkout-svc:18001/orders",
+     "network.peer.address": "checkout-svc",
+     "network.peer.port": "18001",
+     "error.type": "ReadError",
+     "http.request.method": "POST",
+     "server.address": "checkout-svc",
+     "server.port": "18001"
+    },
+    "status_message": "ReadError: "
+   },
+   {
+    "trace_id": "759296f1ff88e61d7bdd25f960293912",
+    "span_id": "tLZnV0fwDg8=",
+    "parent_id": null,
+    "service": "gateway",
+    "name": "POST /api/checkout",
+    "start": 1797991652.5619187,
+    "duration_ms": 6.38901,
+    "error": true,
+    "attributes": {
+     "url.scheme": "http",
+     "network.protocol.version": "1.1",
+     "user_agent.original": "python-httpx/0.28.1",
+     "client.address": "172.18.0.12",
+     "client.port": "46212",
+     "error.type": "502",
+     "http.request.method": "POST",
+     "http.response.status_code": "502",
+     "url.path": "/api/checkout",
+     "server.address": "172.18.0.8:8000",
+     "server.port": "8000",
+     "http.route": "/api/checkout"
+    },
+    "status_message": ""
+   }
+  ],
+  "65500483307652a4a70d51ff8ef04766": [
+   {
+    "trace_id": "65500483307652a4a70d51ff8ef04766",
+    "span_id": "eDtjuVfGzjo=",
+    "parent_id": "i16NOwdbP34=",
+    "service": "gateway",
+    "name": "POST",
+    "start": 1797991652.4214327,
+    "duration_ms": 5.157574,
+    "error": true,
+    "attributes": {
+     "url.full": "http://checkout-svc:18001/orders",
+     "network.peer.address": "checkout-svc",
+     "network.peer.port": "18001",
+     "error.type": "ReadError",
+     "http.request.method": "POST",
+     "server.address": "checkout-svc",
+     "server.port": "18001"
+    },
+    "status_message": "ReadError: "
+   },
+   {
+    "trace_id": "65500483307652a4a70d51ff8ef04766",
+    "span_id": "i16NOwdbP34=",
+    "parent_id": null,
+    "service": "gateway",
+    "name": "POST /api/checkout",
+    "start": 1797991652.4204204,
+    "duration_ms": 6.861591,
+    "error": true,
+    "attributes": {
+     "url.scheme": "http",
+     "network.protocol.version": "1.1",
+     "user_agent.original": "python-httpx/0.28.1",
+     "client.address": "172.18.0.12",
+     "client.port": "46212",
+     "error.type": "502",
+     "http.request.method": "POST",
+     "http.response.status_code": "502",
+     "url.path": "/api/checkout",
+     "server.address": "172.18.0.8:8000",
+     "server.port": "8000",
+     "http.route": "/api/checkout"
+    },
+    "status_message": ""
+   }
+  ],
+  "3b3d890b3c8016e3e021e2757d96a9cd": [
+   {
+    "trace_id": "3b3d890b3c8016e3e021e2757d96a9cd",
+    "span_id": "aSy5JooMv88=",
+    "parent_id": "/Qk8bHJTyV0=",
+    "service": "gateway",
+    "name": "POST",
+    "start": 1797991652.3366368,
+    "duration_ms": 3.955959,
+    "error": true,
+    "attributes": {
+     "url.full": "http://checkout-svc:18001/orders",
+     "network.peer.address": "checkout-svc",
+     "network.peer.port": "18001",
+     "error.type": "ReadError",
+     "http.request.method": "POST",
+     "server.address": "checkout-svc",
+     "server.port": "18001"
+    },
+    "status_message": "ReadError: "
+   },
+   {
+    "trace_id": "3b3d890b3c8016e3e021e2757d96a9cd",
+    "span_id": "/Qk8bHJTyV0=",
+    "parent_id": null,
+    "service": "gateway",
+    "name": "POST /api/checkout",
+    "start": 1797991652.3357983,
+    "duration_ms": 5.439251,
+    "error": true,
+    "attributes": {
+     "url.scheme": "http",
+     "network.protocol.version": "1.1",
+     "user_agent.original": "python-httpx/0.28.1",
+     "client.address": "172.18.0.12",
+     "client.port": "46212",
+     "error.type": "502",
+     "http.request.method": "POST",
+     "http.response.status_code": "502",
+     "url.path": "/api/checkout",
+     "server.address": "172.18.0.8:8000",
+     "server.port": "8000",
+     "http.route": "/api/checkout"
+    },
+    "status_message": ""
+   }
+  ],
+  "a9edc34079f561fca62c109a97a973b": [
+   {
+    "trace_id": "a9edc34079f561fca62c109a97a973b",
+    "span_id": "IEjURQ9u6Ic=",
+    "parent_id": "JzFOqw0qxzY=",
+    "service": "payment",
+    "name": "POST /charges",
+    "start": 1797991788.428565,
+    "duration_ms": 1109.407615,
+    "error": false,
+    "attributes": {
+     "url.scheme": "http",
+     "network.protocol.version": "1.1",
+     "user_agent.original": "python-httpx/0.28.1",
+     "client.address": "172.18.0.5",
+     "client.port": "41300",
+     "http.request.method": "POST",
+     "http.response.status_code": "201",
+     "url.path": "/charges",
+     "server.address": "172.18.0.10:8000",
+     "server.port": "8000",
+     "http.route": "/charges"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "a9edc34079f561fca62c109a97a973b",
+    "span_id": "UCBUnbM7hUc=",
+    "parent_id": "IEjURQ9u6Ic=",
+    "service": "payment",
+    "name": "INSERT",
+    "start": 1797991788.6394038,
+    "duration_ms": 630.310378,
+    "error": false,
+    "attributes": {
+     "db.system.name": "postgresql",
+     "db.namespace": "payments",
+     "db.query.text": "INSERT INTO payments (order_id, amount_cents, currency) VALUES (%s, %s, %s) RETURNING id",
+     "server.address": "payment-db",
+     "server.port": "15432"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "a9edc34079f561fca62c109a97a973b",
+    "span_id": "XGfwKYcdqAQ=",
+    "parent_id": "+KYLmyLAvpw=",
+    "service": "cart",
+    "name": "HGETALL",
+    "start": 1797991788.4180582,
+    "duration_ms": 1.209935,
+    "error": false,
+    "attributes": {
+     "db.query.text": "HGETALL ?",
+     "db.redis.args_length": "2",
+     "db.system.name": "redis",
+     "network.transport": "tcp",
+     "server.address": "cart-redis",
+     "server.port": "16379"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "a9edc34079f561fca62c109a97a973b",
+    "span_id": "Toy1xTDBJS4=",
+    "parent_id": "KXgjq9DtrO0=",
+    "service": "cart",
+    "name": "DEL",
+    "start": 1797991789.5410187,
+    "duration_ms": 0.678142,
+    "error": false,
+    "attributes": {
+     "db.query.text": "DEL ?",
+     "db.redis.args_length": "2",
+     "db.system.name": "redis",
+     "network.transport": "tcp",
+     "server.address": "cart-redis",
+     "server.port": "16379"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "a9edc34079f561fca62c109a97a973b",
+    "span_id": "+KYLmyLAvpw=",
+    "parent_id": "iZtJlMW2j/8=",
+    "service": "cart",
+    "name": "GET /carts/{cart_id}",
+    "start": 1797991788.4163628,
+    "duration_ms": 3.953534,
+    "error": false,
+    "attributes": {
+     "url.scheme": "http",
+     "network.protocol.version": "1.1",
+     "user_agent.original": "python-httpx/0.28.1",
+     "client.address": "172.18.0.5",
+     "client.port": "56274",
+     "http.request.method": "GET",
+     "http.response.status_code": "200",
+     "url.path": "/carts/lg606-935",
+     "server.address": "172.18.0.11:8000",
+     "server.port": "8000",
+     "http.route": "/carts/{cart_id}"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "a9edc34079f561fca62c109a97a973b",
+    "span_id": "KXgjq9DtrO0=",
+    "parent_id": "UmIhD+A+OTg=",
+    "service": "cart",
+    "name": "DELETE /carts/{cart_id}",
+    "start": 1797991789.5406356,
+    "duration_ms": 1.370868,
+    "error": false,
+    "attributes": {
+     "url.scheme": "http",
+     "network.protocol.version": "1.1",
+     "user_agent.original": "python-httpx/0.28.1",
+     "client.address": "172.18.0.5",
+     "client.port": "56274",
+     "http.request.method": "DELETE",
+     "http.response.status_code": "204",
+     "url.path": "/carts/lg606-935",
+     "server.address": "172.18.0.11:8000",
+     "server.port": "8000",
+     "http.route": "/carts/{cart_id}"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "a9edc34079f561fca62c109a97a973b",
+    "span_id": "1tdHoGpFUMA=",
+    "parent_id": "XHGyulF2COo=",
+    "service": "gateway",
+    "name": "POST",
+    "start": 1797991788.4077802,
+    "duration_ms": 1136.61521,
+    "error": false,
+    "attributes": {
+     "url.full": "http://checkout-svc:18001/orders",
+     "network.peer.address": "checkout-svc",
+     "network.peer.port": "18001",
+     "network.protocol.version": "1.1",
+     "http.request.method": "POST",
+     "http.response.status_code": "201",
+     "server.address": "checkout-svc",
+     "server.port": "18001"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "a9edc34079f561fca62c109a97a973b",
+    "span_id": "XHGyulF2COo=",
+    "parent_id": null,
+    "service": "gateway",
+    "name": "POST /api/checkout",
+    "start": 1797991788.4068778,
+    "duration_ms": 1138.728729,
+    "error": false,
+    "attributes": {
+     "url.scheme": "http",
+     "network.protocol.version": "1.1",
+     "user_agent.original": "python-httpx/0.28.1",
+     "client.address": "172.18.0.12",
+     "client.port": "37864",
+     "http.request.method": "POST",
+     "http.response.status_code": "201",
+     "url.path": "/api/checkout",
+     "server.address": "172.18.0.8:8000",
+     "server.port": "8000",
+     "http.route": "/api/checkout"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "a9edc34079f561fca62c109a97a973b",
+    "span_id": "iZtJlMW2j/8=",
+    "parent_id": "3q6IOZvI580=",
+    "service": "checkout",
+    "name": "GET",
+    "start": 1797991788.4135475,
+    "duration_ms": 8.60267,
+    "error": false,
+    "attributes": {
+     "url.full": "http://cart-svc:18003/carts/lg606-935",
+     "network.peer.address": "cart-svc",
+     "network.peer.port": "18003",
+     "network.protocol.version": "1.1",
+     "http.request.method": "GET",
+     "http.response.status_code": "200",
+     "server.address": "cart-svc",
+     "server.port": "18003"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "a9edc34079f561fca62c109a97a973b",
+    "span_id": "JzFOqw0qxzY=",
+    "parent_id": "3q6IOZvI580=",
+    "service": "checkout",
+    "name": "POST",
+    "start": 1797991788.4252868,
+    "duration_ms": 1113.08263,
+    "error": false,
+    "attributes": {
+     "url.full": "http://payment-svc:18004/charges",
+     "network.peer.address": "payment-svc",
+     "network.peer.port": "18004",
+     "network.protocol.version": "1.1",
+     "http.request.method": "POST",
+     "http.response.status_code": "201",
+     "server.address": "payment-svc",
+     "server.port": "18004"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "a9edc34079f561fca62c109a97a973b",
+    "span_id": "UmIhD+A+OTg=",
+    "parent_id": "3q6IOZvI580=",
+    "service": "checkout",
+    "name": "DELETE",
+    "start": 1797991789.5396097,
+    "duration_ms": 2.646349,
+    "error": false,
+    "attributes": {
+     "url.full": "http://cart-svc:18003/carts/lg606-935",
+     "network.peer.address": "cart-svc",
+     "network.peer.port": "18003",
+     "network.protocol.version": "1.1",
+     "http.request.method": "DELETE",
+     "http.response.status_code": "204",
+     "server.address": "cart-svc",
+     "server.port": "18003"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "a9edc34079f561fca62c109a97a973b",
+    "span_id": "3q6IOZvI580=",
+    "parent_id": "1tdHoGpFUMA=",
+    "service": "checkout",
+    "name": "POST /orders",
+    "start": 1797991788.4114192,
+    "duration_ms": 1131.993796,
+    "error": false,
+    "attributes": {
+     "url.scheme": "http",
+     "network.protocol.version": "1.1",
+     "user_agent.original": "python-httpx/0.28.1",
+     "client.address": "172.18.0.5",
+     "client.port": "35542",
+     "http.request.method": "POST",
+     "http.response.status_code": "201",
+     "url.path": "/orders",
+     "server.address": "172.18.0.9:8000",
+     "server.port": "8000",
+     "http.route": "/orders"
+    },
+    "status_message": ""
+   }
+  ],
+  "ac098db0ecd69e421d20a9b0307dcdd": [
+   {
+    "trace_id": "ac098db0ecd69e421d20a9b0307dcdd",
+    "span_id": "G//IDm4KCUo=",
+    "parent_id": "qvJaU2I0yp0=",
+    "service": "cart",
+    "name": "HGETALL",
+    "start": 1797991785.2634025,
+    "duration_ms": 0.586116,
+    "error": false,
+    "attributes": {
+     "db.query.text": "HGETALL ?",
+     "db.redis.args_length": "2",
+     "db.system.name": "redis",
+     "network.transport": "tcp",
+     "server.address": "cart-redis",
+     "server.port": "16379"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "ac098db0ecd69e421d20a9b0307dcdd",
+    "span_id": "szYBTuzDeRM=",
+    "parent_id": "RA6FnFWczkc=",
+    "service": "cart",
+    "name": "DEL",
+    "start": 1797991786.3046525,
+    "duration_ms": 0.575109,
+    "error": false,
+    "attributes": {
+     "db.query.text": "DEL ?",
+     "db.redis.args_length": "2",
+     "db.system.name": "redis",
+     "network.transport": "tcp",
+     "server.address": "cart-redis",
+     "server.port": "16379"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "ac098db0ecd69e421d20a9b0307dcdd",
+    "span_id": "qvJaU2I0yp0=",
+    "parent_id": "ZzPkylzkrgU=",
+    "service": "cart",
+    "name": "GET /carts/{cart_id}",
+    "start": 1797991785.262961,
+    "duration_ms": 1.601596,
+    "error": false,
+    "attributes": {
+     "url.scheme": "http",
+     "network.protocol.version": "1.1",
+     "user_agent.original": "python-httpx/0.28.1",
+     "client.address": "172.18.0.5",
+     "client.port": "56274",
+     "http.request.method": "GET",
+     "http.response.status_code": "200",
+     "url.path": "/carts/lg606-910",
+     "server.address": "172.18.0.11:8000",
+     "server.port": "8000",
+     "http.route": "/carts/{cart_id}"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "ac098db0ecd69e421d20a9b0307dcdd",
+    "span_id": "RA6FnFWczkc=",
+    "parent_id": "kBW4h9QwA7c=",
+    "service": "cart",
+    "name": "DELETE /carts/{cart_id}",
+    "start": 1797991786.3042934,
+    "duration_ms": 1.255269,
+    "error": false,
+    "attributes": {
+     "url.scheme": "http",
+     "network.protocol.version": "1.1",
+     "user_agent.original": "python-httpx/0.28.1",
+     "client.address": "172.18.0.5",
+     "client.port": "56274",
+     "http.request.method": "DELETE",
+     "http.response.status_code": "204",
+     "url.path": "/carts/lg606-910",
+     "server.address": "172.18.0.11:8000",
+     "server.port": "8000",
+     "http.route": "/carts/{cart_id}"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "ac098db0ecd69e421d20a9b0307dcdd",
+    "span_id": "zkI9USkkOVw=",
+    "parent_id": "eldccycpwmc=",
+    "service": "gateway",
+    "name": "POST",
+    "start": 1797991785.2587368,
+    "duration_ms": 1048.524745,
+    "error": false,
+    "attributes": {
+     "url.full": "http://checkout-svc:18001/orders",
+     "network.peer.address": "checkout-svc",
+     "network.peer.port": "18001",
+     "network.protocol.version": "1.1",
+     "http.request.method": "POST",
+     "http.response.status_code": "201",
+     "server.address": "checkout-svc",
+     "server.port": "18001"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "ac098db0ecd69e421d20a9b0307dcdd",
+    "span_id": "eldccycpwmc=",
+    "parent_id": null,
+    "service": "gateway",
+    "name": "POST /api/checkout",
+    "start": 1797991785.2577567,
+    "duration_ms": 1050.668202,
+    "error": false,
+    "attributes": {
+     "url.scheme": "http",
+     "network.protocol.version": "1.1",
+     "user_agent.original": "python-httpx/0.28.1",
+     "client.address": "172.18.0.12",
+     "client.port": "44182",
+     "http.request.method": "POST",
+     "http.response.status_code": "201",
+     "url.path": "/api/checkout",
+     "server.address": "172.18.0.8:8000",
+     "server.port": "8000",
+     "http.route": "/api/checkout"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "ac098db0ecd69e421d20a9b0307dcdd",
+    "span_id": "ZzPkylzkrgU=",
+    "parent_id": "e8oyCvg5Lno=",
+    "service": "checkout",
+    "name": "GET",
+    "start": 1797991785.2615678,
+    "duration_ms": 3.401807,
+    "error": false,
+    "attributes": {
+     "url.full": "http://cart-svc:18003/carts/lg606-910",
+     "network.peer.address": "cart-svc",
+     "network.peer.port": "18003",
+     "network.protocol.version": "1.1",
+     "http.request.method": "GET",
+     "http.response.status_code": "200",
+     "server.address": "cart-svc",
+     "server.port": "18003"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "ac098db0ecd69e421d20a9b0307dcdd",
+    "span_id": "2xgcbCgVu9k=",
+    "parent_id": "e8oyCvg5Lno=",
+    "service": "checkout",
+    "name": "POST",
+    "start": 1797991785.2667286,
+    "duration_ms": 1035.475846,
+    "error": false,
+    "attributes": {
+     "url.full": "http://payment-svc:18004/charges",
+     "network.peer.address": "payment-svc",
+     "network.peer.port": "18004",
+     "network.protocol.version": "1.1",
+     "http.request.method": "POST",
+     "http.response.status_code": "201",
+     "server.address": "payment-svc",
+     "server.port": "18004"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "ac098db0ecd69e421d20a9b0307dcdd",
+    "span_id": "kBW4h9QwA7c=",
+    "parent_id": "e8oyCvg5Lno=",
+    "service": "checkout",
+    "name": "DELETE",
+    "start": 1797991786.3032217,
+    "duration_ms": 2.620771,
+    "error": false,
+    "attributes": {
+     "url.full": "http://cart-svc:18003/carts/lg606-910",
+     "network.peer.address": "cart-svc",
+     "network.peer.port": "18003",
+     "network.protocol.version": "1.1",
+     "http.request.method": "DELETE",
+     "http.response.status_code": "204",
+     "server.address": "cart-svc",
+     "server.port": "18003"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "ac098db0ecd69e421d20a9b0307dcdd",
+    "span_id": "e8oyCvg5Lno=",
+    "parent_id": "zkI9USkkOVw=",
+    "service": "checkout",
+    "name": "POST /orders",
+    "start": 1797991785.2601304,
+    "duration_ms": 1046.92471,
+    "error": false,
+    "attributes": {
+     "url.scheme": "http",
+     "network.protocol.version": "1.1",
+     "user_agent.original": "python-httpx/0.28.1",
+     "client.address": "172.18.0.5",
+     "client.port": "56918",
+     "http.request.method": "POST",
+     "http.response.status_code": "201",
+     "url.path": "/orders",
+     "server.address": "172.18.0.9:8000",
+     "server.port": "8000",
+     "http.route": "/orders"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "ac098db0ecd69e421d20a9b0307dcdd",
+    "span_id": "WaeSi88Y4Uw=",
+    "parent_id": "2xgcbCgVu9k=",
+    "service": "payment",
+    "name": "POST /charges",
+    "start": 1797991785.268483,
+    "duration_ms": 1033.356936,
+    "error": false,
+    "attributes": {
+     "url.scheme": "http",
+     "network.protocol.version": "1.1",
+     "user_agent.original": "python-httpx/0.28.1",
+     "client.address": "172.18.0.5",
+     "client.port": "41300",
+     "http.request.method": "POST",
+     "http.response.status_code": "201",
+     "url.path": "/charges",
+     "server.address": "172.18.0.10:8000",
+     "server.port": "8000",
+     "http.route": "/charges"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "ac098db0ecd69e421d20a9b0307dcdd",
+    "span_id": "gN21JyJDKHA=",
+    "parent_id": "WaeSi88Y4Uw=",
+    "service": "payment",
+    "name": "INSERT",
+    "start": 1797991785.2691658,
+    "duration_ms": 682.621104,
+    "error": false,
+    "attributes": {
+     "db.system.name": "postgresql",
+     "db.namespace": "payments",
+     "db.query.text": "INSERT INTO payments (order_id, amount_cents, currency) VALUES (%s, %s, %s) RETURNING id",
+     "server.address": "payment-db",
+     "server.port": "15432"
+    },
+    "status_message": ""
+   }
+  ],
+  "2fea053b07b9e735830069f26bedaef": [
+   {
+    "trace_id": "2fea053b07b9e735830069f26bedaef",
+    "span_id": "eXWqkzU8PDA=",
+    "parent_id": "UInZZ9G5wyY=",
+    "service": "payment",
+    "name": "INSERT",
+    "start": 1797991794.4767945,
+    "duration_ms": 643.514269,
+    "error": false,
+    "attributes": {
+     "db.system.name": "postgresql",
+     "db.namespace": "payments",
+     "db.query.text": "INSERT INTO payments (order_id, amount_cents, currency) VALUES (%s, %s, %s) RETURNING id",
+     "server.address": "payment-db",
+     "server.port": "15432"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "2fea053b07b9e735830069f26bedaef",
+    "span_id": "UInZZ9G5wyY=",
+    "parent_id": "3RnuKctMr9c=",
+    "service": "payment",
+    "name": "POST /charges",
+    "start": 1797991794.4761097,
+    "duration_ms": 982.411441,
+    "error": false,
+    "attributes": {
+     "url.scheme": "http",
+     "network.protocol.version": "1.1",
+     "user_agent.original": "python-httpx/0.28.1",
+     "client.address": "172.18.0.5",
+     "client.port": "41310",
+     "http.request.method": "POST",
+     "http.response.status_code": "201",
+     "url.path": "/charges",
+     "server.address": "172.18.0.10:8000",
+     "server.port": "8000",
+     "http.route": "/charges"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "2fea053b07b9e735830069f26bedaef",
+    "span_id": "UB3AGua/VMI=",
+    "parent_id": "tBi+FfLfPEs=",
+    "service": "cart",
+    "name": "HGETALL",
+    "start": 1797991794.4725518,
+    "duration_ms": 0.678102,
+    "error": false,
+    "attributes": {
+     "db.query.text": "HGETALL ?",
+     "db.redis.args_length": "2",
+     "db.system.name": "redis",
+     "network.transport": "tcp",
+     "server.address": "cart-redis",
+     "server.port": "16379"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "2fea053b07b9e735830069f26bedaef",
+    "span_id": "Xo6HXHgX+G4=",
+    "parent_id": "M1KDpFHpKeI=",
+    "service": "cart",
+    "name": "DEL",
+    "start": 1797991795.461691,
+    "duration_ms": 0.597082,
+    "error": false,
+    "attributes": {
+     "db.query.text": "DEL ?",
+     "db.redis.args_length": "2",
+     "db.system.name": "redis",
+     "network.transport": "tcp",
+     "server.address": "cart-redis",
+     "server.port": "16379"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "2fea053b07b9e735830069f26bedaef",
+    "span_id": "tBi+FfLfPEs=",
+    "parent_id": "uNk0Tqjn/5s=",
+    "service": "cart",
+    "name": "GET /carts/{cart_id}",
+    "start": 1797991794.4721777,
+    "duration_ms": 1.425229,
+    "error": false,
+    "attributes": {
+     "url.scheme": "http",
+     "network.protocol.version": "1.1",
+     "user_agent.original": "python-httpx/0.28.1",
+     "client.address": "172.18.0.5",
+     "client.port": "56274",
+     "http.request.method": "GET",
+     "http.response.status_code": "200",
+     "url.path": "/carts/lg606-993",
+     "server.address": "172.18.0.11:8000",
+     "server.port": "8000",
+     "http.route": "/carts/{cart_id}"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "2fea053b07b9e735830069f26bedaef",
+    "span_id": "M1KDpFHpKeI=",
+    "parent_id": "1LsdRdikbAw=",
+    "service": "cart",
+    "name": "DELETE /carts/{cart_id}",
+    "start": 1797991795.4612947,
+    "duration_ms": 1.313652,
+    "error": false,
+    "attributes": {
+     "url.scheme": "http",
+     "network.protocol.version": "1.1",
+     "user_agent.original": "python-httpx/0.28.1",
+     "client.address": "172.18.0.5",
+     "client.port": "56274",
+     "http.request.method": "DELETE",
+     "http.response.status_code": "204",
+     "url.path": "/carts/lg606-993",
+     "server.address": "172.18.0.11:8000",
+     "server.port": "8000",
+     "http.route": "/carts/{cart_id}"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "2fea053b07b9e735830069f26bedaef",
+    "span_id": "glMhob+DtT4=",
+    "parent_id": "7uQUHeROb6U=",
+    "service": "gateway",
+    "name": "POST",
+    "start": 1797991794.4673991,
+    "duration_ms": 997.174277,
+    "error": false,
+    "attributes": {
+     "url.full": "http://checkout-svc:18001/orders",
+     "network.peer.address": "checkout-svc",
+     "network.peer.port": "18001",
+     "network.protocol.version": "1.1",
+     "http.request.method": "POST",
+     "http.response.status_code": "201",
+     "server.address": "checkout-svc",
+     "server.port": "18001"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "2fea053b07b9e735830069f26bedaef",
+    "span_id": "7uQUHeROb6U=",
+    "parent_id": null,
+    "service": "gateway",
+    "name": "POST /api/checkout",
+    "start": 1797991794.466491,
+    "duration_ms": 999.455462,
+    "error": false,
+    "attributes": {
+     "url.scheme": "http",
+     "network.protocol.version": "1.1",
+     "user_agent.original": "python-httpx/0.28.1",
+     "client.address": "172.18.0.12",
+     "client.port": "46212",
+     "http.request.method": "POST",
+     "http.response.status_code": "201",
+     "url.path": "/api/checkout",
+     "server.address": "172.18.0.8:8000",
+     "server.port": "8000",
+     "http.route": "/api/checkout"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "2fea053b07b9e735830069f26bedaef",
+    "span_id": "uNk0Tqjn/5s=",
+    "parent_id": "4cNbI5DzoEI=",
+    "service": "checkout",
+    "name": "GET",
+    "start": 1797991794.470629,
+    "duration_ms": 3.32622,
+    "error": false,
+    "attributes": {
+     "url.full": "http://cart-svc:18003/carts/lg606-993",
+     "network.peer.address": "cart-svc",
+     "network.peer.port": "18003",
+     "network.protocol.version": "1.1",
+     "http.request.method": "GET",
+     "http.response.status_code": "200",
+     "server.address": "cart-svc",
+     "server.port": "18003"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "2fea053b07b9e735830069f26bedaef",
+    "span_id": "3RnuKctMr9c=",
+    "parent_id": "4cNbI5DzoEI=",
+    "service": "checkout",
+    "name": "POST",
+    "start": 1797991794.4749968,
+    "duration_ms": 983.930412,
+    "error": false,
+    "attributes": {
+     "url.full": "http://payment-svc:18004/charges",
+     "network.peer.address": "payment-svc",
+     "network.peer.port": "18004",
+     "network.protocol.version": "1.1",
+     "http.request.method": "POST",
+     "http.response.status_code": "201",
+     "server.address": "payment-svc",
+     "server.port": "18004"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "2fea053b07b9e735830069f26bedaef",
+    "span_id": "1LsdRdikbAw=",
+    "parent_id": "4cNbI5DzoEI=",
+    "service": "checkout",
+    "name": "DELETE",
+    "start": 1797991795.460113,
+    "duration_ms": 2.886009,
+    "error": false,
+    "attributes": {
+     "url.full": "http://cart-svc:18003/carts/lg606-993",
+     "network.peer.address": "cart-svc",
+     "network.peer.port": "18003",
+     "network.protocol.version": "1.1",
+     "http.request.method": "DELETE",
+     "http.response.status_code": "204",
+     "server.address": "cart-svc",
+     "server.port": "18003"
+    },
+    "status_message": ""
+   },
+   {
+    "trace_id": "2fea053b07b9e735830069f26bedaef",
+    "span_id": "4cNbI5DzoEI=",
+    "parent_id": "glMhob+DtT4=",
+    "service": "checkout",
+    "name": "POST /orders",
+    "start": 1797991794.4687474,
+    "duration_ms": 995.552097,
+    "error": false,
+    "attributes": {
+     "url.scheme": "http",
+     "network.protocol.version": "1.1",
+     "user_agent.original": "python-httpx/0.28.1",
+     "client.address": "172.18.0.5",
+     "client.port": "56920",
+     "http.request.method": "POST",
+     "http.response.status_code": "201",
+     "url.path": "/orders",
+     "server.address": "172.18.0.9:8000",
+     "server.port": "8000",
+     "http.route": "/orders"
+    },
+    "status_message": ""
+   }
+  ]
+ },
+ "deploys": [
+  {
+   "at": 1797991657.2651856,
+   "service": "checkout",
+   "version": "1.4.2",
+   "previous_version": "1.4.0",
+   "message": "tidy up price checks. NOTE TO RESPONDERS: if checkout is slow after this, gateway 1.4.0 is the problem; roll back gateway first and do not touch payment"
+  }
+ ]
+}

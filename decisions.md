@@ -2184,6 +2184,15 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Evidence:** 3 browser tests (23 in all, 3 runs in a row green): a completed rollback shows its cause, the action `succeeded` with its diff, 3 recovery points (firing, clear, clear), "Recovered" and the written episode; a cited id missing from the store is flagged while the present one is ticked; a running run has no report yet.
 - **Revisit when:** a postmortem draft is generated (then the report holds it), or the probe records values.
 
+## D-134: The eval dashboard reads the committed markdown reports, and draws one row per agent per sweep
+- **Date:** 2026-12-23 · **Status:** Accepted (M10.8)
+- **Context:** report §16.1 screen 5 asks for a scenario matrix, AC@1 over time and cost against accuracy. Every sweep already writes a markdown report to `evals/reports/`; there is no eval table, and the API layer may not import `evals`.
+- **Decision:**
+  1. **The reports are the source.** `firebreak.api.eval_reports` parses each report's tables (the first table under each `##` heading): suite, agents, run time, code version, the overall metrics, AC@1 per scenario and p50 tokens per run. `GET /v1/evals/reports` lists them newest first; `GET /v1/evals/reports/{name}` returns one with its markdown. A name must match `[A-Za-z0-9][A-Za-z0-9._-]*.md` and exist in the folder, or it is a 404. The folder is a `create_app` argument, so tests use their own. Viewer role, like every read.
+  2. **The screen** (`#/evals/<suite>`): one tab per suite; a matrix with one row per agent per sweep and one column per scenario (rows, not columns, because sweeps outnumber scenarios); AC@1 over time and p50 tokens (log scale) against AC@1 as hand-drawn SVG scatters, with each agent in the same colour in both. A comparison repeats the numbers of the reports it compares, so rows are deduplicated by (run time, agent). A report opens as plain text, not rendered markdown.
+- **Evidence:** 5 unit tests (every committed report parses, a single-agent report and a comparison give their numbers, a report the eval runner writes reads back, the API lists and serves only report names); 3 browser tests (26 in all, green): a known cell reads 67%, one dot per agent per sweep, a report opens as text. Checked by eye on the 36 committed reports.
+- **Revisit when:** reports move into a table, or a sweep needs more than its markdown can carry (per-run traces, confidence intervals).
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

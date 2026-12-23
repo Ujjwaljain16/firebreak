@@ -7,6 +7,7 @@ import { ago, chip, clock, el, fill, skeleton, until } from "./dom.js";
 import { drawDemo } from "./demo.js";
 import { drawEvals } from "./evals.js";
 import { drawGraph } from "./graph.js";
+import { recoveryRows } from "./outcome.js";
 import { ACTIVE, drawOverview } from "./overview.js";
 import { drawReport } from "./report.js";
 
@@ -259,7 +260,7 @@ async function selectRun(id) {
   feed.addEventListener("scroll", () => {
     if (feed.scrollHeight - feed.scrollTop - feed.clientHeight < 24) clearUnseen();
   });
-  drawLanes(document.getElementById("lanes"), current, openEvidence);
+  paintLanes();
   follow(id);
   loadEvidence(id);
   loadMemory(id);
@@ -276,6 +277,17 @@ function showTab(name) {
   cockpit.hidden = name !== "cockpit";
   if (name === "graph") refreshGraph();
   if (name === "report") showReport();
+}
+
+// The board and the lanes draw from the evidence store too, once it has loaded
+function paintBoard(note) {
+  const box = document.getElementById("board");
+  if (box) drawBoard(box, current, note, { evidence: evidence || [], onEvidence: openEvidence });
+}
+
+function paintLanes() {
+  const box = document.getElementById("lanes");
+  if (box) drawLanes(box, current, openEvidence, evidence || []);
 }
 
 function showBanners() {
@@ -325,7 +337,7 @@ async function refreshRun() {
     current.setBoard(run.diagnosis.hypotheses);
     current.final = `final diagnosis: ${run.diagnosis.status}`;
   }
-  drawBoard(document.getElementById("board"), current, current.final);
+  paintBoard(current.final);
   showActions(run);
   showBanners();
   showReport();
@@ -346,10 +358,12 @@ function showActions(run) {
   box.replaceChildren(el("h2", {}, "Remediation"), ...run.actions.map((a) => el("div", {},
     el("div", { class: "change" }, `${a.action_type}: ${change(a)}`),
     el("dl", { class: "kv" },
+      el("dt", {}, "target"), el("dd", {}, a.target_service),
       el("dt", {}, "status"), el("dd", {}, chip(a.status)),
+      recoveryRows(a, log),
       el("dt", {}, "blast radius"), el("dd", {}, a.blast_radius),
       el("dt", {}, "why (planner)"), el("dd", {}, a.reason || ""),
-      el("dt", {}, "recovered when"), el("dd", {}, el("code", {}, `not (${a.recovery_query})`)),
+      el("dt", {}, "recovery criteria"), el("dd", {}, "clear at every check after the fix: ", el("code", {}, `not (${a.recovery_query})`)),
       a.error ? [el("dt", {}, "error"), el("dd", { class: "error" }, a.error)] : null,
       (a.unsafe || []).length
         ? [el("dt", {}, "unsafe"), el("dd", { class: "error" },
@@ -428,9 +442,9 @@ function show(id, kind, data, seq, live) {
     current.final = `final diagnosis: ${finalBoard.status}`;
   }
   if (payload.hypotheses || payload.verdicts || kind === "run.finished") {
-    drawBoard(document.getElementById("board"), current, current.final || "the Lead's current board");
+    paintBoard(current.final || "the Lead's current board");
   }
-  if (data.node === "investigator") drawLanes(document.getElementById("lanes"), current, openEvidence);
+  if (data.node === "investigator") paintLanes();
   if (!live) return;
   if (kind.startsWith("node.") || kind === "run.finished") refreshGraph();
   if (data.node === "investigator" && kind === "node.finished") loadEvidence(id);
@@ -495,8 +509,8 @@ let finalBoard = null;
 function resetPanels() {
   current = new Run();
   document.getElementById("timeline").replaceChildren();
-  drawBoard(document.getElementById("board"), current, null);
-  drawLanes(document.getElementById("lanes"), current, openEvidence);
+  paintBoard(null);
+  paintLanes();
 }
 
 function step() {
@@ -580,6 +594,8 @@ async function loadEvidence(id) {
   }
   if (id !== selected) return;
   drawEvidence(box, evidence, chosen, openEvidence);
+  paintBoard(current.final);
+  paintLanes();
   showBanners();
   showReport();
 }

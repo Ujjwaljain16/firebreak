@@ -238,3 +238,9 @@ nav.top a[aria-current="page"] { color: var(--ink); box-shadow: inset 0 -2px 0 v
   .scroll, table.data { display: block; overflow-x: auto; }
   input[type=text], input[type=password] { min-width: 0; width: 100%; }
 }
+/* Verification apart from confidence; execution apart from recovery (M10d) */
+.reasons { margin: var(--space-1) 0 0; padding-left: var(--space-4); font-size: var(--text-sm); color: var(--muted); }
+details.compare, details.calls { margin-top: var(--space-2); font-size: var(--text-sm); }
+details summary { cursor: pointer; color: var(--accent); }
+.call { margin-top: var(--space-1); }
+.rec-verified { color: var(--ok); } .rec-failed { color: var(--bad); } .rec-pending { color: var(--recover); } .rec-none { color: var(--muted); }

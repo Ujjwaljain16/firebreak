@@ -3,7 +3,7 @@ import { api, events, signIn, signedIn, whenSignedOut } from "./api.js";
 import { approvalCard, change, drawInbox } from "./approvals.js";
 import { banners } from "./banners.js";
 import { Run, drawBoard, drawCost, drawEvidence, drawLanes } from "./cockpit.js";
-import { ago, chip, clock, el, fill, until } from "./dom.js";
+import { ago, chip, clock, el, fill, skeleton, until } from "./dom.js";
 import { drawDemo } from "./demo.js";
 import { drawEvals } from "./evals.js";
 import { drawGraph } from "./graph.js";
@@ -38,15 +38,26 @@ function render() {
     app.append(el("section", { id: "login" }, el("h2", {}, "Sign in"), form));
     return;
   }
-  app.append(el("main", {}, el("div", { id: "side" }, filterBar(), el("div", { id: "runs" })), el("div", { id: "detail" },
+  app.append(el("main", {}, el("div", { id: "side", role: "region", "aria-label": "Runs" }, filterBar(), el("div", { id: "runs", "aria-busy": "true" }, skeleton(4))), el("div", { id: "detail", tabindex: "-1" },
     el("p", { class: "empty" }, "Pick a run on the left."))));
   // Without knowing the role, the page still reads; it just offers no decisions
   api("/v1/me").catch(() => ({ role: "unknown", may_decide: false }))
     .then((found) => { me = found; route(); });
 }
 
+function markPage() {
+  const landing = ["", "#/", "#/overview", "#/demo"].includes(location.hash);
+  // On a narrow screen the run list only shows on the pages that are lists themselves
+  document.querySelector("main")?.classList.toggle("detail-only", !landing);
+  for (const a of document.querySelectorAll("nav.top a")) {
+    const here = a.getAttribute("href") === location.hash || (a.getAttribute("href") === "#/overview" && ["", "#/"].includes(location.hash));
+    if (here) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  }
+}
+
 function route() {
   if (!signedIn() || !document.getElementById("detail") || !me) return;
+  markPage();
   const evalsRoute = location.hash.match(/^#\/evals(?:\/([^/]+))?$/);
   if (evalsRoute) {
     selected = null;
@@ -101,7 +112,11 @@ function keep(run) {
 function drawRuns() {
   const list = document.getElementById("runs");
   if (!list) return;
+  list.removeAttribute("aria-busy");
   const shown = allRuns.filter(keep);
+  // The list is refreshed every few seconds: keep the reader's place and focus through it
+  const focused = document.activeElement && document.activeElement.closest("#runs") ? document.activeElement.dataset.run : null;
+  const place = list.parentElement.scrollTop;
   list.replaceChildren(...shown.map((run) => el("a", {
     class: `run${run.id === selected ? " selected" : ""}`, "data-run": run.id,
     href: `#/runs/${encodeURIComponent(run.id)}`,
@@ -116,10 +131,13 @@ function drawRuns() {
   )));
   if (!allRuns.length) list.append(el("p", { class: "muted pad" }, "No runs yet."));
   else if (!shown.length) list.append(el("p", { class: "muted pad" }, "No run matches the filter."));
+  list.parentElement.scrollTop = place;
+  if (focused) list.querySelector(`[data-run="${CSS.escape(focused)}"]`)?.focus();
 }
 
 async function showLanding(demo) {
   const detail = document.getElementById("detail");
+  detail.replaceChildren(skeleton(5));
   try {
     const [{ approvals }, { runs }] = await Promise.all([api("/v1/approvals?status=pending"), api("/v1/runs?limit=60")]);
     // The person may have moved on while the requests ran
@@ -193,6 +211,7 @@ async function selectRun(id) {
   selected = id;
   if (stream) stream.abort();
   current = new Run();
+  clearUnseen();
   if (replaying) clearTimeout(replaying.timer);
   replaying = null;
   log = [];
@@ -204,7 +223,7 @@ async function selectRun(id) {
   const detail = document.getElementById("detail");
   const link = `#/runs/${encodeURIComponent(id)}`;
   detail.replaceChildren(
-    el("div", { id: "banners" }),
+    el("div", { id: "banners", role: "status", "aria-live": "polite" }),
     el("div", { id: "approval-slot" }),
     el("nav", { class: "tabs" },
       el("a", { href: link, "data-tab": "cockpit" }, "Cockpit"),
@@ -221,13 +240,14 @@ async function selectRun(id) {
         el("section", { id: "actions" }, el("h2", {}, "Remediation"), el("p", { class: "muted" }, "None proposed."))),
       el("div", {},
         el("section", { id: "lanes" }, el("h2", {}, "Investigations")),
-        el("section", {}, el("h2", {}, "Timeline"),
+        el("section", {}, el("h2", {}, "Timeline ", el("span", { id: "connection", class: "conn", role: "status" })),
           el("div", { id: "player", class: "actions-row" }),
-          el("p", { id: "stream-status", class: "muted" }),
-          el("ul", { id: "timeline" }))),
+          el("p", { id: "stream-status", class: "muted", "aria-live": "polite" }),
+          el("button", { id: "timeline-new", class: "pill", hidden: "", onclick: jumpToNewest }),
+          el("ul", { id: "timeline", tabindex: "0", "aria-label": "Run events" }))),
       el("div", {},
-        el("section", { id: "evidence" }, el("h2", {}, "Evidence"), el("p", { class: "muted" }, "Loading…")))),
-    el("section", { id: "memory" }, el("h2", {}, "Memory"), el("p", { class: "muted" }, "Loading…")),
+        el("section", { id: "evidence" }, el("h2", {}, "Evidence"), skeleton(3)))),
+    el("section", { id: "memory" }, el("h2", {}, "Memory"), skeleton(2)),
   );
   try {
     await refreshRun();
@@ -235,6 +255,10 @@ async function selectRun(id) {
     detail.replaceChildren(el("p", { class: "error" }, String(err.message)));
     return;
   }
+  const feed = document.getElementById("timeline");
+  feed.addEventListener("scroll", () => {
+    if (feed.scrollHeight - feed.scrollTop - feed.clientHeight < 24) clearUnseen();
+  });
   drawLanes(document.getElementById("lanes"), current, openEvidence);
   follow(id);
   loadEvidence(id);
@@ -355,16 +379,49 @@ function describe(kind, payload) {
   return "";
 }
 
+let unseen = 0;
+
+function noteUnseen() {
+  unseen += 1;
+  const pill = document.getElementById("timeline-new");
+  if (!pill) return;
+  pill.hidden = false;
+  pill.textContent = `↓ ${unseen} new event${unseen === 1 ? "" : "s"}`;
+}
+
+function jumpToNewest() {
+  const timeline = document.getElementById("timeline");
+  timeline.scrollTop = timeline.scrollHeight;
+  clearUnseen();
+}
+
+function clearUnseen() {
+  unseen = 0;
+  const pill = document.getElementById("timeline-new");
+  if (pill) pill.hidden = true;
+}
+
+// The live stream's state, in words and not by colour alone
+function setConnection(state, text) {
+  const chip = document.getElementById("connection");
+  if (!chip) return;
+  chip.className = `conn c-${state}`;
+  chip.textContent = text;
+}
+
 // One event onto the page. `live` events also refresh what the API holds (the run, its
 // evidence); a replay only redraws from the events themselves.
 function show(id, kind, data, seq, live) {
   const timeline = document.getElementById("timeline");
   const payload = data.payload || {};
+  // Follow the newest event only while the reader is at the bottom; otherwise leave them be
+  const atBottom = timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 24;
   timeline.append(el("li", { "data-seq": String(seq) },
     el("span", { class: "t" }, clock(data.at)),
     el("span", {}, el("span", { class: "k" }, data.node ? `${kind} · ${data.node}` : kind),
       " ", el("span", { class: "d" }, describe(kind, payload)))));
-  timeline.scrollTop = timeline.scrollHeight;
+  if (atBottom) timeline.scrollTop = timeline.scrollHeight;
+  else noteUnseen();
   current.apply(kind, data);
   if (kind === "run.finished" && !live && finalBoard) {
     current.setBoard(finalBoard.hypotheses);
@@ -393,6 +450,8 @@ async function follow(id) {
   const status = document.getElementById("stream-status");
   let after = 0;
   let wait = 500;
+  let lost = false;
+  setConnection("connecting", "Connecting…");
   for (;;) {
     try {
       await events(id, { after, signal: controller.signal, onEvent: (kind, data, seq) => {
@@ -400,6 +459,8 @@ async function follow(id) {
         after = seq;
         wait = 500;
         status.textContent = "";
+        if (kind === "run.finished") setConnection("ended", "Run ended");
+        else if (!replaying) setConnection("live", lost ? "Live · connection restored" : "Live");
         log.push({ kind, data, seq });
         if (!replaying) show(id, kind, data, seq, true);
         if (kind === "run.finished" && pendingReplay) {
@@ -418,6 +479,8 @@ async function follow(id) {
       if (err.name === "AbortError" || id !== selected) return;
     }
     if (id !== selected) return;
+    lost = true;
+    setConnection("lost", "Reconnecting…");
     status.textContent = `connection lost; reconnecting from event ${after}…`;
     await new Promise((resolve) => setTimeout(resolve, wait));
     wait = Math.min(wait * 2, 5000);
@@ -455,6 +518,7 @@ function step() {
 function startReplay(speed) {
   if (replaying) clearTimeout(replaying.timer);
   resetPanels();
+  setConnection("replay", "Replaying the recorded log");
   replaying = { timer: null, speed, next: 0, paused: false };
   step();
   drawPlayer();
@@ -463,6 +527,7 @@ function startReplay(speed) {
 function stopReplay() {
   if (replaying) clearTimeout(replaying.timer);
   replaying = null;
+  if (log.some((e) => e.kind === "run.finished")) setConnection("ended", "Run ended");
   drawPlayer();
 }
 
@@ -555,6 +620,21 @@ async function loadMemory(id) {
       c.playbooks.length ? el("div", { class: "verdict" },
         `playbooks: ${c.playbooks.map((p) => `${p.id} v${p.version}`).join(", ")}`) : null)));
 }
+
+// Keyboard: "/" searches, "j" and "k" move through the runs. Nothing here acts on a run.
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if (e.key === "/") {
+    const box = document.querySelector('[data-filter="text"]');
+    if (box) { e.preventDefault(); box.focus(); }
+  } else if (e.key === "j" || e.key === "k") {
+    const rows = [...document.querySelectorAll("#runs a.run")];
+    if (!rows.length) return;
+    const at = rows.indexOf(document.activeElement);
+    const next = e.key === "j" ? Math.min(at + 1, rows.length - 1) : Math.max(at - 1, 0);
+    rows[next].focus();
+  }
+});
 
 whenSignedOut(render);
 window.addEventListener("hashchange", route);

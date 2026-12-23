@@ -1759,6 +1759,32 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Evidence:** unit tests move each counter on a fresh event. DB tests cover a takeover after a lapsed lease, a finished run's outcome and duration, an action executed twice but counted once, a 90-second approval wait, queue depth by status, and `/metrics` served with the queue and no token. `poe check` clean; `poe test` 454 + 87 gym; `poe test-db` 217.
 - **Revisit when:** a run records when it was diagnosed, breakers move out of the per-run gateway, or staging needs a scrape token.
 
+## D-110: Each trace also goes out as OpenTelemetry spans, carrying names, ids and counts only
+- **Date:** 2026-12-23 · **Status:** Accepted (M8.4)
+- **Context:** D-106 keeps LangSmith as the agent-trace store and adds an OTel copy, so the harness's traces sit beside its metrics and could move to an OTel-native store later. `tracing.span()` (D-052) is the one place every investigation, model call and tool call passes through.
+- **Decision:**
+  1. **`span()` opens an OTel span around the LangSmith run**, so the two trees have the same shape by construction. The names follow the GenAI conventions:
+     - `invoke_agent <agent>` for an investigation;
+     - `chat <model>` for a model call;
+     - `execute_tool <tool>` for a tool call.
+  2. **Attributes are identifiers and counts, never content:**
+     - `gen_ai.operation.name`, `gen_ai.agent.name`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.tool.name`;
+     - `gen_ai.usage.input_tokens` and `output_tokens`;
+     - `firebreak.run`, `prompt_version`, `role` and `evidence_id`.
+
+     Prompts, messages and what a tool returned stay in LangSmith only, and a test checks that no such attribute appears. So the OTel copy can go to an ordinary trace backend without carrying telemetry or prompts out of the run.
+  3. **A tool call that came back with an error,** or a step that raised, is an error span.
+  4. **Off unless `FIREBREAK_OTEL_ENDPOINT` is set.** Then the spans go over OTLP/HTTP (`<endpoint>/v1/traces`) through a batch processor. Firebreak uses its own `TracerProvider`, not the global one, so instrumented libraries' spans don't mix in. `tracing.flush()` sends what's batched.
+  5. **The conventions are still marked Development.** Keeping them in this one module means a rename upstream is a change to one file.
+- **Alternatives considered:**
+  - **LangSmith's own OTel export.** Rejected: it would send the prompts too, and it ties the copy to LangSmith's mapping.
+  - **The global provider with auto-instrumentation.** Rejected: FastAPI and httpx spans would bury the investigation tree, and the gym's telemetry already uses that route.
+- **Evidence:**
+  - A recorded single-agent investigation makes one `invoke_agent single-agent-v1` root, with four `chat claude-session` spans and its `execute_tool` spans as children.
+  - Error spans are checked for both a raised step and a returned error, and no span is made when the variable is unset.
+  - M8.5's stack received a span over OTLP, and Tempo found it by `firebreak.run`.
+- **Revisit when:** the GenAI conventions are marked stable, or a trace store replaces LangSmith.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

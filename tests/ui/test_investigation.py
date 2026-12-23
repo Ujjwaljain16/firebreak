@@ -121,14 +121,15 @@ def test_a_fix_that_was_never_applied_has_no_recovery_to_report(page: Page, queu
     expect(page.locator('#actions [data-recovery="none"]')).to_contain_text("not applicable")
 
 
-def test_the_resolution_gives_timings_and_the_alert_before_and_after(
+def test_the_resolution_gives_timings_and_the_alert_at_the_first_and_last_check(
     page: Page, queue: Engine
 ) -> None:
     run_id = seed.completed_rollback(queue)
     page.goto(f"/#/runs/{run_id}/report")
     resolution = page.locator("#report [data-resolution]")
     expect(resolution).to_contain_text("end to end")
-    expect(resolution).to_contain_text("alert before the fix")
+    expect(resolution).to_contain_text("alert at the first check")
+    expect(resolution).not_to_contain_text("before the fix")
     expect(resolution.locator("dd").filter(has_text="firing").first).to_be_visible()
     expect(resolution.locator("dd").filter(has_text="clear").first).to_be_visible()
 

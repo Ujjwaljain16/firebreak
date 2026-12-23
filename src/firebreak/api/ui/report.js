@@ -47,8 +47,8 @@ export function drawReport(box, run, verdicts, evidence, log, onOpen) {
       ? el("dl", { class: "kv", "data-resolution": "" },
           ...done.rows.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]),
           done.decidedBy ? [el("dt", {}, "fix"), el("dd", {}, done.decidedBy)] : null,
-          done.before ? [el("dt", {}, "alert before the fix"), el("dd", {}, done.before),
-            el("dt", {}, "alert after the fix"), el("dd", {}, done.after)] : null)
+          done.before ? [el("dt", {}, "alert at the first check"), el("dd", {}, done.before),
+            el("dt", {}, "alert at the last check"), el("dd", {}, done.after)] : null)
       : el("p", { class: "muted" }, "No timing was recorded."),
     el("h3", {}, "Cause"),
     top

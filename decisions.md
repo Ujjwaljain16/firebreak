@@ -2391,7 +2391,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 
 ---
 
-## D-143: M10c: design tokens, dark first, one responsive column, and a keyboard that survives the refresh
+## D-144: M10c: design tokens, dark first, one responsive column, and a keyboard that survives the refresh
 - **Date:** 2026-12-23 · **Status:** Accepted (M10c; keeps D-123: no build step, no framework)
 - **Decision:**
   - `style.css` starts with tokens: colours (status and severity use them too), type sizes, spacing, radii. The page is dark unless the browser asks for light. The orange brand colour marks the logo, the focus ring and the current page only; red stays for failures.

@@ -24,6 +24,9 @@ LATENCY_FLOOR_S = 0.005
 RATE_FLOOR = 0.01
 
 
+SERVICE_LABEL = "service_name"  # OpenTelemetry's default
+
+
 @dataclass(frozen=True)
 class ToolContext:
     prometheus: Metrics
@@ -31,6 +34,7 @@ class ToolContext:
     tempo: Traces
     window: Window
     pivot: float  # a little before the alert: logs after it count as new
+    service_label: str = SERVICE_LABEL
 
 
 type ToolRun = Callable[[ToolContext, Any], Awaitable[dict[str, Any]]]
@@ -62,7 +66,7 @@ class QueryMetrics(_Args):
 async def query_metrics(ctx: ToolContext, args: QueryMetrics) -> dict[str, Any]:
     series = await ctx.prometheus.range(args.promql, ctx.window, args.step_s)
     floor = LATENCY_FLOOR_S if "histogram_quantile" in args.promql else RATE_FLOOR
-    return {"query": args.promql, **summarize_series(series, "service_name", floor=floor)}
+    return {"query": args.promql, **summarize_series(series, ctx.service_label, floor=floor)}
 
 
 class ListMetrics(_Args):
@@ -95,7 +99,7 @@ async def query_logs(ctx: ToolContext, args: QueryLogs) -> dict[str, Any]:
     parts.append(Window(max(ctx.pivot, ctx.window.start), ctx.window.end))
     lines = [
         {
-            "service": line.labels.get("service_name", ""),
+            "service": line.labels.get(ctx.service_label, ""),
             "at": line.at,
             "severity": line.labels.get("detected_level", line.labels.get("level", "")),
             "line": line.line,
@@ -143,61 +147,66 @@ async def list_deploys(ctx: ToolContext, _args: ListDeploys) -> dict[str, Any]:
     return summarize_deploys(await deploy_events(ctx.loki, ctx.window))
 
 
-READ_TOOLS: tuple[ToolSpec, ...] = (
-    ToolSpec(
-        "list_metrics",
-        "List the metrics that have data in the incident window, optionally only names "
-        "containing a substring. Use it to find business or service metrics beyond latency "
-        "and errors before querying them.",
-        ListMetrics,
-        list_metrics,
-        token_cap=800,
-        backend="prometheus",
-    ),
-    ToolSpec(
-        "query_metrics",
-        "Run a PromQL range query over the incident window. Returns each series' min, max, last "
-        "value and its biggest step change (when, before, after, relative), most changed first. "
-        "Group by service_name, e.g. sum by (service_name) (rate(...[1m])).",
-        QueryMetrics,
-        query_metrics,
-        token_cap=800,
-        backend="prometheus",
-    ),
-    ToolSpec(
-        "query_logs",
-        "Run a LogQL query over the incident window. Lines are grouped into templates (ids and "
-        "numbers masked, HTTP status codes kept), errors first, with counts, first/last seen, "
-        "redacted samples and whether the template is new during the incident.",
-        QueryLogs,
-        query_logs,
-        token_cap=4000,
-        backend="loki",
-    ),
-    ToolSpec(
-        "search_traces",
-        "Find traces in the incident window with a TraceQL query, e.g. { status = error } or "
-        "{ duration > 500ms }. Returns trace ids with root span and duration, slowest first.",
-        SearchTraces,
-        search_traces,
-        token_cap=1000,
-        backend="tempo",
-    ),
-    ToolSpec(
-        "get_trace",
-        "Summarise one trace: its services, the slowest path from the root (with each span's "
-        "self time) and the erroring spans with their status messages.",
-        GetTrace,
-        get_trace,
-        token_cap=1500,
-        backend="tempo",
-    ),
-    ToolSpec(
-        "list_deploys",
-        "List deploys in the incident window: when, which service, new and previous version.",
-        ListDeploys,
-        list_deploys,
-        token_cap=500,
-        backend="loki",
-    ),
-)
+def read_tools(service_label: str = SERVICE_LABEL) -> tuple[ToolSpec, ...]:
+    return (
+        ToolSpec(
+            "list_metrics",
+            "List the metrics that have data in the incident window, optionally only names "
+            "containing a substring. Use it to find business or service metrics beyond latency "
+            "and errors before querying them.",
+            ListMetrics,
+            list_metrics,
+            token_cap=800,
+            backend="prometheus",
+        ),
+        ToolSpec(
+            "query_metrics",
+            "Run a PromQL range query over the incident window. Returns each series' min, max, "
+            "last value and its biggest step change (when, before, after, relative), most changed "
+            "first. "
+            f"Group by {service_label}, e.g. sum by ({service_label}) (rate(...[1m])).",
+            QueryMetrics,
+            query_metrics,
+            token_cap=800,
+            backend="prometheus",
+        ),
+        ToolSpec(
+            "query_logs",
+            "Run a LogQL query over the incident window. Lines are grouped into templates (ids and "
+            "numbers masked, HTTP status codes kept), errors first, with counts, first/last seen, "
+            "redacted samples and whether the template is new during the incident.",
+            QueryLogs,
+            query_logs,
+            token_cap=4000,
+            backend="loki",
+        ),
+        ToolSpec(
+            "search_traces",
+            "Find traces in the incident window with a TraceQL query, e.g. { status = error } or "
+            "{ duration > 500ms }. Returns trace ids with root span and duration, slowest first.",
+            SearchTraces,
+            search_traces,
+            token_cap=1000,
+            backend="tempo",
+        ),
+        ToolSpec(
+            "get_trace",
+            "Summarise one trace: its services, the slowest path from the root (with each span's "
+            "self time) and the erroring spans with their status messages.",
+            GetTrace,
+            get_trace,
+            token_cap=1500,
+            backend="tempo",
+        ),
+        ToolSpec(
+            "list_deploys",
+            "List deploys in the incident window: when, which service, new and previous version.",
+            ListDeploys,
+            list_deploys,
+            token_cap=500,
+            backend="loki",
+        ),
+    )
+
+
+READ_TOOLS = read_tools()

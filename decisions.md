@@ -2263,24 +2263,31 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - Tempo search, which can return different traces for the same query, now returns the same ones across repeats. That is one more source of variance replays don't measure.
 - **Revisit when:** load variance is the thing being measured (use fresh gym runs, without the flag), or scenarios get per-repeat seeds.
 
-## D-138: The gym runner's wrap-up can't hang a batch: every step is bounded, and a failed run is recorded and skipped
+## D-138: A run the host slept through fails unscored, and the runner's wrap-up steps are bounded
 - **Date:** 2026-12-23 · **Status:** Accepted
-- **Context:** on 2026-12-23, gym-real's `fanout-deploy-01` fired its alert at 06:04Z, but the runner only returned at 08:08Z. Agents start after the runner returns, so the whole batch stalled for two hours. Docker's event log was empty for that window, so the step that hung is unknown. Between the alert and the return, the runner observes, stops the load, resets the gym and writes the records. Every HTTP client in those steps (Toxiproxy, the fault flags, the OTLP deploy event, Prometheus) already had a 5–10 s timeout. None of the docker calls did: `compose up --wait` waits forever on a service that never turns healthy, and `reset` makes several, including the baseline rollback after a deploy scenario. `git describe` had no timeout either.
+- **Context:**
+  - On 2026-12-23, gym-real's `fanout-deploy-01` fired its alert at 06:04Z, but the runner only returned at 08:08Z, and the batch waited for it.
+  - Windows logged the laptop going to sleep and waking at exactly those times. Nothing hung: the scenario paused with the host.
+  - A paused run is still a problem. Its observation window and its telemetry span the sleep, so its telemetry has a hole, and its score isn't comparable with other runs.
+  - Reading the runner for a hang turned up a real risk anyway. No docker call had a timeout, and a `compose up --wait` on a service that never turns healthy waits forever. `reset` makes several of them, including the baseline rollback after a deploy scenario. `git describe` had no timeout either. Every HTTP client already had a 5–10 s timeout.
 - **Decision:**
-  1. **Every docker call is killed after 180 s** (`run_docker`, `DOCKER_TIMEOUT_S`). The slowest healthy call, a `--wait` on a recreated service, takes well under a minute. This bounds the steps before the alert too. `git describe` gets 10 s.
-  2. **The wrap-up runs step by step, each with a timeout and all of it under one deadline:** 300 s for `stop_load` or `reset`, and 420 s for the two together. Each step runs on its own daemon thread, so one that never returns is abandoned instead of holding the runner and the gym lock.
-  3. **A step that overruns or fails raises `WrapUpError`, naming the step:** "gym wrap-up step 'reset' hung: still running at its 300 s timeout", or "... failed: <cause>". The run's records are still written, with `outcome: "error"`, `scored: false` and the `error`. The lock is released.
-  4. **Each step's duration is logged and kept** in `run.json` as `wrapup_s`, so the next hang names its step, and a slow one shows before it hangs.
-  5. **The `run_scenario` tool returns such a run as a record** with outcome `error`, instead of a tool error. The eval suite sees it, sends no agent to it, and moves on to the next scenario. It doesn't replay it under `--repeat-from-capture` either. The run stays in the report as unscored, and the scenario's outcomes show `error: 1`.
+  1. **A wall-clock jump fails the scenario, unscored.** The runner's waits for the alert and through observation sleep at most 5 s at a time. If one of those sleeps comes back more than 30 s late (`SUSPEND_GAP_S`), the host was suspended. The runner raises `ClockJump`, resets the gym as for any failure, and keeps nothing held for agents. The run is written with `outcome: "error"`, `scored: false`, and an `error` that says how long the pause lasted.
+  2. **Every docker call is killed after 180 s** (`run_docker`, `DOCKER_TIMEOUT_S`). The slowest healthy call, a `--wait` on a recreated service, takes well under a minute. `git describe` gets 10 s.
+  3. **The wrap-up runs step by step, each with a timeout and all of it under one deadline:** 300 s for `stop_load` or `reset`, and 420 s for the two together. Each step runs on its own daemon thread, so one that never returns is abandoned instead of holding the runner and the gym lock. A step that overruns or fails raises `WrapUpError`, naming the step. The run is written as failed and unscored, as in item 1, and the lock is released.
+  4. **Each wrap-up step's duration is logged and kept** in `run.json` as `wrapup_s`, so a slow step shows before it ever becomes a hang.
+  5. **The `run_scenario` tool returns such a run as a record**, with outcome `error`, instead of a tool error. Both cases are `RunFailed`. The eval suite sends no agent to the run, doesn't replay it under `--repeat-from-capture`, and moves on to the next scenario. The report counts it as unscored, and the scenario's outcomes show `error: 1`.
 - **Why not the other ways:**
-  - Only docker timeouts: a hang outside docker (a stuck HTTP connection pool, a fake step) would still stall the runner. The thread is the backstop for anything.
-  - A timeout on the eval's MCP call: the eval would move on while the runner still held the lock and the stuck step, so the next scenario would be refused with GymBusy.
-  - Agents on a run whose reset hung: the gym is in an unknown state, and an unscored run isn't worth the calls.
-- **Measured** (gym-v0 `bad-deploy-01`, heuristic, k=1, `--allow-drift` because the gym clock drifted −2.04%; code `ac99d94`): the alert fired at 08:28:00Z, and after the 60 s observation the wrap-up took 0.8 s for `stop_load`, 11.8 s for `reset` (including the checkout rollback to baseline) and 0.2 s to write the records. That is far inside the 300 s step timeout and the 420 s deadline. The heuristic named checkout / deploy_regression.
+  - Rescoring or extending a run that slept: its telemetry hole is in the window the agents investigate, and no rule can say which parts of a diagnosis it affected.
+  - Comparing `time.monotonic()` with wall time: whether the monotonic clock counts suspended time differs by platform. A late sleep is a sign that holds on every platform, and it can be tested with the injected clock.
+  - Only docker timeouts: a hang outside docker would still stall the runner. The thread is the backstop.
+  - A timeout on the eval's MCP call: the eval would move on while the runner still held the lock, so the next scenario would be refused with GymBusy.
+- **Measured** (gym-v0 `bad-deploy-01`, heuristic, k=1, `--allow-drift` because the gym clock drifted −2.04%; code `ac99d94`, before item 1): the alert fired at 08:28:00Z. After the 60 s observation, the wrap-up took 0.8 s for `stop_load`, 11.8 s for `reset` (including the checkout rollback to baseline) and 0.2 s to write the records. That is far inside the 300 s step timeout and the 420 s deadline. The heuristic named checkout / deploy_regression.
 - **Limits:**
-  - An abandoned step's thread keeps running until the server process exits, which happens when the eval's call ends (one server per call). A docker child it started is still killed at its own 180 s.
-  - Failures before the alert (drift, fresh telemetry, starting load) are bounded by the docker timeout, but they still end the batch, as before.
-- **Revisit when:** a healthy wrap-up gets near 300 s (read `wrapup_s`), or a failure before the alert needs the same move-on treatment.
+  - A host sleep is caught only during the runner's own sleeps. Most of a scenario is spent in them. A sleep during a docker call or an HTTP call isn't caught there: in the wrap-up it overruns the step's timeout, and before the alert it goes unnoticed.
+  - A sleep while the agents investigate, after the runner has returned, isn't detected.
+  - An abandoned step's thread runs on until the server process exits, which happens when the eval's call ends. A docker child it started is still killed at 180 s.
+  - Failures before the alert other than a clock jump (drift, fresh telemetry, starting load) still end the batch, as before.
+- **Revisit when:** a healthy wrap-up gets near 300 s (read `wrapup_s`), batches run where the host can't sleep, or a sleep during the investigation turns up in a report.
 
 ---
 

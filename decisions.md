@@ -2377,6 +2377,20 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 
 ---
 
+## D-142: M10b states: each one is read from a field the run already records
+- **Date:** 2026-12-23 · **Status:** Accepted (M10b.7–M10b.9; builds on D-141)
+- **Decision:** four more banners on a run, each from the record and nothing else:
+  - **Budget spent:** the run's `terminal_reason` contains `budget spent` (the wording of `BudgetExceeded` in `harness/budget.py`). `test_budget.py` pins that wording, so a rename breaks a test, not the page.
+  - **Telemetry unavailable:** the diagnosis's `unavailable` signals. The findings are called partial; the page does not say what the run did next.
+  - **Monitoring recovery:** status `waiting_timer`, with the number of `recovery.sampled` events and whether the last one was firing.
+  - **Resumed:** a `run.resumed` event (with its attempt), and each `action.reconciled` outcome. It says what the check found, never that nothing ran twice: that claim needs the ledger and is not made.
+  - A failed evidence request shows the error with a retry in the evidence panel and a banner, instead of staying on "Loading…".
+- **Not done here, and why:** responsive layout (at 390 px the fixed 340 px side column leaves the run page unreadable; a screenshot showed it, and it is M10c's), the SSE connection indicator and the timeline auto-scroll control (M10c).
+- **Limits:** the banners are tested against seeded rows and events; none was seen on a live run.
+- **Revisit when:** the budget error stops reaching `terminal_reason` as text (a structured reason would replace the match).
+
+---
+
 ## Pending decisions (decide at the named milestone, with data)
 
 ### P-001: Log template mining (M2) · Resolved by D-048

@@ -2502,6 +2502,32 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Not covered:** the kill-mid-fix chaos test still runs against the file target, which stands in for any target through the same observe and landed contract; it doesn't kill workers against a cluster. Slack was tested against a fake webhook, not a real workspace.
 - **Revisit when:** a team needs Argo Rollouts or Helm, or scale and other action types.
 
+## D-150: v1.3 adds an adaptive agent, a second look after a failed fix, memory on by default, and cited postmortem drafts
+- **Context:** v1.2 could act, but every run was either the single agent or the team, a fix that didn't help went straight to a person, memory was opt-in, and the record was only readable in the dashboard. D-136 dropped the adaptive router because the single agent made almost no AC@1 errors on gym-v2. Its "revisit when" condition has since been met: on gym-real the single agent scored 40% AC@1 (D-139).
+- **Decision:**
+  1. **Adaptive agent** (`agent=adaptive`). The single agent runs first, on the run's own checkpoint thread. The team takes over on a second thread (`<run>:team`), sharing the run's budget and evidence, when the single answer is weak:
+     - there is no answer, or the single agent fails;
+     - the answer is inconclusive;
+     - the top two causes are different services within `MARGIN = 0.15` of each other.
+
+     Stated confidence alone isn't a trigger (it is overconfident). Each stage resumes from its own checkpoint after a crash, and a hand-over records `run.escalated_to_team` once.
+  2. **Second look.** When a run escalates because the service didn't recover after its fix, the worker queues one follow-up run of the same alert with the same agent. Each alert carries a `firebreak_already_tried` annotation saying what was tried, which the agent reads with the rest of the alert. The follow-up is keyed on the first run, so a retried worker finds it still open. A follow-up that fails also goes to a person: one retry only.
+  3. **Memory by default.** `--remember` and `--memory` are on for a live worker (`--no-...` turns them off). For `--replay` they're off unless asked for, because a briefing changes the prompts a recording answers.
+  4. **Postmortem draft** (`GET /v1/runs/{id}/postmortem`). It is built deterministically from events and evidence, with no model. Every claim line cites `[e<seq>]` or `[ev-...]`, and `uncited()` rejects a claim with no citation or one the record doesn't hold. Impact and follow-ups are left for people.
+- **Evidence:**
+  - **Rule and hand-over:** offline tests for the weak-answer rule. On real Postgres with scripted graphs:
+    - a strong answer keeps the team idle;
+    - a weak or failed single answer hands over;
+    - a crash in the team resumes the team without re-running the single agent.
+  - **Second look:** one follow-up only, even with a retried worker, and none after a second failure.
+  - **Postmortem:** the checker rejects an invented line and a made-up citation. A replayed team run's real record produced a draft with 28 claim lines and no uncited ones.
+  - **Totals:** 626 fast and 306 DB tests pass.
+- **Not measured yet (needs model runs):**
+  - whether adaptive matches the team's AC@3 at well under its tokens on gym-v2 and gym-real, and what MARGIN should be (sweep it, report risk-coverage, compare with random escalation);
+  - whether coincident-deploy-01 finds the real cause on the second look;
+  - whether experiment 7's memory gain holds with the defaults.
+- **Revisit when:** those runs are in. If adaptive doesn't pay, say so here and drop it from the docs.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

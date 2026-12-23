@@ -19,12 +19,13 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from gym_control.gym import REPO_ROOT, STOPPABLE, Gym
-from gym_control.lock import GymBusy, clear_held
+from gym_control.lock import GymBusy, clear_held, shared_root
 from gym_control.runner import GymLike, PreflightError, ScenarioRunner
 from gym_control.scenarios import Scenario, find_scenario, load_scenario
 
 SCENARIOS = REPO_ROOT / "gym" / "scenarios"
 RUNS = REPO_ROOT / "evals" / "runs"
+LOCKS = shared_root(REPO_ROOT)
 SCENARIO_ID = re.compile(r"[a-z0-9][a-z0-9-]*")
 # The runner names each run directory <UTC timestamp>-<scenario id>
 RUN_ID = re.compile(r"\d{8}T\d{6}Z-[a-z0-9][a-z0-9-]*")
@@ -39,11 +40,14 @@ class GymOps(GymLike, Protocol):
     def close(self) -> None: ...
 
 
-type RunFn = Callable[[GymOps, Path, Scenario, bool, bool], Path]
+type RunFn = Callable[[GymOps, Path, Scenario, bool, bool, bool], Path]
 
 
-def _run(gym: GymOps, runs: Path, scenario: Scenario, allow_drift: bool, hold: bool) -> Path:
-    return ScenarioRunner(gym, runs).run(scenario, allow_drift=allow_drift, hold=hold)
+def _run(
+    gym: GymOps, runs: Path, scenario: Scenario, allow_drift: bool, hold: bool, keep: bool
+) -> Path:
+    runner = ScenarioRunner(gym, runs, lock_root=LOCKS)
+    return runner.run(scenario, allow_drift=allow_drift, hold=hold, keep_telemetry=keep)
 
 
 def _stoppable(service: str) -> str:
@@ -57,6 +61,7 @@ def build_server(
     runs: Path = RUNS,
     scenarios: Path = SCENARIOS,
     run: RunFn = _run,
+    locks: Path | None = None,
 ) -> MCPServer:
     server = MCPServer(
         "gym-control",
@@ -98,7 +103,7 @@ def build_server(
         def action(gym: GymOps) -> dict[str, Any]:
             gym.stop_load()
             gym.reset()
-            clear_held(runs)
+            clear_held(locks or runs)
             return gym.status()
 
         return await with_gym(action)
@@ -131,19 +136,26 @@ def build_server(
 
     @server.tool()
     async def run_scenario(
-        scenario_id: str, allow_drift: bool = False, hold: bool = False
+        scenario_id: str,
+        allow_drift: bool = False,
+        hold: bool = False,
+        keep_telemetry: bool = False,
     ) -> dict[str, Any]:
         """Run one scenario end to end (minutes): reset, load, faults, alert, observation.
 
         Returns the run record and its `run_id`; the alert is in `<out_dir>/alert.json`. The
         ground truth is not included: ask `ground_truth` for it after the agents are done.
         `hold` leaves the incident live for a remediation; call `end` afterwards.
+        `keep_telemetry` resets the gym but keeps it reserved, with the run's telemetry, until
+        `end`, so the agents can investigate the same incident again.
         """
         if not SCENARIO_ID.fullmatch(scenario_id):
             raise ToolError(f"not a scenario id: {scenario_id!r}")
         try:
             scenario = load_scenario(find_scenario(scenarios, scenario_id))
-            out = await with_gym(lambda gym: run(gym, runs, scenario, allow_drift, hold))
+            out = await with_gym(
+                lambda gym: run(gym, runs, scenario, allow_drift, hold, keep_telemetry)
+            )
         except (FileNotFoundError, PreflightError, GymBusy) as exc:
             raise ToolError(str(exc)) from exc
         record: dict[str, Any] = json.loads((out / "run.json").read_text(encoding="utf-8"))
@@ -163,4 +175,4 @@ def build_server(
 
 
 if __name__ == "__main__":
-    build_server().run("stdio")
+    build_server(locks=LOCKS).run("stdio")

@@ -365,6 +365,22 @@ def test_a_held_run_leaves_the_incident_live_for_whoever_fixes_it(tmp_path: Path
         _runner(tmp_path, FakeGym(FakeClock())).run(_scenario())
 
 
+def test_a_run_that_keeps_its_telemetry_resets_but_keeps_the_gym(tmp_path: Path) -> None:
+    # The incident is over, as after any run, but its telemetry must stay until the agents
+    # have investigated it again, so no other run may recreate the telemetry backend
+    gym = FakeGym(FakeClock())
+    locks = tmp_path / "locks"
+    runner = ScenarioRunner(
+        gym, tmp_path, clock=Clock(gym.clock.now, gym.clock.sleep), lock_root=locks
+    )
+    runner.run(_scenario(), keep_telemetry=True)
+    assert gym.calls[-2:] == ["stop_load", "reset"]
+    assert held(locks) == "unit-01"
+    assert held(tmp_path) is None
+    with pytest.raises(GymBusy, match="held"):
+        ScenarioRunner(FakeGym(FakeClock()), tmp_path / "other", lock_root=locks).run(_scenario())
+
+
 def test_a_run_is_refused_while_another_owns_the_gym(tmp_path: Path) -> None:
     gym = FakeGym(FakeClock())
     with RunLock(tmp_path, "other-01"), pytest.raises(GymBusy, match="other-01"):

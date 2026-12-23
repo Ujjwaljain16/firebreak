@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 import pytest
-from gym_control.lock import GymBusy, RunLock, clear_held, held, mark_held
+from gym_control.lock import GymBusy, RunLock, clear_held, held, mark_held, shared_root
 
 
 def test_a_second_run_is_refused_and_told_who_holds_the_gym(tmp_path: Path) -> None:
@@ -66,3 +66,14 @@ def test_a_held_incident_blocks_new_runs_until_it_is_ended(tmp_path: Path) -> No
     assert held(tmp_path) is None
     with RunLock(tmp_path, "ramp-01"):
         pass
+
+
+def test_every_checkout_shares_the_main_checkouts_lock(tmp_path: Path) -> None:
+    # A worktree drives the same containers, so its runs must queue behind the main checkout's
+    main = tmp_path / "firebreak"
+    (main / ".git" / "worktrees" / "wt").mkdir(parents=True)
+    worktree = main / ".claude" / "worktrees" / "wt"
+    worktree.mkdir(parents=True)
+    (worktree / ".git").write_text(f"gitdir: {main / '.git' / 'worktrees' / 'wt'}\n", "utf-8")
+    assert shared_root(worktree) == main / "evals" / "runs"
+    assert shared_root(main) == main / "evals" / "runs"

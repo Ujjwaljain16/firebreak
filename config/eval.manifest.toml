@@ -8,7 +8,7 @@
 [[servers.gym-control.tools]]
 name = "run_scenario"
 side_effect = "gym"
-schema_sha256 = "4dd5c88d310644c6c4f61c16df095e76d92a71c3518f2a6db4c7476cbf397b1e"
+schema_sha256 = "53a00de9e6708e19ec6c0f2b83cef6089968b90b3a4c42bce2bf12778552e7f0"
 
 [[servers.gym-control.tools]]
 name = "status"

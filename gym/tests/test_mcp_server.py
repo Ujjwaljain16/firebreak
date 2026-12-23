@@ -65,10 +65,12 @@ class FakeGym:
 
 
 def _server(tmp_path: Path, log: list[str], fail: Exception | None = None) -> Any:
-    def run(gym: Any, runs: Path, scenario: Scenario, allow_drift: bool, hold: bool) -> Path:
+    def run(
+        gym: Any, runs: Path, scenario: Scenario, allow_drift: bool, hold: bool, keep: bool
+    ) -> Path:
         if fail:
             raise fail
-        log.append(f"run {scenario.id} allow_drift={allow_drift} hold={hold}")
+        log.append(f"run {scenario.id} allow_drift={allow_drift} hold={hold} keep={keep}")
         out = runs / RUN_ID
         out.mkdir(parents=True)
         (out / "run.json").write_text(json.dumps({"scenario_id": scenario.id}), encoding="utf-8")
@@ -104,7 +106,7 @@ async def test_the_tools_and_their_arguments(tmp_path: Path) -> None:
     }
     run = tools["run_scenario"].input_schema
     assert run["required"] == ["scenario_id"]
-    assert set(run["properties"]) == {"scenario_id", "allow_drift", "hold"}
+    assert set(run["properties"]) == {"scenario_id", "allow_drift", "hold", "keep_telemetry"}
     assert tools["deploy"].input_schema["required"] == ["service", "version"]
     assert tools["ground_truth"].input_schema["required"] == ["run_id"]
     for name in ("status", "reset", "end"):
@@ -121,7 +123,7 @@ async def test_a_run_returns_its_record_but_never_its_ground_truth(tmp_path: Pat
         assert record["out_dir"] == str(tmp_path / RUN_ID)
         assert "ground_truth" not in json.dumps(record)
         assert _data(await client.call_tool("ground_truth", {"run_id": RUN_ID})) == TRUTH
-    assert log == ["run cache-down-01 allow_drift=False hold=True", "close"]
+    assert log == ["run cache-down-01 allow_drift=False hold=True keep=False", "close"]
 
 
 @pytest.mark.parametrize("run_id", ["../../.env", "20261130T123527Z-x/../../y", "", "latest"])

@@ -9,4 +9,4 @@ history are the recording's own.
 
 Replayed with `--remediate`, it rolls back checkout's harmless 1.4.2 to 1.4.0. That can't help,
 since cart is the cause, so the run undoes it and escalates. The demo video uses it for the fix
-that doesn't help (D-143). It is not a real diagnosis of the incident.
+that doesn't help (D-146). It is not a real diagnosis of the incident.

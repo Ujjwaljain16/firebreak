@@ -1,0 +1,6 @@
+# Advisories the supply-chain scan may ignore, one id per line, each with why and until when.
+# Remove a line as soon as a fixed release exists; the weekly scan fails once it's gone.
+PYSEC-2026-4403  # orjson 3.13.0, via langsmith; no fixed release listed (2026-12-23); review by 2027-01-15
+PYSEC-2026-4404  # orjson 3.13.0, via langsmith; no fixed release listed (2026-12-23); review by 2027-01-15
+PYSEC-2026-4405  # orjson 3.13.0, via langsmith; no fixed release listed (2026-12-23); review by 2027-01-15
+PYSEC-2026-4406  # orjson 3.13.0, via langsmith; no fixed release listed (2026-12-23); review by 2027-01-15

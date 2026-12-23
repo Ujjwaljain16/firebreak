@@ -38,7 +38,7 @@ from firebreak.domain.diagnosis import Diagnosis
 from firebreak.domain.records import Evidence, LlmCall
 from firebreak.graph import team
 from firebreak.graph.investigator import InvestigationError, investigate
-from firebreak.harness import db, policy, topology_sync
+from firebreak.harness import db, policy, tokens, topology_sync
 from firebreak.harness.budget import Budget
 from firebreak.harness.context import KIND, Briefing, Memory, open_memory
 from firebreak.harness.model_gateway import (
@@ -303,6 +303,23 @@ async def _topology_sync(tenant: str, manifest: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _token(args: argparse.Namespace) -> int:
+    engine = db.connect(db.url())
+    try:
+        if args.token_command == "create":  # noqa: S105 - a subcommand, not a secret
+            made = tokens.create(engine, user=args.user, role=args.role, tenant_id=args.tenant)
+            sys.stdout.write(f"{made.id}\n{made.secret}\n")
+            sys.stderr.write("the second line is the token; it won't be shown again\n")
+            return 0
+        if tokens.revoke(engine, args.id):
+            sys.stdout.write(f"revoked {args.id}\n")
+            return 0
+        sys.stderr.write(f"no live token {args.id}\n")
+        return 1
+    finally:
+        engine.dispose()
+
+
 def _serve_api(port: int) -> int:
     secret = os.environ.get("FIREBREAK_WEBHOOK_SECRET")
     token = os.environ.get("FIREBREAK_API_TOKEN")
@@ -312,7 +329,7 @@ def _serve_api(port: int) -> int:
         )
         return 2
     app = create_app(db.connect(), webhook_secret=secret, api_token=token)
-    # Local only until M9 brings real auth
+    # Local only until there is a staging host to log in to (D-105)
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="info")
     return 0
 
@@ -372,10 +389,20 @@ def main(argv: list[str] | None = None) -> int:
     )
     srv = sub.add_parser("api", help="Serve the HTTP API (webhook, runs, events)")
     srv.add_argument("--port", type=int, default=8780)
+    tok = sub.add_parser("token", help="Make or revoke an API token (shown once, stored hashed)")
+    tok_sub = tok.add_subparsers(dest="token_command", required=True)
+    tok_new = tok_sub.add_parser("create", help="Make a token and print it once")
+    tok_new.add_argument("--user", required=True)
+    tok_new.add_argument("--role", required=True, choices=tokens.ROLES)
+    tok_new.add_argument("--tenant", default="default")
+    tok_old = tok_sub.add_parser("revoke", help="Stop a token working")
+    tok_old.add_argument("id")
     topo = sub.add_parser("topology-sync", help="Update the service map from Tempo's service graph")
     topo.add_argument("--tenant", default="default")
     topo.add_argument("--manifest", type=Path, default=MANIFEST, help="owners and SLOs (TOML)")
     args = parser.parse_args(argv)
+    if args.command == "token":
+        return _token(args)
     if args.command == "topology-sync":
         path: Path = args.manifest
         manifest = tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}

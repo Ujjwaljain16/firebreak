@@ -13,6 +13,7 @@ import hmac
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import httpx
@@ -50,11 +51,12 @@ def caption(page: Page, text: str, seconds: float) -> None:
 def send_alert() -> str:
     body = ALERT.read_bytes()
     secret = os.environ["FIREBREAK_WEBHOOK_SECRET"].encode()
-    signature = hmac.new(secret, body, hashlib.sha256).hexdigest()
+    stamp = str(int(time.time()))
+    signature = hmac.new(secret, f"{stamp}.".encode() + body, hashlib.sha256).hexdigest()
     resp = httpx.post(
         f"{BASE}/v1/alerts/alertmanager?agent=multi-agent",
         content=body,
-        headers={"X-Firebreak-Signature": f"sha256={signature}"},
+        headers={"X-Firebreak-Timestamp": stamp, "X-Firebreak-Signature": f"sha256={signature}"},
         timeout=10,
     )
     resp.raise_for_status()

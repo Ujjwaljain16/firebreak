@@ -285,21 +285,17 @@ function showActions(run) {
   const approval = run.approval;
   if (approval && approval.status === "pending") {
     const action = run.actions.find((a) => a.id === approval.action_id) || run.actions[0];
-    const who = el("input", { type: "text", placeholder: "your name", value: sessionStorage.getItem("firebreak.name") || "" });
     const why = el("input", { type: "text", placeholder: "reason (optional)", maxlength: "2000" });
     const message = el("span", { class: "muted" });
     const decide = async (approve) => {
-      const by = who.value.trim();
-      if (!by) { message.textContent = "Say who is deciding."; return; }
-      sessionStorage.setItem("firebreak.name", by);
       buttons.forEach((b) => { b.disabled = true; });
       try {
         const result = await api(`/v1/approvals/${encodeURIComponent(approval.id)}/decision`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ approve, by, action_key: action.key, reason: why.value.trim() }),
+          body: JSON.stringify({ approve, action_key: action.key, reason: why.value.trim() }),
         });
-        message.textContent = `${result.status} by ${by}`;
+        message.textContent = `${result.status} by ${result.by}`;
         refreshRun(); refreshRuns();
       } catch (err) {
         message.textContent = String(err.message);
@@ -315,7 +311,7 @@ function showActions(run) {
       el("div", { class: "change" }, change(action)),
       el("p", { class: "muted" }, ifItFails(action)),
       el("p", { class: "muted" }, `${plainly(action)} This request ${until(approval.expires_at)}; if nobody decides, the run escalates and nothing changes.`),
-      el("div", { class: "actions-row" }, who, why, ...buttons, message)));
+      el("div", { class: "actions-row" }, why, ...buttons, message)));
   }
 }
 

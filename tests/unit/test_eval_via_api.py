@@ -48,7 +48,8 @@ def test_it_posts_the_alert_signed_and_returns_the_runs_diagnosis(tmp_path: Path
     assert api.posted is not None
     body = api.posted.content
     assert json.loads(body) == ALERT
-    expected = hmac.new(b"sec", body, hashlib.sha256).hexdigest()
+    stamp = api.posted.headers["x-firebreak-timestamp"]
+    expected = hmac.new(b"sec", f"{stamp}.".encode() + body, hashlib.sha256).hexdigest()
     assert api.posted.headers["x-firebreak-signature"] == f"sha256={expected}"
     assert api.posted.url.params["agent"] == "heuristic"
     assert json.loads((tmp_path / "api_run.json").read_text())["run_id"] == "run-1"

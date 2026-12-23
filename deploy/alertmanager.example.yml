@@ -1,0 +1,20 @@
+# A receiver that sends alerts straight to Firebreak. Merge it into your alertmanager.yml.
+# Firebreak must run with FIREBREAK_ALERTMANAGER_TOKEN set to the same value as the
+# credentials below. Serve Firebreak over HTTPS anywhere but your own machine: the token is
+# sent in clear otherwise.
+route:
+  receiver: firebreak
+  group_by: [alertname, service]
+  group_wait: 30s
+  repeat_interval: 4h
+
+receivers:
+  - name: firebreak
+    webhook_configs:
+      # agent=multi-agent runs the team; single-agent is cheaper and the default
+      - url: http://127.0.0.1:8780/v1/alerts/alertmanager?agent=single-agent
+        send_resolved: false
+        http_config:
+          authorization:
+            type: Bearer
+            credentials: change-me-to-the-same-long-random-string

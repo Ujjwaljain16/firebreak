@@ -69,6 +69,37 @@ def test_an_unsigned_or_wrongly_signed_alert_is_refused(
     assert response.status_code == 401
 
 
+AM_TOKEN = "test-alertmanager-token"  # noqa: S105 - a test value
+
+
+def test_alertmanager_can_send_a_configured_bearer_token_instead_of_a_signature(
+    queue: Engine,
+) -> None:
+    am = TestClient(
+        create_app(queue, webhook_secret=SECRET, api_token=TOKEN, alertmanager_token=AM_TOKEN)
+    )
+    body = json.dumps(alert("single-agent")).encode()
+    sent = {"Content-Type": "application/json"}
+    ok = am.post(
+        "/v1/alerts/alertmanager",
+        content=body,
+        headers=sent | {"Authorization": f"Bearer {AM_TOKEN}"},
+    )
+    assert ok.status_code == 202
+    wrong = am.post(
+        "/v1/alerts/alertmanager", content=body, headers=sent | {"Authorization": "Bearer nope"}
+    )
+    assert wrong.status_code == 401
+    # Signed alerts still work alongside it
+    assert _post_alert(am, alert("multi-agent"), agent="multi-agent").status_code == 202
+
+
+def test_without_a_configured_token_a_bearer_alert_is_refused(api: TestClient) -> None:
+    body = json.dumps(alert("single-agent")).encode()
+    headers = {"Authorization": f"Bearer {AM_TOKEN}", "Content-Type": "application/json"}
+    assert api.post("/v1/alerts/alertmanager", content=body, headers=headers).status_code == 401
+
+
 def test_the_same_alert_group_while_its_run_is_open_is_the_same_run(api: TestClient) -> None:
     first = _post_alert(api, alert("single-agent")).json()
     again = _post_alert(api, alert("single-agent")).json()

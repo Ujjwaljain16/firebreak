@@ -1,4 +1,5 @@
 # Profiles: `gym` = the system under test and its telemetry backend (decisions.md D-009).
+# `core` = Firebreak's Postgres; `obs` = Firebreak's own telemetry (Prometheus, Tempo, Grafana).
 # Host ports bind to 127.0.0.1 only. Never publish 6379 or 5432 here (D-019).
 name: firebreak
 
@@ -101,6 +102,32 @@ services:
 
   # Firebreak's own database (runs, evidence, model calls). 5433 on the host, because 5432 is
   # the owner's local Postgres (D-019). A named volume, so runs survive `down`.
+  # Firebreak's own telemetry, apart from the gym's so an investigation never sees the harness's
+  # traffic (decisions.md D-106). Prometheus scrapes the API (8780) and a worker started with
+  # --metrics-port 8781 on the host; spans arrive over OTLP when FIREBREAK_OTEL_ENDPOINT points
+  # at 14318. Every port is shifted from the gym's so both stacks can run together.
+  firebreak-obs:
+    profiles: [obs]
+    image: grafana/otel-lgtm:0.41.1@sha256:1b852b77d7bcadb7699bfe7c78a51d059dff85168de674728cf7abf4474645e5
+    ports:
+      - "127.0.0.1:13000:3000" # Grafana
+      - "127.0.0.1:14318:4318" # OTLP HTTP
+      - "127.0.0.1:19090:9090" # Prometheus
+      - "127.0.0.1:13200:3200" # Tempo
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./obs/prometheus.yaml:/otel-lgtm/prometheus.yaml:ro
+      - ./obs/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/firebreak.yaml:ro
+      - ./dashboards:/var/lib/firebreak-dashboards:ro
+    mem_limit: 2g
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
   firebreak-postgres:
     profiles: [core]
     image: pgvector/pgvector:0.8.1-pg17@sha256:3e8b3adfd27b5707128f60956f62a793c3c9326ea8cfaf0eab7adccb5d700b21

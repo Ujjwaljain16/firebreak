@@ -2357,7 +2357,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 
 ---
 
-## D-141: M10b: the next UI work extends the no-build cockpit; React and a hosted public mode wait
+## D-142: M10b: the next UI work extends the no-build cockpit; React and a hosted public mode wait
 - **Date:** 2026-12-23 · **Status:** Accepted (M10b; keeps D-123 and P-009)
 - **Context:** a UX proposal for an on-call engineer asked for a React + Vite + shadcn + ECharts + React Flow rewrite and ten new pages. M10 already ships the cockpit, graph, approvals, replay, report and eval screens on plain ES modules, a strict CSP and Playwright tests.
 - **Decision:**

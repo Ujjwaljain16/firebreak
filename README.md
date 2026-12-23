@@ -34,11 +34,11 @@ microservices environment that injects real faults with known ground truth.
 
 ![Firebreak incident investigation and approved rollback](docs/demo/demo.gif)
 
-[Watch the full 60-second demo](docs/demo/demo.mp4) ·
+[Watch the full demo (about 100 seconds)](docs/demo/demo.mp4) ·
 [Explore the live investigation trace](https://smith.langchain.com/public/b604ec44-e010-468c-8ac9-9aef66947d4c/r/01a2282f-f737-73a3-8d71-ca55126ec54f) ·
 [Explore the multi-agent trace](https://smith.langchain.com/public/3a8065d1-043a-4fd7-8e56-bc8d0289c589/r/01a2209c-39e5-7331-b0bb-db77ca712d2d)
 
-The demo covers two incident response outcomes.
+The video walks the cockpit on two replayed runs (no live model): a team investigation that fails verification, and a rollback a person approves from the inbox, then the eval dashboard. The stills below are from the earlier page, and the approved rollback in them is the live run of 2026-11-29.
 
 | Inconclusive investigation | Approved remediation |
 |---|---|

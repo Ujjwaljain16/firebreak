@@ -26,6 +26,17 @@ class GymBusy(RuntimeError):
     """Another scenario run, or a held incident, owns the gym."""
 
 
+def shared_root(repo_root: Path) -> Path:
+    """Where the lock and the held marker live: the main checkout's `evals/runs`, even from a
+    git worktree. Every checkout drives the same containers, so they must share one lock."""
+    git = repo_root / ".git"
+    if git.is_file():  # a worktree: "gitdir: <main>/.git/worktrees/<name>"
+        gitdir = Path(git.read_text(encoding="utf-8").partition(":")[2].strip())
+        if gitdir.parent.name == "worktrees" and gitdir.parent.parent.name == ".git":
+            return gitdir.parents[2] / "evals" / "runs"
+    return repo_root / "evals" / "runs"
+
+
 def held(root: Path) -> str | None:
     marker = root / HELD
     if not marker.exists():

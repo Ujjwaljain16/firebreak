@@ -82,22 +82,34 @@ class ScenarioRunner:
         clock: Clock | None = None,
         external_url: str = "http://127.0.0.1:9090",
         drift_seconds: float = 30.0,
+        lock_root: Path | None = None,
     ) -> None:
         self._gym = gym
         self._out_root = out_root
+        self._lock_root = lock_root or out_root
         self._clock = clock or Clock()
         self._external_url = external_url
         self._drift_seconds = drift_seconds
 
-    def run(self, scenario: Scenario, allow_drift: bool = False, *, hold: bool = False) -> Path:
+    def run(
+        self,
+        scenario: Scenario,
+        allow_drift: bool = False,
+        *,
+        hold: bool = False,
+        keep_telemetry: bool = False,
+    ) -> Path:
         """With `hold`, a run that went to plan leaves its incident live (fault in place, load
         running) for a remediation to act on; `gym_control end` cleans up afterwards.
 
-        Only one run owns the gym at a time (D-080): a second one is refused with GymBusy."""
-        with RunLock(self._out_root, scenario.id):
-            return self._run(scenario, allow_drift, hold)
+        With `keep_telemetry`, the gym is reset as usual but stays reserved until `end`, so the
+        run's telemetry is still there for the agents to investigate it again (D-137).
 
-    def _run(self, scenario: Scenario, allow_drift: bool, hold: bool) -> Path:
+        Only one run owns the gym at a time (D-080): a second one is refused with GymBusy."""
+        with RunLock(self._lock_root, scenario.id):
+            return self._run(scenario, allow_drift, hold, keep_telemetry)
+
+    def _run(self, scenario: Scenario, allow_drift: bool, hold: bool, keep: bool) -> Path:
         drift = self._gym.drift(self._drift_seconds)
         if not drift.acceptable and not allow_drift:
             raise PreflightError(
@@ -121,8 +133,8 @@ class ScenarioRunner:
                 self._gym.stop_load()
                 self._gym.reset()
             out_dir = self._write(scenario, record)
-            if hold and not failed:
-                mark_held(self._out_root, scenario.id, out_dir)
+            if (hold or keep) and not failed:
+                mark_held(self._lock_root, scenario.id, out_dir)
         return out_dir
 
     def _play(self, scenario: Scenario, record: RunRecord) -> None:

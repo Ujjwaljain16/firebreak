@@ -168,7 +168,10 @@ class RunExecutor:
         remediation: Remediation | None = None,
         remember: Remember | None = None,
         memory: Memory | None = None,
+        second_look: bool = False,
     ) -> None:
+        """`second_look` investigates once more after a fix that didn't help. A replaying
+        worker can't: the follow-up's alert isn't in its recording."""
         self._engine = engine
         self._checkpointer = checkpointer
         self._gateways = gateways
@@ -178,6 +181,7 @@ class RunExecutor:
         self._remediation = remediation
         self._remember = remember
         self._memory = memory
+        self._second_look = second_look
 
     async def __call__(self, run: Run) -> Outcome:
         events = self._events(self._engine, run.id)
@@ -194,7 +198,7 @@ class RunExecutor:
             return outcome
         if self._remember is not None and outcome["status"] in REMEMBERED:
             await self._write_episode(run, outcome, events, self._remember)
-        if outcome["status"] == "escalated":
+        if self._second_look and outcome["status"] == "escalated":
             again = second_look(run.alert, outcome.get("terminal_reason"))
             if again is not None:
                 # Keyed on this run: a worker that dies here and retries finds it still open
@@ -202,9 +206,6 @@ class RunExecutor:
                     self._engine, again, run.agent, f"{run.id}:second-look"
                 )
                 events.add("run.reinvestigating", payload={"run_id": follow_up})
-                outcome["terminal_reason"] = (
-                    f"{outcome.get('terminal_reason')}; investigating again as {follow_up}"
-                )
         ended = {k: v for k, v in outcome.items() if k in ("status", "terminal_reason")}
         events.add("run.finished", payload=ended)
         return outcome

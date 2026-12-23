@@ -512,16 +512,24 @@ rollback, and approve or reject it.
 <details>
 <summary><strong>Run a recorded investigation without an API key</strong></summary>
 
-With the database and API running, start a replay worker in place of
-the live worker:
+This needs only the database (`uv run poe db-up` and
+`uv run poe migrate`), not Incident Gym.
 
 ```bash
-uv run firebreak worker \
-  --replay tests/fixtures/investigations/db-latency-01-team
+# Terminal 1: the API
+uv run poe api
+
+# Terminal 2: a worker that answers from a recorded investigation
+uv run poe worker --replay tests/fixtures/investigations/db-latency-01-team
+
+# Terminal 3: send the recording's alert, signed with FIREBREAK_WEBHOOK_SECRET
+uv run poe alert tests/fixtures/investigations/db-latency-01-team/alert.json --agent multi-agent
 ```
 
-The worker answers queued investigations using a recorded multi-agent
-investigation.
+Open [http://127.0.0.1:8780](http://127.0.0.1:8780), sign in with
+`FIREBREAK_API_TOKEN`, and watch the team investigate. Other recordings
+in [tests/fixtures/investigations](tests/fixtures/investigations) work
+the same way; use `--agent single-agent` for single-agent ones.
 
 </details>
 
@@ -595,22 +603,12 @@ extensions; the product itself is complete.
 | [Single agent vs. multi-agent](docs/writeups/02-single-vs-team.md) | Accuracy, cost, and verification trade-offs |
 | [Evaluation reports](evals/reports/) | Detailed experimental results |
 | [Demo methodology](docs/demo/README.md) | How the demonstration was recorded |
-| [MVP release](https://github.com/Ujjwaljain16/firebreak/releases/tag/mvp) | Initial end-to-end release |
+| [Threat model](docs/threat-model.md) | Each threat, its defence, and the test that checks it |
 
 ## Contributing
 
-Contributions are welcome. Useful areas include new incident scenarios,
-evaluation baselines, telemetry integrations, and reliability tests.
-
-Before submitting a pull request, run:
-
-```bash
-uv run poe check
-uv run poe test
-```
-
-For architectural changes, review the existing
-[engineering decisions](decisions.md).
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+Report security problems privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## License
 

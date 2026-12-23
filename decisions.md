@@ -2411,6 +2411,24 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 
 ---
 
+## D-144: M10d: verification apart from confidence, and only the evidence the record holds
+- **Date:** 2026-12-23 · **Status:** Accepted (M10d; builds on D-141 and D-143, keeps D-123)
+- **Decision:**
+  - **Events carry more:** the Lead's board events add each hypothesis's `evidence_ids`, and the Verifier's verdict events add `reasons`. Both are additive; older recordings lack them and the page shows nothing for them rather than guessing. `test_run_events.py` pins the keys.
+  - **Verification and confidence are separate things on a card:** a chip with the Verifier's ruling ("verified", "refuted", "not enough evidence", or "not yet checked") and, apart from it, the model's own confidence, labelled as not a probability. A refuted card keeps its reasons.
+  - **Supporting evidence** is what the hypothesis cites, each a button that opens the evidence. **Contradicting evidence is not recorded as such**; for a refutation the Verifier's reasons are what exists, so they are shown and nothing is invented.
+  - **Comparison:** a collapsible table of confidence, ruling, number of cited items and the signals (metrics, logs, traces, deploys) they come from, derived from the evidence store.
+  - **Tool calls:** a lane lists the calls behind the findings it cites (tool, arguments, latency), read from the evidence store. A call that found nothing citable is not listed.
+  - **Execution is not recovery:** an action shows "applied" and, on its own line, a recovery state read from `recovery.sampled` and `recovery.checked` (verified, failed, pending with the checks so far, not checked, or not applicable). The approval card says recovery means the alert query stays clear at every check, which is how `_recovery` decides it.
+  - **Resolution:** end to end, to a proposal, waiting for a person, and recovery checks, each the difference of two recorded event times; and the alert's state at the first and last recovery check.
+- **Not done, and why:**
+  - **Environment:** no action or run records one, so the approval card shows none. Showing "production" would be invented.
+  - **Metric before/after the fix:** recovery samples record only firing or clear. A before/after of the metric's value needs the sample to carry it; that is a harness change, not a page change.
+  - Per-hypothesis findings: findings are not linked to hypotheses, so a lane is not attributed to one.
+- **Revisit when:** the harness records the environment, the metric value at each recovery check, or evidence that contradicts a hypothesis.
+
+---
+
 ## Pending decisions (decide at the named milestone, with data)
 
 ### P-001: Log template mining (M2) · Resolved by D-048

@@ -17,6 +17,8 @@ dependencies = [
     "langsmith>=0.16.2",
     "mcp>=2.3.0",
     "numpy>=2.3",
+    "opentelemetry-exporter-otlp-proto-http==1.45.2",
+    "opentelemetry-sdk==1.45.2",
     "pgvector>=0.5.1",
     "prometheus-client>=0.22",
     "psycopg[binary]>=3.3.9",

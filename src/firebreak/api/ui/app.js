@@ -3,7 +3,7 @@ import { api, events, signIn, signedIn, whenSignedOut } from "./api.js";
 import { approvalCard, change, drawInbox } from "./approvals.js";
 import { banners } from "./banners.js";
 import { Run, drawBoard, drawCost, drawEvidence, drawLanes } from "./cockpit.js";
-import { ago, chip, clock, el, until } from "./dom.js";
+import { ago, chip, clock, el, fill, until } from "./dom.js";
 import { drawDemo } from "./demo.js";
 import { drawEvals } from "./evals.js";
 import { drawGraph } from "./graph.js";
@@ -14,6 +14,7 @@ const app = document.getElementById("app");
 let selected = null;
 let stream = null;
 let current = new Run(); // the selected run, as its events have built it
+let evidenceError = null; // set when the evidence request failed
 let evidence = null; // the run's evidence store, or null until it has loaded
 let chosen = null; // the evidence id open in the panel
 let me = null; // who the token belongs to: /v1/me
@@ -197,6 +198,7 @@ async function selectRun(id) {
   log = [];
   finalBoard = null;
   evidence = null;
+  evidenceError = null;
   lastRun = null;
   chosen = null;
   const detail = document.getElementById("detail");
@@ -254,7 +256,7 @@ function showTab(name) {
 
 function showBanners() {
   const slot = document.getElementById("banners");
-  if (slot && lastRun) slot.replaceChildren(...banners(lastRun, evidence));
+  if (slot && lastRun) slot.replaceChildren(...banners(lastRun, evidence, log, evidenceError));
 }
 
 function showReport() {
@@ -378,6 +380,7 @@ function show(id, kind, data, seq, live) {
   if (kind.startsWith("run.") || kind.startsWith("approval.") || kind.startsWith("action.") || kind.startsWith("remediation.") || kind === "recovery.checked") {
     refreshRun(); refreshRuns();
   }
+  if (kind === "recovery.sampled") showBanners();
   if (kind === "run.finished") { loadEvidence(id); drawPlayer(); }
   if (kind === "context.assembled") loadMemory(id);
 }
@@ -499,7 +502,17 @@ function drawPlayer() {
 async function loadEvidence(id) {
   const box = document.getElementById("evidence");
   if (!box) return;
-  ({ evidence } = await api(`/v1/runs/${encodeURIComponent(id)}/evidence`));
+  try {
+    ({ evidence } = await api(`/v1/runs/${encodeURIComponent(id)}/evidence`));
+    evidenceError = null;
+  } catch (err) {
+    if (id !== selected) return;
+    evidenceError = String(err.message);
+    fill(box, el("h2", {}, "Evidence"), el("p", { class: "error", "data-evidence-error": "" }, `Could not load the evidence: ${evidenceError}`),
+      el("button", { onclick: () => loadEvidence(id) }, "Retry"));
+    showBanners();
+    return;
+  }
   if (id !== selected) return;
   drawEvidence(box, evidence, chosen, openEvidence);
   showBanners();

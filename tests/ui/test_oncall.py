@@ -7,6 +7,7 @@ from playwright.sync_api import Page, expect
 from sqlalchemy import Engine, update
 
 from firebreak.harness import db
+from firebreak.harness.run_events import RunEvents
 from tests.ui import seed
 
 pytestmark = pytest.mark.ui
@@ -158,3 +159,68 @@ def test_recorded_incidents_list_finished_runs_and_replay_from_the_link(
     while not page.evaluate("() => window.sawReplay"):
         assert time.monotonic() < deadline, "the replay never started"
         time.sleep(0.05)
+
+
+def _set(queue: Engine, run_id: str, **values: object) -> None:
+    with queue.begin() as conn:
+        conn.execute(update(db.runs).where(db.runs.c.id == run_id).values(**values))
+
+
+def test_a_spent_budget_is_named_with_its_own_reason(page: Page, queue: Engine) -> None:
+    run_id = seed.queued(queue)
+    _end(queue, run_id, "failed", "model-call budget spent (60/60)")
+    page.goto(f"/#/runs/{run_id}")
+    banner = page.locator('[data-banner="budget"]')
+    expect(banner).to_contain_text("model-call budget spent (60/60)")
+
+
+def test_lost_telemetry_is_named_and_the_findings_called_partial(page: Page, queue: Engine) -> None:
+    run_id = seed.queued(queue)
+    diagnosis = {
+        "agent": "single-agent-v1",
+        "status": "inconclusive",
+        "hypotheses": [],
+        "unavailable": ["metrics", "logs"],
+    }
+    _set(queue, run_id, status="escalated", diagnosis=diagnosis)
+    page.goto(f"/#/runs/{run_id}")
+    banner = page.locator('[data-banner="telemetry"]')
+    expect(banner).to_contain_text("Telemetry unavailable: metrics, logs")
+    expect(banner).to_contain_text("partial")
+
+
+def test_a_run_waiting_on_recovery_shows_the_checks_so_far(page: Page, queue: Engine) -> None:
+    run_id = seed.queued(queue)
+    events = RunEvents(queue, run_id)
+    for check, firing in enumerate([True, True]):
+        payload = {"action": "act-1", "check": check, "firing": firing}
+        events.add("recovery.sampled", task=f"act-1#{check}", payload=payload)
+    _set(queue, run_id, status="waiting_timer")
+    page.goto(f"/#/runs/{run_id}")
+    banner = page.locator('[data-banner="recovering"]')
+    expect(banner).to_contain_text("2 checks so far")
+    expect(banner).to_contain_text("still firing")
+
+
+def test_a_resumed_run_says_so_and_a_clean_run_does_not(page: Page, queue: Engine) -> None:
+    run_id = seed.queued(queue)
+    RunEvents(queue, run_id).add("run.resumed", payload={"attempt": 2})
+    page.goto(f"/#/runs/{run_id}")
+    expect(page.locator('[data-banner="resumed"]')).to_contain_text("attempt 2")
+    clean = seed.queued(queue, summary="clean")
+    page.goto(f"/#/runs/{clean}")
+    expect(page.locator('[data-banner="resumed"]')).to_have_count(0)
+
+
+def test_an_evidence_request_that_fails_says_so_and_can_be_retried(
+    page: Page, queue: Engine
+) -> None:
+    run_id = seed.queued(queue)
+    page.route("**/evidence", lambda route: route.fulfill(status=500, body="down"))
+    page.goto(f"/#/runs/{run_id}")
+    expect(page.locator("#evidence [data-evidence-error]")).to_be_visible()
+    expect(page.locator('[data-banner="evidence-unavailable"]')).to_be_visible()
+    page.unroute("**/evidence")
+    page.locator("#evidence").get_by_role("button", name="Retry").click()
+    expect(page.locator("#evidence")).to_contain_text("None recorded.")
+    expect(page.locator('[data-banner="evidence-unavailable"]')).to_have_count(0)

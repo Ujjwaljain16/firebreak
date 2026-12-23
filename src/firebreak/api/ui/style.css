@@ -27,6 +27,8 @@ select { padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; ba
 .banner { margin: 0 0 10px; padding: 8px 12px; border: 1px solid var(--warn); border-radius: 6px; color: var(--warn); }
 .b-failed, .b-evidence-missing, .b-approval-rejected { border-color: var(--bad); color: var(--bad); }
 .b-no-action { border-color: var(--line); color: var(--muted); }
+.b-recovering, .b-resumed, .b-reconciled { border-color: var(--accent); color: var(--accent); }
+.b-budget, .b-telemetry, .b-evidence-unavailable { border-color: var(--warn); color: var(--warn); }
 button.cite { padding: 0 6px; font-family: var(--mono); font-size: 12px; }
 a.button { display: inline-block; padding: 6px 14px; border: 1px solid var(--line); border-radius: 6px; color: var(--accent); text-decoration: none; }
 .run { padding: 10px 14px; border-bottom: 1px solid var(--line); cursor: pointer; }

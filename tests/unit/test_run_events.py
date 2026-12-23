@@ -161,9 +161,9 @@ async def test_the_leads_board_and_the_verdicts_travel_in_the_events(
         if e.kind == "node.finished" and e.node == "lead" and e.payload.get("hypotheses")
     ]
     assert boards
-    assert set(boards[-1][0]) == {"service", "fault_class", "confidence"}
+    assert set(boards[-1][0]) == {"service", "fault_class", "confidence", "evidence_ids"}
     verdicts = [
         e.payload["verdicts"] for e in events if e.node == "verifier" and "verdicts" in e.payload
     ]
     assert verdicts
-    assert {"service", "fault_class", "status"} <= set(verdicts[0][0])
+    assert {"service", "fault_class", "status", "reasons"} <= set(verdicts[0][0])

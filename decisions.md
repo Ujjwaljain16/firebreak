@@ -2377,8 +2377,8 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 
 ---
 
-## D-142: M10b states: each one is read from a field the run already records
-- **Date:** 2026-12-23 · **Status:** Accepted (M10b.7–M10b.9; builds on D-141)
+## D-143: M10b states: each one is read from a field the run already records
+- **Date:** 2026-12-23 · **Status:** Accepted (M10b.7–M10b.9; builds on D-142)
 - **Decision:** four more banners on a run, each from the record and nothing else:
   - **Budget spent:** the run's `terminal_reason` contains `budget spent` (the wording of `BudgetExceeded` in `harness/budget.py`). `test_budget.py` pins that wording, so a rename breaks a test, not the page.
   - **Telemetry unavailable:** the diagnosis's `unavailable` signals. The findings are called partial; the page does not say what the run did next.

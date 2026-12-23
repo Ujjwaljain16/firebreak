@@ -1,8 +1,10 @@
 [project]
 name = "firebreak"
-version = "0.1.0"
+version = "1.0.0"
 description = "Incident investigation and gated remediation agent with a fault-injection gym"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     { name = "Ujjwaljain16", email = "jainujjwal1609@gmail.com" }
 ]
@@ -27,6 +29,10 @@ dependencies = [
     "sqlalchemy>=2.1.9",
     "uvicorn>=0.54.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/Ujjwaljain16/firebreak"
+Issues = "https://github.com/Ujjwaljain16/firebreak/issues"
 
 [project.optional-dependencies]
 # Local embeddings for memory (D-082). Opt in with `uv sync --extra embeddings`: torch comes

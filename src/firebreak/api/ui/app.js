@@ -105,6 +105,10 @@ async function selectRun(id) {
   selected = id;
   if (stream) stream.abort();
   current = new Run();
+  if (replaying) clearTimeout(replaying.timer);
+  replaying = null;
+  log = [];
+  finalBoard = null;
   evidence = [];
   chosen = null;
   const detail = document.getElementById("detail");
@@ -124,7 +128,10 @@ async function selectRun(id) {
         el("section", { id: "actions" }, el("h2", {}, "Remediation"), el("p", { class: "muted" }, "None proposed."))),
       el("div", {},
         el("section", { id: "lanes" }, el("h2", {}, "Investigations")),
-        el("section", {}, el("h2", {}, "Timeline"), el("ul", { id: "timeline" }))),
+        el("section", {}, el("h2", {}, "Timeline"),
+          el("div", { id: "player", class: "actions-row" }),
+          el("p", { id: "stream-status", class: "muted" }),
+          el("ul", { id: "timeline" }))),
       el("div", {},
         el("section", { id: "evidence" }, el("h2", {}, "Evidence"), el("p", { class: "muted" }, "Loading…")))),
     el("section", { id: "memory" }, el("h2", {}, "Memory"), el("p", { class: "muted" }, "Loading…")),
@@ -179,6 +186,8 @@ async function refreshRun() {
   );
   drawCost(document.getElementById("cost"), run.usage);
   if (run.diagnosis && run.diagnosis.hypotheses && run.diagnosis.hypotheses.length) {
+    finalBoard = run.diagnosis;
+    if (replaying) return showActions(run);
     current.setBoard(run.diagnosis.hypotheses);
     current.final = `final diagnosis: ${run.diagnosis.status}`;
   }
@@ -234,37 +243,139 @@ function describe(kind, payload) {
   return "";
 }
 
+// One event onto the page. `live` events also refresh what the API holds (the run, its
+// evidence); a replay only redraws from the events themselves.
+function show(id, kind, data, seq, live) {
+  const timeline = document.getElementById("timeline");
+  const payload = data.payload || {};
+  timeline.append(el("li", { "data-seq": String(seq) },
+    el("span", { class: "t" }, clock(data.at)),
+    el("span", {}, el("span", { class: "k" }, data.node ? `${kind} · ${data.node}` : kind),
+      " ", el("span", { class: "d" }, describe(kind, payload)))));
+  timeline.scrollTop = timeline.scrollHeight;
+  current.apply(kind, data);
+  if (kind === "run.finished" && !live && finalBoard) {
+    current.setBoard(finalBoard.hypotheses);
+    current.final = `final diagnosis: ${finalBoard.status}`;
+  }
+  if (payload.hypotheses || payload.verdicts || kind === "run.finished") {
+    drawBoard(document.getElementById("board"), current, current.final || "the Lead's current board");
+  }
+  if (data.node === "investigator") drawLanes(document.getElementById("lanes"), current, openEvidence);
+  if (!live) return;
+  if (kind.startsWith("node.") || kind === "run.finished") refreshGraph();
+  if (data.node === "investigator" && kind === "node.finished") loadEvidence(id);
+  if (kind.startsWith("run.") || kind.startsWith("approval.") || kind.startsWith("action.") || kind.startsWith("remediation.") || kind === "recovery.checked") {
+    refreshRun(); refreshRuns();
+  }
+  if (kind === "run.finished") { loadEvidence(id); drawPlayer(); }
+  if (kind === "context.assembled") loadMemory(id);
+}
+
+// Follows the run's stream. A dropped connection is retried from the last event seen
+// (`Last-Event-ID`), so nothing is lost or shown twice.
 async function follow(id) {
   const controller = new AbortController();
   stream = controller;
-  const timeline = document.getElementById("timeline");
-  try {
-    await events(id, { signal: controller.signal, onEvent: (kind, data) => {
-      if (id !== selected) return;
-      const payload = data.payload || {};
-      timeline.append(el("li", {},
-        el("span", { class: "t" }, clock(data.at)),
-        el("span", {}, el("span", { class: "k" }, data.node ? `${kind} · ${data.node}` : kind),
-          " ", el("span", { class: "d" }, describe(kind, payload)))));
-      timeline.scrollTop = timeline.scrollHeight;
-      current.apply(kind, data);
-      if (kind.startsWith("node.") || kind === "run.finished") refreshGraph();
-      if (payload.hypotheses || payload.verdicts) {
-        drawBoard(document.getElementById("board"), current, current.final || "the Lead's current board");
-      }
-      if (data.node === "investigator") {
-        drawLanes(document.getElementById("lanes"), current, openEvidence);
-        if (kind === "node.finished") loadEvidence(id);
-      }
-      if (kind.startsWith("run.") || kind.startsWith("approval.") || kind.startsWith("action.") || kind.startsWith("remediation.") || kind === "recovery.checked") {
-        refreshRun(); refreshRuns();
-      }
-      if (kind === "run.finished") loadEvidence(id);
-      if (kind === "context.assembled") loadMemory(id);
-    } });
-  } catch (err) {
-    if (err.name !== "AbortError") timeline.append(el("li", { class: "error" }, String(err.message)));
+  const status = document.getElementById("stream-status");
+  let after = 0;
+  let wait = 500;
+  for (;;) {
+    try {
+      await events(id, { after, signal: controller.signal, onEvent: (kind, data, seq) => {
+        if (id !== selected || seq <= after) return;
+        after = seq;
+        wait = 500;
+        status.textContent = "";
+        log.push({ kind, data, seq });
+        if (!replaying) show(id, kind, data, seq, true);
+      } });
+      if (log.some((e) => e.kind === "run.finished")) return;
+      // Closed without the run's end (a proxy's timeout looks like this): unless the run
+      // has ended anyway, pick up where it stopped
+      const run = await api(`/v1/runs/${encodeURIComponent(id)}`);
+      if (["completed", "escalated", "failed", "cancelled"].includes(run.status)) return;
+    } catch (err) {
+      if (err.name === "AbortError" || id !== selected) return;
+    }
+    if (id !== selected) return;
+    status.textContent = `connection lost; reconnecting from event ${after}…`;
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    wait = Math.min(wait * 2, 5000);
   }
+}
+
+// Replaying a finished run from its log at the pace it was recorded, or faster
+let log = [];
+let replaying = null; // {timer, speed, next, paused}
+let finalBoard = null;
+
+function resetPanels() {
+  current = new Run();
+  document.getElementById("timeline").replaceChildren();
+  drawBoard(document.getElementById("board"), current, null);
+  drawLanes(document.getElementById("lanes"), current, openEvidence);
+}
+
+function step() {
+  if (!replaying || replaying.paused) return;
+  const r = replaying;
+  if (r.next >= log.length) { stopReplay(); return; }
+  const { kind, data, seq } = log[r.next];
+  show(selected, kind, data, seq, false);
+  r.next += 1;
+  if (r.next >= log.length) { stopReplay(); return; }
+  const gap = new Date(log[r.next].data.at) - new Date(data.at);
+  // Long quiet spells (a parked run) are cut short: nobody watches a 15-minute wait
+  r.timer = setTimeout(step, Math.min(Math.max(gap, 0) / r.speed, 1500));
+  drawPlayer();
+}
+
+function startReplay(speed) {
+  if (replaying) clearTimeout(replaying.timer);
+  resetPanels();
+  replaying = { timer: null, speed, next: 0, paused: false };
+  step();
+  drawPlayer();
+}
+
+function stopReplay() {
+  if (replaying) clearTimeout(replaying.timer);
+  replaying = null;
+  drawPlayer();
+}
+
+function drawPlayer() {
+  const box = document.getElementById("player");
+  if (!box) return;
+  const finished = log.some((e) => e.kind === "run.finished");
+  if (!finished) { box.replaceChildren(); return; }
+  const speeds = [1, 4, 16].map((x) => el("button", {
+    class: replaying && replaying.speed === x ? "on" : "", "data-speed": String(x),
+    onclick: () => (replaying ? (replaying.speed = x, drawPlayer()) : startReplay(x)),
+  }, `${x}×`));
+  box.replaceChildren(
+    replaying
+      ? el("button", { onclick: () => {
+          replaying.paused = !replaying.paused;
+          if (!replaying.paused) step();
+          drawPlayer();
+        } }, replaying.paused ? "Resume" : "Pause")
+      : el("button", { onclick: () => startReplay(4) }, "Replay"),
+    ...speeds,
+    replaying
+      ? el("button", { onclick: () => {
+          clearTimeout(replaying.timer);
+          replaying.paused = false;
+          while (replaying && replaying.next < log.length) {
+            const { kind, data, seq } = log[replaying.next];
+            show(selected, kind, data, seq, false);
+            replaying.next += 1;
+          }
+          stopReplay();
+        } }, "End")
+      : null,
+    el("span", { class: "muted" }, replaying ? `event ${replaying.next} of ${log.length}` : `${log.length} events`));
 }
 
 async function loadEvidence(id) {

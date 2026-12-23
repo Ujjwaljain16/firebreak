@@ -1935,6 +1935,27 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
     - the CLI reports ok, then "broken at event 2".
   - **Gates:** `poe check` clean; `poe test` 516 + 87 gym; `poe test-db` 274; `poe test-adversarial` 20.
 
+## D-116: Renovate proposes updates; a weekly job writes SBOMs and fails on known vulnerabilities
+- **Date:** 2026-12-23 · **Status:** Accepted (M9.10)
+- **Decision:**
+  1. **`renovate.json`:**
+     - Renovate proposes updates on Monday mornings, three PRs at a time;
+     - nothing merges automatically;
+     - Actions and container images are pinned to digests, as in D-023;
+     - a major version waits for approval on the dependency dashboard;
+     - the gym's PRs get their own branch prefix.
+  2. **`supply-chain.yml`** runs weekly, by hand, and on any PR that changes a lockfile or a `pyproject.toml`. For both lockfiles it:
+     - writes a CycloneDX 1.5 SBOM (`uv export --format cyclonedx1.5`) and uploads it as an artifact;
+     - scans the hashed requirements with a pinned `pip-audit` (`--disable-pip --require-hashes`), which fails on any known vulnerability.
+  3. **Ignoring an advisory takes a reviewed line.** It goes in `.github/audit-ignore.txt` with the reason and a review date. Today the file holds the four orjson 3.13.0 advisories (PYSEC-2026-4403..4406), which reach the app through langsmith and have no fixed release; review them by 2027-01-15.
+- **Owner's switch:** Renovate runs only once its GitHub app is enabled for the repository. Enabling it is a repo-settings change, left to the owner.
+- **Evidence:**
+  - Each workflow step was run locally:
+    - the app's SBOM lists 103 components;
+    - the app's scan finds only the four ignored advisories;
+    - the gym's scan finds none.
+  - `actionlint` passes.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

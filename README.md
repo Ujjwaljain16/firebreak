@@ -547,34 +547,75 @@ uv run poe db-down
 
 ## Use it on your own system
 
-Firebreak can investigate an incident in your own stack. It diagnoses; you
-apply the fix, because its remediation actions only drive Incident Gym.
+Firebreak can investigate incidents in your own stack, on demand or as soon
+as Alertmanager fires. It diagnoses; you apply the fix, because its
+remediation actions only drive Incident Gym so far.
 
 **What it expects**
 
 - Metrics in Prometheus, logs in Loki, traces in Tempo, or all three through
   Grafana's MCP server.
-- Services labelled `service_name`, the OpenTelemetry default.
+- A label that names each service on metrics and logs (`service_name`, the
+  OpenTelemetry default, or your own).
 - An Anthropic API key. Secrets and personal data are masked before the model
   sees telemetry ([threat model](docs/threat-model.md)); check that your
   policy allows sending the rest.
 
-**1. Point it at your telemetry** in `.env`:
+### 1. Connect it
+
+Set what applies in `.env`:
 
 ```dotenv
 ANTHROPIC_API_KEY=sk-ant-...
-FIREBREAK_PROMETHEUS_URL=http://127.0.0.1:9090
-FIREBREAK_LOKI_URL=http://127.0.0.1:3100
-FIREBREAK_TEMPO_URL=http://127.0.0.1:3200
+
+FIREBREAK_PROMETHEUS_URL=https://prometheus.example.com
+FIREBREAK_LOKI_URL=https://loki.example.com
+FIREBREAK_TEMPO_URL=https://tempo.example.com
+# A login per backend: a bearer token, or a user and password
+FIREBREAK_PROMETHEUS_TOKEN=...
+FIREBREAK_LOKI_USER=...
+FIREBREAK_LOKI_PASSWORD=...
+# Sent as X-Scope-OrgID, for Grafana Cloud, Mimir and multi-tenant Loki or Tempo
+FIREBREAK_TELEMETRY_TENANT=...
+# If your services aren't labelled service_name
+FIREBREAK_SERVICE_LABEL=app
 ```
 
-The direct connection sends no credentials, so port-forward the backends
-(for example `kubectl port-forward -n monitoring svc/prometheus 9090`). Or use
-Grafana instead: `FIREBREAK_TELEMETRY=mcp`, `FIREBREAK_GRAFANA_MCP_URL` and
-`FIREBREAK_GRAFANA_MCP_TOKEN`.
+Or go through Grafana: `FIREBREAK_TELEMETRY=mcp`, `FIREBREAK_GRAFANA_MCP_URL`
+and `FIREBREAK_GRAFANA_MCP_TOKEN`.
 
-**2. Describe the incident** as an Alertmanager payload, `incident/alert.json`.
-Paste the one Alertmanager sent, or write a minimal one:
+**Deploy history** is the clue that matters most ("it broke right after a
+deploy"). Pick where it lives, or combine them with commas:
+
+| `FIREBREAK_DEPLOYS` | Reads | Also set |
+|---|---|---|
+| `loki` (default) | lines your CD pipeline logs as the `deploy-pipeline` service: `deployed <service> <version> (previous <version>)` | |
+| `kubernetes` | each Deployment revision, through `kubectl` | `FIREBREAK_KUBE_NAMESPACE` |
+| `github` | GitHub Deployments | `FIREBREAK_GITHUB_REPOS=owner/repo=service,...`, optionally `FIREBREAK_GITHUB_ENVIRONMENT` and `FIREBREAK_GITHUB_TOKEN` |
+
+### 2. Check it
+
+```bash
+uv run --env-file .env firebreak doctor
+```
+
+It checks each setting the way an investigation would use it, says how to
+fix what fails, and makes one 5-token model call (`--no-model` skips it). On
+a freshly started Incident Gym with `--no-model`, abridged:
+
+```text
+ok    metrics (http://127.0.0.1:9090): 69 metric names in the last hour
+ok    services on metrics (label service_name): 5 services in the last hour
+ok    logs (http://127.0.0.1:3100): 5 log lines (sampled) in the last hour
+warn  deploy history: no deploys in the last 7 days
+      fix: without it Firebreak can't tie an incident to a change: set FIREBREAK_DEPLOYS (kubernetes, github) or log deploy-pipeline lines (see the README)
+warn  model (companion-session): not called (--no-model)
+```
+
+### 3a. Investigate one incident
+
+Save the alert as `incident/alert.json`: paste what Alertmanager sent, or
+write a minimal one.
 
 ```json
 {
@@ -589,35 +630,37 @@ Paste the one Alertmanager sent, or write a minimal one:
 }
 ```
 
-`startsAt` sets the window Firebreak investigates. `service` is where the
-symptom shows, not necessarily the cause.
-
-**3. Investigate:**
-
 ```bash
 uv run poe investigate --alert incident/alert.json
 ```
 
-Add `--multi-agent` for tangled incidents: it finds second causes more
-often, at about 9× the tokens ([benchmarks](#benchmarks)). The ranked
-diagnosis is printed and written to `incident/diagnosis.json`. Every query
-it ran, with what came back, is in `incident/evidence.jsonl`, so each cited
-claim can be checked in Grafana.
+`startsAt` sets the window it investigates; `service` is where the symptom
+shows, not necessarily the cause. Add `--multi-agent` for tangled incidents:
+it finds second causes more often, at about 9× the tokens
+([benchmarks](#benchmarks)). The ranked diagnosis is printed and written to
+`incident/diagnosis.json`, and every query it ran, with what came back, is
+in `incident/evidence.jsonl`, so each cited claim can be checked in Grafana.
 
-**For better answers**
+### 3b. Or investigate every alert as it fires
 
-- **Deploy history.** The change check reads Loki lines from a service named
-  `deploy-pipeline` of the form `deployed <service> <version> (previous <version>)`.
-  Log one line like that from your CD pipeline; without it Firebreak can't
-  tie an incident to a deploy.
-- **Owners and SLOs.** List your services in
-  [config/services.toml](config/services.toml).
+Run the database, API and worker as in the [quickstart](#quickstart) (steps
+4 and 5, without `--remediate`), with a token for Alertmanager in `.env`:
+
+```dotenv
+FIREBREAK_ALERTMANAGER_TOKEN=a-long-random-string
+```
+
+Then add the receiver from
+[deploy/alertmanager.example.yml](deploy/alertmanager.example.yml) to your
+Alertmanager config, with the same token. Each alert group becomes one run
+on the dashboard; a repeat of a group whose run is still open joins it. Serve
+the API over HTTPS anywhere but your own machine, since the token travels
+with every alert.
 
 **Limits.** Accuracy is measured only on Incident Gym; on scenarios modelled
 on public postmortems the agent named the right service first 40% of the
 time and the right fault type 80% ([benchmarks](#benchmarks)). Treat a
-diagnosis as a lead to check. The always-on mode (`poe api` and `poe worker`)
-needs each alert HMAC-signed, which Alertmanager can't do on its own.
+diagnosis as a lead to check.
 
 ## Testing
 

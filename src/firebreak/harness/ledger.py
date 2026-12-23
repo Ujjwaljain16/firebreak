@@ -23,7 +23,7 @@ from sqlalchemy import Engine, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 
 from firebreak.domain.remediation import ProposedAction
-from firebreak.harness import db
+from firebreak.harness import audit, db
 from firebreak.telemetry import metrics
 from firebreak.tools.actions import ActionError, Actuator
 
@@ -237,7 +237,7 @@ def decide(
     decided = "approved" if approve else "rejected"
     with engine.begin() as conn:
         asked = conn.execute(
-            select(t.c.idempotency_key, runs.c.status)
+            select(t.c.idempotency_key, runs.c.status, runs.c.tenant_id)
             .join(a, (a.c.run_id == t.c.run_id) & (a.c.action_id == t.c.action_id))
             .join(runs, runs.c.id == a.c.run_id)
             .where(a.c.id == approval_id)
@@ -273,6 +273,19 @@ def decide(
             update(runs)
             .where(runs.c.id == row.run_id, runs.c.status == "waiting_approval")
             .values(status="resumable", wake_at=None)
+        )
+        audit.append(
+            conn,
+            actor=by,
+            action=f"approval.{decided}",
+            subject=approval_id,
+            payload={
+                "run_id": row.run_id,
+                "action_id": row.action_id,
+                "action_key": asked.idempotency_key,
+                "reason": reason,
+            },
+            tenant_id=asked.tenant_id,
         )
     metrics.APPROVAL_WAIT.labels(decided).observe(max(float(row.waited), 0.0))
     return str(row.run_id)

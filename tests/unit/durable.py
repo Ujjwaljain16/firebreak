@@ -135,7 +135,7 @@ def replay(
 def queue(pg: Engine) -> Engine:
     with pg.begin() as conn:
         tables = (db.approvals, db.actions, db.run_events, db.llm_calls, db.evidence, db.runs)
-        for table in (*tables, db.api_tokens):
+        for table in (*tables, db.api_tokens, db.audit_events):
             conn.execute(delete(table))
     return pg
 

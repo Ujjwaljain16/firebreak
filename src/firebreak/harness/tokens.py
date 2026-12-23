@@ -14,7 +14,7 @@ from typing import Literal
 
 from sqlalchemy import Engine, func, select, update
 
-from firebreak.harness import db
+from firebreak.harness import audit, db
 
 type Role = Literal["viewer", "responder", "approver", "admin"]
 ROLES: tuple[Role, ...] = ("viewer", "responder", "approver", "admin")
@@ -53,7 +53,9 @@ def _role(value: str) -> Role:
     raise ValueError(f"role must be one of {ROLES}, not {value!r}")
 
 
-def create(engine: Engine, *, user: str, role: Role, tenant_id: str = "default") -> Made:
+def create(
+    engine: Engine, *, user: str, role: Role, tenant_id: str = "default", by: str = "cli"
+) -> Made:
     checked = _role(role)
     if not user:
         raise ValueError("a token needs a user")
@@ -68,18 +70,39 @@ def create(engine: Engine, *, user: str, role: Role, tenant_id: str = "default")
                 tenant_id=tenant_id,
             )
         )
+        details = {"user": user, "role": checked}
+        audit.append(
+            conn,
+            actor=by,
+            action="token.created",
+            subject=made.id,
+            payload=details,
+            tenant_id=tenant_id,
+        )
     return made
 
 
-def revoke(engine: Engine, token_id: str) -> bool:
+def revoke(engine: Engine, token_id: str, *, by: str = "cli") -> bool:
     t = db.api_tokens.c
     statement = (
         update(db.api_tokens)
         .where(t.id == token_id, t.revoked_at.is_(None))
         .values(revoked_at=func.now())
+        .returning(t.tenant_id, t.user_name)
     )
     with engine.begin() as conn:
-        return conn.execute(statement).rowcount == 1
+        row = conn.execute(statement).first()
+        if row is None:
+            return False
+        audit.append(
+            conn,
+            actor=by,
+            action="token.revoked",
+            subject=token_id,
+            payload={"user": row.user_name},
+            tenant_id=row.tenant_id,
+        )
+        return True
 
 
 def lookup(engine: Engine, secret: str) -> Principal | None:

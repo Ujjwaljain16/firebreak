@@ -38,7 +38,7 @@ from firebreak.domain.diagnosis import Diagnosis
 from firebreak.domain.records import Evidence, LlmCall
 from firebreak.graph import team
 from firebreak.graph.investigator import InvestigationError, investigate
-from firebreak.harness import db, policy, tokens, topology_sync
+from firebreak.harness import audit, db, policy, tokens, topology_sync
 from firebreak.harness.budget import Budget
 from firebreak.harness.context import KIND, Briefing, Memory, open_memory
 from firebreak.harness.model_gateway import (
@@ -320,6 +320,20 @@ def _token(args: argparse.Namespace) -> int:
         engine.dispose()
 
 
+def _audit_verify() -> int:
+    engine = db.connect(db.url())
+    try:
+        with engine.connect() as conn:
+            checked = audit.verify(conn)
+    finally:
+        engine.dispose()
+    if checked.broken_at is not None:
+        sys.stdout.write(f"broken at event {checked.broken_at}: {checked.why}\n")
+        return 1
+    sys.stdout.write(f"ok: {checked.events} events, every link intact\n")
+    return 0
+
+
 def _serve_api(port: int) -> int:
     secret = os.environ.get("FIREBREAK_WEBHOOK_SECRET")
     token = os.environ.get("FIREBREAK_API_TOKEN")
@@ -397,12 +411,16 @@ def main(argv: list[str] | None = None) -> int:
     tok_new.add_argument("--tenant", default="default")
     tok_old = tok_sub.add_parser("revoke", help="Stop a token working")
     tok_old.add_argument("id")
+    aud = sub.add_parser("audit", help="Check the audit log's hash chain")
+    aud.add_argument("check", choices=["verify"])
     topo = sub.add_parser("topology-sync", help="Update the service map from Tempo's service graph")
     topo.add_argument("--tenant", default="default")
     topo.add_argument("--manifest", type=Path, default=MANIFEST, help="owners and SLOs (TOML)")
     args = parser.parse_args(argv)
     if args.command == "token":
         return _token(args)
+    if args.command == "audit":
+        return _audit_verify()
     if args.command == "topology-sync":
         path: Path = args.manifest
         manifest = tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}

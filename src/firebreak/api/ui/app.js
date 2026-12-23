@@ -56,11 +56,13 @@ function route() {
   refreshRuns();
 }
 
-async function showInbox() {
+async function showInbox(notice = null) {
   const detail = document.getElementById("detail");
   try {
     const { approvals } = await api("/v1/approvals?status=pending");
-    if (location.hash === "#/approvals") drawInbox(detail, approvals, me, () => { showInbox(); refreshRuns(); });
+    if (location.hash === "#/approvals") {
+      drawInbox(detail, approvals, me, (next) => { showInbox(next); refreshRuns(); }, notice);
+    }
   } catch (err) {
     detail.replaceChildren(el("p", { class: "error" }, String(err.message)));
   }
@@ -184,10 +186,14 @@ async function refreshRun() {
   showActions(run);
 }
 
+let pendingNotice = null; // a decision that wasn't recorded, shown once after the reload
+
 function showActions(run) {
   const slot = document.getElementById("approval-slot");
   const box = document.getElementById("actions");
   slot.replaceChildren();
+  if (pendingNotice) slot.append(el("p", { class: "notice error" }, pendingNotice));
+  pendingNotice = null;
   if (!run.actions.length) {
     box.replaceChildren(el("h2", {}, "Remediation"), el("p", { class: "muted" }, "None proposed."));
     return;
@@ -208,7 +214,7 @@ function showActions(run) {
   if (approval && approval.status === "pending") {
     const action = run.actions.find((a) => a.id === approval.action_id) || run.actions[0];
     slot.append(approvalCard({ approval, action, key: action.key, me,
-      onDecided: () => { refreshRun(); refreshRuns(); } }));
+      onDecided: (notice) => { pendingNotice = notice; refreshRun(); refreshRuns(); } }));
   }
 }
 

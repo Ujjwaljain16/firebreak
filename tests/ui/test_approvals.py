@@ -54,7 +54,10 @@ def test_a_request_decided_elsewhere_says_so(page: Page, queue: Engine) -> None:
     key = ledger.actions(queue, run_id)[0].key
     ledger.decide(queue, approval, approve=False, by="someone-else", action_key=key, reason="")
     card.get_by_role("button", name="Approve").click()
-    expect(card.locator(".message")).to_contain_text("already decided or has expired")
+    # The card is gone once the inbox reloads; the notice stays
+    expect(page.locator("#detail .notice")).to_contain_text(
+        "Not recorded: the request for checkout: 1.5.0 → 1.4.0 was already decided or has expired"
+    )
     expect(page.locator("#detail")).to_contain_text("Nothing is waiting for a decision.")
     assert ledger.approval(queue, approval)["decided_by"] == "someone-else"  # type: ignore[index]
 

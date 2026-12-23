@@ -24,7 +24,8 @@ function ifItFails(a) {
 }
 
 // `approval`: {id, expires_at}; `action`: the action record; `key`: what the person was shown.
-// `me.may_decide` decides whether there are buttons. `onDecided()` runs after any answer.
+// `me.may_decide` decides whether there are buttons. `onDecided(notice)` runs after any answer;
+// `notice` is set when the decision was not recorded, for the page to keep after it reloads.
 export function approvalCard({ approval, action, key, me, onDecided, title = "Waiting for your decision", runLink = null }) {
   const message = el("span", { class: "muted message" });
   const why = el("input", { type: "text", placeholder: "comment (optional)", maxlength: "2000" });
@@ -35,14 +36,15 @@ export function approvalCard({ approval, action, key, me, onDecided, title = "Wa
       const result = await post(`/v1/approvals/${encodeURIComponent(approval.id)}/decision`,
         { approve, action_key: key, reason: why.value.trim() });
       message.textContent = `${result.status} by ${result.by}`;
-      onDecided();
+      onDecided(null);
     } catch (err) {
-      message.textContent = err.status === 409
-        ? "Not recorded: this request was already decided or has expired. Reloaded."
-        : String(err.message);
+      if (err.status === 409) {
+        onDecided(`Not recorded: the request for ${change(action)} was already decided or has expired.`);
+        return;
+      }
+      message.textContent = String(err.message);
       message.classList.add("error");
-      if (err.status === 409) onDecided();
-      else buttons.forEach((b) => { b.disabled = false; });
+      buttons.forEach((b) => { b.disabled = false; });
     }
   };
   if (me && me.may_decide) {
@@ -68,8 +70,9 @@ export function approvalCard({ approval, action, key, me, onDecided, title = "Wa
       : el("p", { class: "muted" }, `Your token's role (${me ? me.role : "?"}) can't decide approvals.`, message));
 }
 
-export function drawInbox(box, approvals, me, onDecided) {
+export function drawInbox(box, approvals, me, onDecided, notice = null) {
   fill(box, el("h2", { class: "page-title" }, `Approvals waiting (${approvals.length})`),
+    notice ? el("p", { class: "notice error" }, notice) : null,
     ...(approvals.length ? [] : [el("p", { class: "muted" }, "Nothing is waiting for a decision.")]),
     ...approvals.map((a) => approvalCard({
       approval: a, action: a.action, key: a.action_key, me, onDecided,

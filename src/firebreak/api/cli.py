@@ -367,6 +367,7 @@ async def serve(
             remember=writer,
             memory=briefed,
             events=events_from_env(os.environ),
+            second_look=remediate and replay is None,
         )
         worker = Worker(engine, name, executor, lease_s=lease_s, heartbeat_s=lease_s / 3)
         await worker.run(until_empty=once)

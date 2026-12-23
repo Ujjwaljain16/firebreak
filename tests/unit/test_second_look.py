@@ -11,6 +11,7 @@ from sqlalchemy import Engine, select
 from firebreak.api.worker import RunExecutor
 from firebreak.harness import db, scheduler
 from firebreak.harness.remediation import TRIED, second_look
+from firebreak.harness.run_events import RunEvents
 from firebreak.harness.scheduler import Outcome
 from tests.unit.durable import alert
 
@@ -52,15 +53,17 @@ async def test_the_worker_queues_one_second_look_and_a_failed_one_goes_to_a_pers
         return Outcome(status="escalated", terminal_reason=FAILED_FIX)
 
     monkeypatch.setattr(RunExecutor, "_execute", failed_fix)
-    executor = RunExecutor(queue, checkpointer, _no_gateways)
+    executor = RunExecutor(queue, checkpointer, _no_gateways, second_look=True)
     scheduler.enqueue(queue, alert("single-agent"), "adaptive")
     run = scheduler.claim(queue, "w1")
     assert run is not None
 
     outcome = await executor(run)
-    assert "investigating again as run-" in outcome.get("terminal_reason", "")
+    assert outcome.get("terminal_reason") == FAILED_FIX
+    told = [e.payload for e in RunEvents(queue, run.id).read() if e.kind == "run.reinvestigating"]
     await executor(run)  # a worker that died before recording the outcome, retried
     follow_ups = _queued(queue)
+    assert told[0]["run_id"].startswith("run-")
     assert len(follow_ups) == 1
     assert TRIED in follow_ups[0]["alerts"][0]["annotations"]
 
@@ -69,4 +72,19 @@ async def test_the_worker_queues_one_second_look_and_a_failed_one_goes_to_a_pers
     assert second.agent == "adaptive"
     ended = await executor(second)
     assert ended.get("terminal_reason") == FAILED_FIX
+    assert _queued(queue) == []
+
+
+@pytest.mark.db
+async def test_a_worker_without_second_looks_queues_nothing(
+    queue: Engine, checkpointer: AsyncPostgresSaver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def failed_fix(self: RunExecutor, run: scheduler.Run, events: Any) -> Outcome:
+        return Outcome(status="escalated", terminal_reason=FAILED_FIX)
+
+    monkeypatch.setattr(RunExecutor, "_execute", failed_fix)
+    scheduler.enqueue(queue, alert("single-agent"), "single-agent")
+    run = scheduler.claim(queue, "w1")
+    assert run is not None
+    await RunExecutor(queue, checkpointer, _no_gateways)(run)
     assert _queued(queue) == []

@@ -109,3 +109,23 @@ table.data th { color: var(--muted); font-weight: 600; }
 .cost-total { font-size: 13px; margin-bottom: 8px; }
 .cost-row { margin-bottom: 6px; font-size: 12px; }
 .cost-row .label { display: flex; justify-content: space-between; }
+/* The graph view (M10.4) */
+nav.tabs { display: flex; gap: 4px; margin-bottom: 12px; }
+nav.tabs a { padding: 5px 14px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted);
+  text-decoration: none; background: var(--panel); }
+nav.tabs a.on { color: var(--ink); border-color: var(--accent); }
+.graph { max-width: 100%; height: auto; display: block; }
+.graph .node rect { fill: var(--bg); stroke: var(--line); stroke-width: 1.5; }
+.graph .n-pending rect { stroke-dasharray: 4 3; }
+.graph .n-running rect { stroke: var(--accent); stroke-width: 2.5; }
+.graph .n-done rect { stroke: var(--ok); fill: color-mix(in srgb, var(--ok) 12%, var(--bg)); }
+.graph .n-failed rect { stroke: var(--bad); fill: color-mix(in srgb, var(--bad) 12%, var(--bg)); }
+.graph .n-terminal rect { fill: var(--line); stroke: none; }
+.graph .name { font-size: 13px; font-weight: 600; fill: var(--ink); }
+.graph .runs { font-size: 10px; fill: var(--muted); }
+.graph .edge path { fill: none; stroke: var(--line); stroke-width: 1.5; }
+.graph .edge.taken path { stroke: var(--accent); }
+.graph .arrowhead { fill: var(--muted); }
+.graph .count { font-size: 11px; font-weight: 600; fill: var(--accent); paint-order: stroke;
+  stroke: var(--panel); stroke-width: 3px; }
+[hidden] { display: none !important; }

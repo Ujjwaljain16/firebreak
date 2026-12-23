@@ -2,6 +2,7 @@
 import { api, events, post, signIn, signedIn, whenSignedOut } from "./api.js";
 import { Run, drawBoard, drawCost, drawEvidence, drawLanes } from "./cockpit.js";
 import { ago, chip, clock, el, until } from "./dom.js";
+import { drawGraph } from "./graph.js";
 
 const app = document.getElementById("app");
 let selected = null;
@@ -32,9 +33,10 @@ function render() {
 
 function route() {
   if (!signedIn() || !document.getElementById("detail")) return;
-  const match = location.hash.match(/^#\/runs\/([^/]+)$/);
+  const match = location.hash.match(/^#\/runs\/([^/]+)(\/graph)?$/);
   const id = match ? decodeURIComponent(match[1]) : null;
   if (id && id !== selected) selectRun(id);
+  showTab(match && match[2] ? "graph" : "cockpit");
   refreshRuns();
 }
 
@@ -68,8 +70,13 @@ async function selectRun(id) {
   evidence = [];
   chosen = null;
   const detail = document.getElementById("detail");
+  const link = `#/runs/${encodeURIComponent(id)}`;
   detail.replaceChildren(
     el("div", { id: "approval-slot" }),
+    el("nav", { class: "tabs" },
+      el("a", { href: link, "data-tab": "cockpit" }, "Cockpit"),
+      el("a", { href: `${link}/graph`, "data-tab": "graph" }, "Graph")),
+    el("section", { id: "graph", hidden: "" }, el("h2", {}, "Graph")),
     el("div", { class: "grid" },
       el("section", { id: "summary" }, el("h2", {}, "Run")),
       el("section", { id: "cost" }, el("h2", {}, "Cost"))),
@@ -94,6 +101,29 @@ async function selectRun(id) {
   follow(id);
   loadEvidence(id);
   loadMemory(id);
+}
+
+function showTab(name) {
+  for (const tab of document.querySelectorAll("nav.tabs a")) tab.classList.toggle("on", tab.dataset.tab === name);
+  const graph = document.getElementById("graph");
+  const cockpit = document.querySelector("#detail .cockpit");
+  if (!graph || !cockpit) return;
+  graph.hidden = name !== "graph";
+  cockpit.hidden = name === "graph";
+  if (name === "graph") refreshGraph();
+}
+
+let graphTimer = null;
+function refreshGraph() {
+  clearTimeout(graphTimer);
+  // Node events come in bursts (a fan-out of investigators): redraw once per burst
+  graphTimer = setTimeout(async () => {
+    const id = selected;
+    const box = document.getElementById("graph");
+    if (!id || !box || box.hidden) return;
+    const view = await api(`/v1/runs/${encodeURIComponent(id)}/graph`);
+    if (id === selected) drawGraph(box, view);
+  }, 150);
 }
 
 async function refreshRun() {
@@ -218,6 +248,7 @@ async function follow(id) {
           " ", el("span", { class: "d" }, describe(kind, payload)))));
       timeline.scrollTop = timeline.scrollHeight;
       current.apply(kind, data);
+      if (kind.startsWith("node.") || kind === "run.finished") refreshGraph();
       if (payload.hypotheses || payload.verdicts) {
         drawBoard(document.getElementById("board"), current, current.final || "the Lead's current board");
       }

@@ -42,7 +42,10 @@ def replayed(queue: Engine, pg_url: str, agent: str) -> str:
 
 
 def queued(queue: Engine, summary: str | None = None, agent: str = "single-agent") -> str:
-    raised = copy.deepcopy(alert(agent))
+    # Baselines have no recording of their own; any recorded alert will do
+    raised = copy.deepcopy(
+        alert(agent if agent in ("single-agent", "multi-agent") else "single-agent")
+    )
     if summary is not None:
         raised["alerts"][0].setdefault("annotations", {})["summary"] = summary
     return scheduler.enqueue(queue, raised, agent)

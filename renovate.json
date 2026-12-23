@@ -1,0 +1,15 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests", "docker:pinDigests"],
+  "dependencyDashboard": true,
+  "automerge": false,
+  "schedule": ["before 6am on monday"],
+  "prConcurrentLimit": 3,
+  "lockFileMaintenance": { "enabled": true, "schedule": ["before 6am on monday"] },
+  "packageRules": [
+    { "matchManagers": ["github-actions"], "groupName": "GitHub Actions" },
+    { "matchManagers": ["docker-compose", "dockerfile"], "groupName": "container images" },
+    { "matchFileNames": ["gym/**"], "additionalBranchPrefix": "gym-" },
+    { "matchUpdateTypes": ["major"], "dependencyDashboardApproval": true }
+  ]
+}

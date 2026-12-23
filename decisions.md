@@ -2218,6 +2218,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   | Tokens p50 / p95 | 7.4k / 11.7k | 65k / 87k | |
   | Wall p50 (s) | 40 | 360 | |
 
+  - **AC@3 below AC@1 is by design, not a bug:** on a multi-cause incident AC@1 accepts any one true cause first, while AC@3 needs every cause in the top 3 (D-079), so two-faults-01 counts as an AC@1 hit and an AC@3 miss for the single agent.
   - **AC@1 per scenario** (single / team): coincident-deploy-01 3/3 / 2/3, intermittent-01 3/3 / 3/3, ramp-01 2/3 / 3/3, two-faults-01 3/3 / 3/3.
   - **The single agent's one miss** (ramp-01, `20261223T042534Z`) put checkout `traffic_spike` first, with payment second. **The team's one miss** (coincident-deploy-01, `20261223T033606Z`) named the component `cart-redis` rather than the service `cart`, the same naming slip D-099 saw.
   - **two-faults-01:** both agents rank cart first, every run. The single agent never names payment, the second cause. The team names payment `dependency_latency` in all 3 runs, though only 4th by hypothesis and 3rd by distinct service, which is what AC@3 counts (D-079).

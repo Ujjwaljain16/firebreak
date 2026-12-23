@@ -13,6 +13,8 @@
 | Fault class | 92% [75%, 100%] | 50% [17%, 83%] | -42 pts [-83, +0] |
 | pass^k | 75% [25%, 100%] | 75% [25%, 100%] |
 
+AC@3 can sit below AC@1 here: on a multi-cause incident (two-faults-01) AC@1 accepts any one true cause first, while AC@3 needs every cause in the top 3 (D-079).
+
 ## Evidence, cost and latency (per run, p50 / p95)
 
 | Measure | single-agent | multi-agent |

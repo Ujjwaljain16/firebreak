@@ -282,6 +282,19 @@ def test_the_page_is_served_at_the_root_and_holds_no_secrets(api: TestClient) ->
     assert "Firebreak" in page.text
     assert TOKEN not in page.text
     assert SECRET not in page.text
+    csp = page.headers["content-security-policy"]
+    assert "script-src 'self'" in csp
+    assert "unsafe-inline" not in csp
+
+
+def test_the_pages_own_files_are_served_and_nothing_else(api: TestClient) -> None:
+    script = api.get("/ui/app.js")
+    assert script.status_code == 200
+    assert script.headers["content-type"].startswith("text/javascript")
+    assert api.get("/ui/style.css").headers["content-type"].startswith("text/css")
+    assert api.get("/ui/index.html").status_code == 404  # only scripts and styles
+    assert api.get("/ui/..%2Fapp.py").status_code == 404
+    assert api.get("/ui/nope.js").status_code == 404
 
 
 def test_a_decision_on_an_action_the_person_was_not_shown_is_refused(

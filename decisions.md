@@ -2411,8 +2411,8 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 
 ---
 
-## D-144: M10d: verification apart from confidence, and only the evidence the record holds
-- **Date:** 2026-12-23 · **Status:** Accepted (M10d; builds on D-141 and D-143, keeps D-123)
+## D-145: M10d: verification apart from confidence, and only the evidence the record holds
+- **Date:** 2026-12-23 · **Status:** Accepted (M10d; builds on D-142 and D-144, keeps D-123)
 - **Decision:**
   - **Events carry more:** the Lead's board events add each hypothesis's `evidence_ids`, and the Verifier's verdict events add `reasons`. Both are additive; older recordings lack them and the page shows nothing for them rather than guessing. `test_run_events.py` pins the keys.
   - **Verification and confidence are separate things on a card:** a chip with the Verifier's ruling ("verified", "refuted", "not enough evidence", or "not yet checked") and, apart from it, the model's own confidence, labelled as not a probability. A refuted card keeps its reasons.

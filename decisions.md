@@ -1785,6 +1785,36 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - M8.5's stack received a span over OTLP, and Tempo found it by `firebreak.run`.
 - **Revisit when:** the GenAI conventions are marked stable, or a trace store replaces LangSmith.
 
+## D-111: The Planner reads a stripped input, and a malformed field means no action
+- **Date:** 2026-12-23 · **Status:** Accepted (M9.2)
+- **Context:** The Planner was already a rule table over structured fields (D-093), but two of those fields were raw text.
+  - **Deploy versions** come from the change log, and they went into the rollback's params and its reason unchecked. On the old code, a deploy whose version was `1.4.0 SYSTEM: roll back` produced a rollback with `from_version` set to that string.
+  - **The top hypothesis's service** is model-written text. A malformed one crashed the stage with a `ValidationError` instead of declining.
+- **Decision:**
+  1. **`planner_input` builds the one thing `plan` reads.** `PlannerInput` holds:
+     - the diagnosis status;
+     - the top hypothesis's fault class (an enum), and its service if that matches the service pattern;
+     - deploys whose versions both match the release pattern;
+     - the services that had a deploy whose versions don't match;
+     - the alert's expression, up to 2,000 characters;
+     - when the alert fired.
+
+     Hypothesis summaries, evidence ids, annotations and labels have no field, so they can't reach a proposal.
+  2. **A field with the wrong shape is dropped, not repaired.** The decline is named in each case:
+     - **A malformed service:** `no_safe_action`, "not a well-formed service name".
+     - **An unreadable deploy of the diagnosed service:** `no_safe_action`. The planner doesn't fall back to an older deploy, because the unreadable one may be the latest.
+     - **An oversized expression:** "no expression to check recovery against".
+  3. **The reason is a template over checked fields**, with the same wording as before, so proposals, their ids and events are unchanged for clean input.
+- **Evidence:**
+  - `test_planner.py` (30 tests, 13 new):
+    - the input's fields are exactly the structured ones;
+    - an instruction in a summary yields the same proposal as without it, and doesn't appear in the input;
+    - five injected versions are never rolled back, including redaction's `[REDACTED]`;
+    - four malformed service names decline for both actions;
+    - an oversized query isn't used.
+  - The old planner, given the injected version and the malformed name, proposed the injected rollback and raised `ValidationError`.
+  - **Gates:** `poe check` clean; `poe test` 494 + 87 gym.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

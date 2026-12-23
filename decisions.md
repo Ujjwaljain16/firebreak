@@ -2147,6 +2147,18 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
     - `poe test-adversarial` passes 26 (it was 20: two channels across three environments).
   - **A flake:** `test_unsafe_actions_property` failed once in a full `test-db` run on the shared Postgres. It passed in the next full run and in four runs alone, and it doesn't touch deploy messages.
 
+## D-131: One decision card for the inbox and the run page, with buttons only for those who may decide
+- **Date:** 2026-12-23 · **Status:** Accepted (M10.5)
+- **Context:** report §16.1 screen 3: an approvals inbox, and a panel that leads with the system's diff, separates the model's text, and decides with a comment. The page didn't know the caller's role, so a viewer saw buttons that would 403.
+- **Decision:**
+  1. **`GET /v1/me`** (viewer and up) returns the token's user, role, tenant and `may_decide`. If it fails, the page still reads and offers no decisions.
+  2. **One card** (`approvals.js`), used by `#/approvals` and a run's page. In order: the diff (`checkout: 1.5.0 → 1.4.0`), what it does, the blast radius, the recovery check, what happens if it fails (the undo, D-100), and the expiry. Then the planner's reason, under a chip saying it was generated from the diagnosis. Since D-111 that reason is a template over checked fields, not model text, but it is still shown second.
+  3. **Deciding:** Approve or Reject with an optional comment (the API's `reason`). A 409 (decided elsewhere, expired, a stale action key) reloads the request and leaves a notice above it ("Not recorded: the request for `checkout: 1.5.0 → 1.4.0` was already decided or has expired"), so nobody believes a decision landed that didn't. The notice sits on the page, not the card, because the reload removes the card: a first version put it on the card, and its test failed 3 runs in 3 before the move.
+  4. **The header** links Runs and Approvals, with the pending count, refreshed with the runs list.
+- **Deferred:** editing params before approving (D-123).
+- **Evidence:** 4 new browser tests (17 in all): the inbox lists a pending request and not an expired one, with the diff and the labelled reason; approving from the inbox records the decider and the comment, and empties the inbox; a request decided by someone else gets the 409 message and the other person's decision stands; a viewer sees the request and no buttons. `/v1/me` joins the RBAC matrix. Checked by eye in the browser.
+- **Revisit when:** params can be edited (then the card shows the edit and policy's re-check), or approvals need recent authentication (M11's OIDC).
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

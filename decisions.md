@@ -2233,6 +2233,36 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Limits:** 4 scenarios, k=3: every interval is wide. The same load seed per scenario, so the three runs are repeats of one incident, not three incidents.
 - **Revisit when:** gym-v2 has scenarios the single agent misses on AC@1 (G2.2's dropped `shared-dependency-01`, or new ones), or the Verifier is recalibrated (the team's `inconclusive` and fault class may move).
 
+## D-137: k>1 evals replay the first gym run's telemetry instead of running the gym again
+- **Date:** 2026-12-23 · **Status:** Accepted
+- **Context:** a single-agent gym run spends 170–280 s on gym setup until the alert fires, then about 40 s on the model. At k=3, two thirds of the time makes the same incident again: each scenario has one load seed, so its repeats were already repeats of one incident (D-136's limits).
+- **Decision:**
+  1. **`poe eval ... -k N --repeat-from-capture`:** each scenario runs on the gym once. Its agents investigate it as before, and every telemetry answer they get is kept in `<run>/capture/telemetry.jsonl`. Repeats 2..k get their own run dirs, `<run>-r2` and up, with the same alert, ground truth and run record. They are investigated through the same tool gateway and clients, against that capture. Scoring is unchanged.
+  2. **Opt-in, not the default for k>1.** Replayed repeats drop load variance, and every k>1 report so far mixed both kinds of variance, so a silent default would make new numbers look comparable to old ones when they aren't. Asking for it keeps each report honest about what its pass^k means.
+  3. **The capture sits in the HTTP layer**, as the backend clients' `httpx` transport (`firebreak.tools.telemetry_capture`), not in the tools. A replay therefore runs the same clients, normalisers and gateway, and the heuristic baselines' own Prometheus client is captured the same way. Each answer is keyed by its exact request. The repeat reuses the live run's `now` (`investigated_at` in `agent.json`), so its window, and every query in it, matches the live run to the second.
+  4. **A replay that asks something new still gets a real answer.** The first gym run is started with `keep_telemetry`: the gym is reset as usual (load stopped, faults cleared), but stays reserved with the held marker until the runner calls `end` after the last repeat. A request the capture lacks goes to that telemetry backend, which still holds exactly this incident, and the answer is kept. `agent.json` counts `served` / `fetched` / `missed` per agent.
+  5. **Marked as replays everywhere.** Run records get `telemetry_source: "capture"`, `captured_from: <run>` and `repeat`. `RunScore` carries both fields. Reports and comparisons say how many runs were replayed and that those repeats measure model variance only, not load variance, and the runs table names the source of each replay.
+  6. **Memory: one episode per gym run.** `remember` skips replayed run dirs, so k repeats of one incident write one episode (D-087's run id is per run dir, which would otherwise write k).
+  7. **Refused where a capture can't stand in:** `--via-api` (the worker reaches telemetry itself), `--hold` (a remediation needs the live incident), and MCP telemetry (`single-agent-mcp` or `FIREBREAK_TELEMETRY=mcp`; outage scenarios need MCP, so they're refused too).
+  8. **The gym's lock and held marker now live in the main checkout's `evals/runs`, even from a git worktree.** They used to sit in each checkout's own `evals/runs`, so a worktree's run was never refused by a run in the main checkout, though both drive the same containers.
+- **Why not the other ways:**
+  - The fixture capture (`tests/fixtures/capture.py`) asks five fixed queries.
+  - The RCAEval replay backends (D-122) answer only bare selectors.
+  - A tool-level recording of repeat 1's calls would have missed most later calls: in the committed runs, only 39% of single-agent repeat-2/3 calls (223 of 576), and 11% of the team's (104 of 965), were also made in repeat 1. The agents write 331 distinct PromQL shapes.
+  - Writing a PromQL engine would not reproduce Prometheus's numbers.
+  - Snapshotting otel-lgtm into a second container costs 2 GB and relies on Loki and Tempo restoring their WALs.
+  - The reserved backend is exact, and costs nothing.
+- **Measured** (gym-v0 `db-latency-01`, heuristic, k=3, code `e961326`):
+  - 269 s wall for the whole command.
+  - 258 s of that came before the agent started: drift preflight, fresh telemetry, load, fault, the alert at +125 s after load start, then 60 s of observation. The last 11 s were `end` and the report.
+  - Repeat 1 made 4 backend requests. Repeats 2 and 3 took 0.0 s each, with all 4 answers served from the capture, 0 fetched, 0 missed, and the same diagnosis.
+  - Fresh repeats would be about 3 × 258 ≈ 775 s. That is estimated from the one gym run, not run.
+  - For a model agent each repeat still pays its model time, about 40 s on single-agent. So k=3 is about 258 + 3 × 40 ≈ 380 s, against about 3 × 298 ≈ 895 s.
+- **Limits:**
+  - A request first made in a replay is answered after the gym stopped, while the live run may have asked during the last scrape. This matters only for samples in the window's last seconds, and load stops when observation ends, before any agent starts.
+  - Tempo search, which can return different traces for the same query, now returns the same ones across repeats. That is one more source of variance replays don't measure.
+- **Revisit when:** load variance is the thing being measured (use fresh gym runs, without the flag), or scenarios get per-repeat seeds.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

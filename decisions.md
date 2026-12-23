@@ -2427,6 +2427,42 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - Per-hypothesis findings: findings are not linked to hypotheses, so a lane is not attributed to one.
 - **Revisit when:** the harness records the environment, the metric value at each recovery check, or evidence that contradicts a hypothesis.
 
+## D-146: The demo video is captured losslessly at 1080p, and every run in it is a replay
+- **Date:** 2026-12-23 · **Status:** Accepted (the freeze's demo; replaces D-135's recording, keeps its approach)
+- **Why the old video was soft:** Playwright's `record_video` encodes VP8 at a low bitrate, at 1440×900, and the mp4 and GIF were transcoded from that.
+- **Capture:**
+  - Chromium at a 1920×1080 viewport, device scale 1. Every repaint is taken as a PNG through the DevTools screencast (`Page.startScreencast`), so no frame is lossy before the final encode.
+  - The page is drawn with CSS zoom 1.25. The browser lays it out and rasterizes it at that size, so nothing is resampled, and the smallest labels (13 px) come out about 16 px.
+  - A device scale of 1.25 was tried first, but the screencast delivers CSS pixels (1536×864), so it would have been scaled up again.
+  - Under zoom the page's `vh`-sized layout overflowed the viewport by 286 px and scrolled the top bar away. The script sets `main`'s height in px, through the style property, because the page's CSP drops an injected stylesheet.
+- **Encode:**
+  - ffmpeg reads the frames with each one's real on-screen duration (concat demuxer), then writes constant 30 fps, libx264, `-preset slow -crf 17`, yuv420p, faststart.
+  - The GIF comes from the same frames: four moments (alert, board, approval, undone fix), 10 fps, 1280 px, palettegen and paletteuse.
+  - Stills are full-size page screenshots.
+- **Result:**
+  - `demo.mp4`: 2:14, 11.1 MB, about 660 kb/s; mostly static UI compresses well.
+  - `demo.gif`: 49 s, 4.0 MB.
+  - Four stills of 108–235 KB each.
+  - The mp4 stays in git: it is well under the 40 MB line where it would go to a release asset instead.
+- **Sharpness check:**
+  - Stills extracted from the final mp4 at 1920×1080, with the smallest text (monospace evidence ids, chips, table rows) cropped and enlarged 2× nearest-neighbour: all crisp, no ringing.
+  - The last frame against its source PNG: SSIM 0.992, PSNR 42 dB on green, 31–34 dB on red and blue. The lower red and blue figures are 4:2:0 chroma on coloured chips. Kept, because 4:4:4 H.264 doesn't play in most browsers.
+- **Storyline (all replayed, said on screen throughout):**
+  1. A signed Alertmanager webhook.
+  2. The team investigation of `db-latency-01` live, then replayed at 4×, with a citation opened.
+  3. Cost by role; the report and the Verifier's "not enough evidence", so nothing changed.
+  4. M7.8's `bad-deploy-01` recording (D-140), which diagnoses right: staging parks the rollback, it is approved in the inbox, it lands once, and recovery is checked.
+  5. M7.8's `coincident-deploy-01` with its answer reordered, as D-141 did, so the agent blames the harmless deploy. Under the gym's policy (no person, as in D-141) the rollback lands, the alert keeps firing, and the run undoes it and escalates. The caption says the answer was reordered.
+  6. The gym-v1 eval matrix. Its caption numbers come from the README (8 of 9 each; the team about 9–10× the tokens), and the matrix rows show the 8 of 9.
+  - Both M7.8 recordings are now fixtures (`tests/fixtures/investigations/bad-deploy-01`, `coincident-deploy-01-undo`), so the script is reproducible from the repo.
+- **The stand-in target:** remediations act on `FIREBREAK_ACTUATOR=file:…` (D-135). For the rollback the file starts firing, and the script clears it once the change lands; for the undone fix it keeps firing. The recovery checks read that file, not Prometheus.
+- **Three UI bugs the recording showed, fixed here with regression tests:**
+  - A run that resumed after parking (for a person or a recovery check) got the banner "Resumed after the worker was interrupted". Only a resume that doesn't follow a park gets it now.
+  - The resolution labelled the first recovery check "alert before the fix". Both checks run after the fix, so they are now "at the first check" and "at the last check", as D-145 meant.
+  - Every park read "waiting for a person" in the timeline. `run.parked` now carries the run's status, and a timer park reads "waiting for the next recovery check".
+  - Also fixed: the idle replay player printed "null".
+- **Revisit when:** serving is back and a live incident can be recorded (D-135's revisit), or the UI changes enough that the stills no longer match it.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

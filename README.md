@@ -32,18 +32,28 @@ microservices environment that injects real faults with known ground truth.
 
 ## Demo
 
-![Firebreak incident investigation and approved rollback](docs/demo/demo.gif)
+![Firebreak: a team investigation, an approved rollback, and a fix that is undone](docs/demo/demo.gif)
 
-[Watch the full demo (about 100 seconds)](docs/demo/demo.mp4) ·
+[Watch the full demo (2 min 14 s, 1080p)](docs/demo/demo.mp4) ·
 [Explore the live investigation trace](https://smith.langchain.com/public/b604ec44-e010-468c-8ac9-9aef66947d4c/r/01a2282f-f737-73a3-8d71-ca55126ec54f) ·
 [Explore the multi-agent trace](https://smith.langchain.com/public/3a8065d1-043a-4fd7-8e56-bc8d0289c589/r/01a2209c-39e5-7331-b0bb-db77ca712d2d)
 
-The video walks the cockpit on two replayed runs (no live model): a team investigation that fails verification, and a rollback a person approves from the inbox, then the eval dashboard. The stills below are from the earlier page, and the approved rollback in them is the live run of 2026-11-29.
+The video walks the cockpit through three recorded runs, replayed with no live model:
 
-| Inconclusive investigation | Approved remediation |
+- a team investigation the Verifier can't confirm, so nothing changes;
+- a rollback that a person approves from the inbox, which recovers;
+- a fix that doesn't help, which Firebreak undoes before escalating;
+- then the eval dashboard.
+
+The fixes act on a file standing in for the gym ([details](docs/demo/README.md)). The stills are from the same recording.
+
+| Investigation | Approval |
 |---|---|
-| ![Team investigation](docs/demo/team-investigation.png) | ![Approved rollback](docs/demo/approved-rollback.png) |
-| A recorded multi-agent investigation fails verification. Firebreak takes no corrective action. | A live faulty deployment is rolled back from `1.5.0` to `1.4.0` after approval. Recovery is verified. |
+| ![Team investigation](docs/demo/cockpit.png) | ![Rollback waiting for approval](docs/demo/approval.png) |
+| Ranked hypotheses with the Verifier's ruling, cited evidence and each investigator's lane. | Policy parks the rollback; the card shows the change, the recovery criteria and what happens if it fails. |
+| **Recovered** | **Undone** |
+| ![Rollback report with recovery](docs/demo/recovered.png) | ![A fix that didn't help, undone and escalated](docs/demo/undone.png) |
+| The rollback landed once, and the alert's condition stayed clear at every check. | The alert kept firing after the rollback, so Firebreak put the old version back and escalated. |
 
 ## Key results
 

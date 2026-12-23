@@ -371,7 +371,12 @@ def _serve_api(port: int) -> int:
             "set FIREBREAK_WEBHOOK_SECRET and FIREBREAK_API_TOKEN (see .env.example)\n"
         )
         return 2
-    app = create_app(db.connect(), webhook_secret=secret, api_token=token)
+    app = create_app(
+        db.connect(),
+        webhook_secret=secret,
+        api_token=token,
+        alertmanager_token=os.environ.get("FIREBREAK_ALERTMANAGER_TOKEN") or None,
+    )
     # Local only until there is a staging host to log in to (D-105)
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="info")
     return 0

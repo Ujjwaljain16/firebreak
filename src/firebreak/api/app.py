@@ -103,7 +103,12 @@ def _summary(row: Any) -> dict[str, Any]:
 
 
 def create_app(
-    engine: Engine, *, webhook_secret: str, api_token: str, reports: Path = REPORTS
+    engine: Engine,
+    *,
+    webhook_secret: str,
+    api_token: str,
+    reports: Path = REPORTS,
+    alertmanager_token: str | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Firebreak", docs_url=None, redoc_url=None)
 
@@ -149,20 +154,27 @@ def create_app(
         agent: str = "single-agent",
         x_firebreak_signature: Annotated[str | None, Header()] = None,
         x_firebreak_timestamp: Annotated[str | None, Header()] = None,
+        authorization: Annotated[str | None, Header()] = None,
     ) -> dict[str, Any]:
         body = await request.body()
         refused = HTTPException(status.HTTP_401_UNAUTHORIZED, "bad, missing or stale signature")
-        if x_firebreak_signature is None or x_firebreak_timestamp is None:
-            raise refused
-        try:
-            stamp = int(x_firebreak_timestamp)
-        except ValueError:
-            raise refused from None
-        if abs(time.time() - stamp) > SIGNATURE_WINDOW_S:
-            raise refused
-        expected = webhook.signature(webhook_secret, str(stamp), body)
-        if not hmac.compare_digest(x_firebreak_signature, expected):
-            raise refused
+        # Alertmanager can't sign a body, but it can send a fixed bearer token (its
+        # http_config.authorization), so a configured token is accepted instead of a signature
+        if alertmanager_token and authorization is not None:
+            if not hmac.compare_digest(authorization, f"Bearer {alertmanager_token}"):
+                raise refused
+        else:
+            if x_firebreak_signature is None or x_firebreak_timestamp is None:
+                raise refused
+            try:
+                stamp = int(x_firebreak_timestamp)
+            except ValueError:
+                raise refused from None
+            if abs(time.time() - stamp) > SIGNATURE_WINDOW_S:
+                raise refused
+            expected = webhook.signature(webhook_secret, str(stamp), body)
+            if not hmac.compare_digest(x_firebreak_signature, expected):
+                raise refused
         if agent not in AGENTS:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"agent must be {AGENTS}")
         try:

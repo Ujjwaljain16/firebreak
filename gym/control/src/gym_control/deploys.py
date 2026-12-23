@@ -100,27 +100,31 @@ class Deployer:
                         return value
         raise RuntimeError(f"{service} has no service.version in OTEL_RESOURCE_ATTRIBUTES")
 
-    def deploy(self, service: str, version: str) -> None:
+    def deploy(self, service: str, version: str, message: str = "") -> None:
         """Recreate `service` on `version`, wait until healthy, then record the deploy event."""
         env = dict(os.environ) | self._releases.env_for(service, version)
         previous = self.running_version(service)
         # --no-deps: only this service is recreated, whatever other release variables say
         self._run([*self._compose, "up", "-d", "--no-deps", "--wait", service], env)
-        self._emit_event(service, version, previous)
+        self._emit_event(service, version, previous, message)
 
-    def _emit_event(self, service: str, version: str, previous: str) -> None:
+    def _emit_event(self, service: str, version: str, previous: str, message: str) -> None:
         def attr(key: str, value: str) -> dict[str, Any]:
             return {"key": key, "value": {"stringValue": value}}
 
         record = {
             "timeUnixNano": str(time.time_ns()),
             "severityText": "INFO",
-            "body": {"stringValue": f"deployed {service} {version} (previous {previous})"},
+            "body": {
+                "stringValue": f"deployed {service} {version} (previous {previous})"
+                + (f": {message}" if message else "")
+            },
             "attributes": [
                 attr("deployment.service.name", service),
                 attr("deployment.version", version),
                 attr("deployment.previous_version", previous),
                 attr("deployment.status", "succeeded"),
+                *([attr("deployment.message", message)] if message else []),
             ],
         }
         payload = {

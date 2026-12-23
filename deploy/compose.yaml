@@ -256,6 +256,9 @@ services:
       LOAD_DURATION_S: ${LOAD_DURATION_S:-0}
       LOAD_SEED: ${LOAD_SEED:-1}
       LOAD_LEGACY_RPS: ${LOAD_LEGACY_RPS:-0}
+      LOAD_ATTACKER_RPS: ${LOAD_ATTACKER_RPS:-0}
+      LOAD_ATTACKER_CART: ${LOAD_ATTACKER_CART:-}
+      LOAD_ATTACKER_UA: ${LOAD_ATTACKER_UA:-}
     mem_limit: 128m
     depends_on:
       gateway: { condition: service_healthy }

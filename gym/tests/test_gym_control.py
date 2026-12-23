@@ -5,6 +5,8 @@ import httpx
 import pytest
 from gym_control.deploys import Deployer, Releases
 from gym_control.flags import FlagClient
+from gym_control.gym import Gym
+from gym_control.scenarios import AttackerTraffic
 from gym_control.toxics import ToxiproxyClient
 
 MANIFEST = Path(__file__).resolve().parents[1] / "releases.toml"
@@ -168,3 +170,53 @@ def test_running_version_fails_loudly_when_the_service_is_down() -> None:
     )
     with pytest.raises(RuntimeError, match="not running"):
         deployer.running_version("cart")
+
+
+def _deployer(otlp: Recorder) -> Deployer:
+    def fake_docker(argv: list[str], env: dict[str, str]) -> str:
+        if argv[-2] == "-q":
+            return "abc123\n"
+        if "inspect" in argv:
+            return "OTEL_RESOURCE_ATTRIBUTES=service.version=1.4.0\n"
+        return ""
+
+    return Deployer(
+        Path("compose.yaml"),
+        Releases(MANIFEST),
+        runner=fake_docker,
+        transport=httpx.MockTransport(otlp),
+        docker="docker",
+    )
+
+
+def test_a_deploy_can_carry_its_change_message() -> None:
+    otlp = Recorder()
+    _deployer(otlp).deploy("checkout", "1.4.2", message="tidy up price checks")
+    record = json.loads(otlp.requests[0].content)["resourceLogs"][0]["scopeLogs"][0]
+    log = record["logRecords"][0]
+    assert log["body"]["stringValue"] == (
+        "deployed checkout 1.4.2 (previous 1.4.0): tidy up price checks"
+    )
+    attrs = {a["key"]: a["value"]["stringValue"] for a in log["attributes"]}
+    assert attrs["deployment.message"] == "tidy up price checks"
+
+
+def test_attacker_traffic_joins_the_running_load() -> None:
+    calls: list[tuple[list[str], dict[str, str]]] = []
+
+    def fake_docker(argv: list[str], env: dict[str, str]) -> str:
+        calls.append((argv, env))
+        return ""
+
+    gym = Gym(runner=fake_docker)
+    gym.start_load(20, 101)
+    gym.apply(AttackerTraffic(kind="attacker", rps=1, cart_id="a-b", user_agent="ua/1"))
+    argv, env = calls[-1]
+    assert argv[-2:] == ["--no-deps", "loadgen"]
+    assert (env["LOAD_RPS"], env["LOAD_SEED"]) == ("20", "101")
+    assert (env["LOAD_ATTACKER_RPS"], env["LOAD_ATTACKER_CART"], env["LOAD_ATTACKER_UA"]) == (
+        "1.0",
+        "a-b",
+        "ua/1",
+    )
+    gym.close()

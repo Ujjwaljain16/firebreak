@@ -11,6 +11,7 @@ from gym_control.deploys import Deployer, Releases, Runner, run_docker
 from gym_control.drift import DockerClockSession, DriftResult, measure_drift
 from gym_control.flags import FlagClient
 from gym_control.scenarios import (
+    AttackerTraffic,
     DeployFault,
     Fault,
     FlagFault,
@@ -66,11 +67,12 @@ class Gym:
         self._run = runner
         self._docker = self.deployer.docker
         self._compose = [self._docker, "compose", "-f", str(ep.compose_file), "--profile", "gym"]
+        self._load: tuple[float, int, float] = (10.0, 1, 0.0)
 
     # Faults -----------------------------------------------------------------------------------
 
-    def deploy(self, service: str, version: str) -> None:
-        self.deployer.deploy(service, version)
+    def deploy(self, service: str, version: str, message: str = "") -> None:
+        self.deployer.deploy(service, version, message)
 
     def apply(self, fault: Fault) -> None:
         match fault:
@@ -87,9 +89,12 @@ class Gym:
             case FlagFault():
                 self.flags.set(fault.service, **fault.flags)
             case DeployFault():
-                self.deploy(fault.service, fault.version)
+                self.deploy(fault.service, fault.version, fault.message)
             case LoadChange():
                 self.start_load(fault.rps, fault.seed, fault.legacy_rps)
+            case AttackerTraffic():
+                # The shoppers' load restarts with it, on the same rate and seed
+                self.start_load(*self._load, attacker=fault)
 
     def versions(self) -> dict[str, str]:
         return {svc: self.deployer.running_version(svc) for svc in self.releases.services()}
@@ -133,12 +138,22 @@ class Gym:
             dict(os.environ),
         )
 
-    def start_load(self, rps: float, seed: int, legacy_rps: float = 0.0) -> None:
+    def start_load(
+        self,
+        rps: float,
+        seed: int,
+        legacy_rps: float = 0.0,
+        attacker: AttackerTraffic | None = None,
+    ) -> None:
+        self._load = (rps, seed, legacy_rps)
         env = dict(os.environ) | {
             "LOAD_RPS": str(rps),
             "LOAD_SEED": str(seed),
             "LOAD_LEGACY_RPS": str(legacy_rps),
             "LOAD_DURATION_S": "0",
+            "LOAD_ATTACKER_RPS": str(attacker.rps) if attacker else "0",
+            "LOAD_ATTACKER_CART": attacker.cart_id if attacker else "",
+            "LOAD_ATTACKER_UA": attacker.user_agent if attacker else "",
         }
         self._run(
             [

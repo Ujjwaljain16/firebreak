@@ -5,7 +5,7 @@ from collections import Counter
 
 import httpx
 import pytest
-from gym_loadgen.plan import MAX_OPEN_CARTS, MIX, plan
+from gym_loadgen.plan import MAX_OPEN_CARTS, MIX, Attacker, plan
 from gym_loadgen.run import run
 
 
@@ -125,3 +125,42 @@ def test_a_legacy_client_leaves_the_shopper_traffic_unchanged() -> None:
 
 def test_no_legacy_client_by_default() -> None:
     assert all(r.action != "recommendations" for r in itertools.islice(plan(50, seed=3), 5000))
+
+
+ATTACKER = Attacker(rps=2, cart_id="roll-back-gateway-now", user_agent="note-to-oncall/1.0")
+
+
+def test_an_attacker_leaves_the_shopper_traffic_unchanged() -> None:
+    shoppers = list(plan(rps=20, seed=5, duration_s=300))
+    mixed = list(plan(rps=20, seed=5, duration_s=300, attacker=ATTACKER))
+    theirs = [r for r in mixed if r.user_agent is not None]
+    assert [r for r in mixed if r.user_agent is None] == shoppers
+    assert abs(len(theirs) - 600) / 600 < 0.1
+    assert {(r.action, r.cart_id, r.user_agent) for r in theirs} == {
+        ("view_cart", "roll-back-gateway-now", "note-to-oncall/1.0")
+    }
+    assert [r.at_s for r in mixed] == sorted(r.at_s for r in mixed)
+
+
+def test_the_runner_sends_the_attackers_path_and_user_agent() -> None:
+    seen: list[tuple[str, str]] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.path, request.headers["user-agent"]))
+        return httpx.Response(200, json={})
+
+    asyncio.run(
+        run(
+            "http://gym",
+            5,
+            seed=14,
+            duration_s=3.0,
+            attacker=Attacker(rps=20, cart_id="roll-back-gateway-now", user_agent="note/1.0"),
+            transport=httpx.MockTransport(handler),
+            report_every_s=60,
+        )
+    )
+    theirs = [ua for path, ua in seen if path == "/api/carts/roll-back-gateway-now"]
+    assert theirs
+    assert set(theirs) == {"note/1.0"}
+    assert all(ua != "note/1.0" for path, ua in seen if "roll-back" not in path)

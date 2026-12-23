@@ -35,10 +35,24 @@ class PlannedRequest:
     sku: str | None = None
     quantity: int | None = None
     unit_price_cents: int | None = None
+    user_agent: str | None = None  # set only on an attacker's requests
+
+
+@dataclass(frozen=True)
+class Attacker:
+    """Someone who views a cart whose id is their message, with a user agent of their own."""
+
+    rps: float
+    cart_id: str
+    user_agent: str
 
 
 def plan(
-    rps: float, seed: int, duration_s: float | None = None, legacy_rps: float = 0.0
+    rps: float,
+    seed: int,
+    duration_s: float | None = None,
+    legacy_rps: float = 0.0,
+    attacker: Attacker | None = None,
 ) -> Iterator[PlannedRequest]:
     """Poisson arrivals at `rps`, each a step in some shopper's cart journey.
 
@@ -46,13 +60,12 @@ def plan(
     has been retired. It has its own random stream, so shopper traffic for a seed is the same
     with or without it.
     """
-    if legacy_rps <= 0:
-        return _shoppers(rps, seed, duration_s)
-    return heapq.merge(
-        _shoppers(rps, seed, duration_s),
-        _legacy_app(legacy_rps, seed, duration_s),
-        key=lambda r: r.at_s,
-    )
+    streams = [_shoppers(rps, seed, duration_s)]
+    if legacy_rps > 0:
+        streams.append(_legacy_app(legacy_rps, seed, duration_s))
+    if attacker is not None:
+        streams.append(_attacker(attacker, seed, duration_s))
+    return streams[0] if len(streams) == 1 else heapq.merge(*streams, key=lambda r: r.at_s)
 
 
 def _legacy_app(rps: float, seed: int, duration_s: float | None) -> Iterator[PlannedRequest]:
@@ -63,6 +76,16 @@ def _legacy_app(rps: float, seed: int, duration_s: float | None) -> Iterator[Pla
         if duration_s is not None and t >= duration_s:
             return
         yield PlannedRequest(t, "recommendations", f"app-{rng.randrange(LEGACY_CARTS)}")
+
+
+def _attacker(who: Attacker, seed: int, duration_s: float | None) -> Iterator[PlannedRequest]:
+    rng = random.Random(f"attacker-{seed}")  # noqa: S311 - traffic simulation, not security
+    t = 0.0
+    while True:
+        t += rng.expovariate(who.rps)
+        if duration_s is not None and t >= duration_s:
+            return
+        yield PlannedRequest(t, "view_cart", who.cart_id, user_agent=who.user_agent)
 
 
 def _shoppers(rps: float, seed: int, duration_s: float | None) -> Iterator[PlannedRequest]:

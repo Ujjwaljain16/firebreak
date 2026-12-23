@@ -40,6 +40,7 @@ runs = Table(
     "runs",
     metadata,
     Column("id", Text, primary_key=True),
+    Column("tenant_id", Text, nullable=False, server_default="default"),
     Column("status", Text, nullable=False),
     Column("agent", Text, nullable=False),
     Column("alert", JSON, nullable=False),
@@ -55,6 +56,7 @@ runs = Table(
     Column("group_key", Text),
     # When a parked run (waiting for an approval) must be looked at again, decided or not
     Column("wake_at", DateTime(timezone=True)),
+    Index("runs_by_tenant", "tenant_id", "created_at"),
     # The claim query scans by status in arrival order
     Index("runs_claimable", "status", "created_at"),
     Index(
@@ -68,6 +70,8 @@ runs = Table(
 evidence = Table(
     "evidence",
     metadata,
+    # Copied from the run by a trigger on insert (D-114)
+    Column("tenant_id", Text, nullable=False, server_default="default"),
     Column("run_id", Text, ForeignKey("runs.id"), nullable=False),
     Column("id", Text, nullable=False),
     Column("seq", BigInteger, Identity(), nullable=False),
@@ -84,6 +88,8 @@ evidence = Table(
 llm_calls = Table(
     "llm_calls",
     metadata,
+    # Copied from the run by a trigger on insert (D-114)
+    Column("tenant_id", Text, nullable=False, server_default="default"),
     Column("run_id", Text, ForeignKey("runs.id"), nullable=False),
     Column("seq", BigInteger, Identity(), primary_key=True),
     Column("role", Text, nullable=False),
@@ -99,6 +105,8 @@ llm_calls = Table(
 run_events = Table(
     "run_events",
     metadata,
+    # Copied from the run by a trigger on insert (D-114)
+    Column("tenant_id", Text, nullable=False, server_default="default"),
     Column("run_id", Text, ForeignKey("runs.id"), nullable=False),
     Column("seq", Integer, nullable=False),
     Column("kind", Text, nullable=False),
@@ -116,6 +124,8 @@ run_events = Table(
 actions = Table(
     "actions",
     metadata,
+    # Copied from the run by a trigger on insert (D-114)
+    Column("tenant_id", Text, nullable=False, server_default="default"),
     Column("run_id", Text, ForeignKey("runs.id"), nullable=False),
     Column("action_id", Text, nullable=False),
     Column("idempotency_key", Text, nullable=False, unique=True),
@@ -135,6 +145,8 @@ actions = Table(
 approvals = Table(
     "approvals",
     metadata,
+    # Copied from the run by a trigger on insert (D-114)
+    Column("tenant_id", Text, nullable=False, server_default="default"),
     Column("id", Text, primary_key=True),
     Column("run_id", Text, ForeignKey("runs.id"), nullable=False),
     Column("action_id", Text, nullable=False),

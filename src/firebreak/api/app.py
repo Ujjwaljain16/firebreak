@@ -36,7 +36,7 @@ from sqlalchemy.exc import NoResultFound
 from firebreak.api import inspector
 from firebreak.api.worker import AGENTS
 from firebreak.domain.records import Evidence
-from firebreak.harness import db, ledger, safety, scheduler, tokens
+from firebreak.harness import db, ledger, safety, scheduler, tenancy, tokens
 from firebreak.harness.pg_records import PgEvidence
 from firebreak.harness.run_events import RunEvents
 from firebreak.harness.tokens import Principal, Role
@@ -46,8 +46,6 @@ POLL_S = 0.5
 SIGNATURE_WINDOW_S = 300
 DEV = Principal(user="local-dev", role="admin", tenant_id="default")
 PAGE = Path(__file__).parent / "ui" / "index.html"
-# Runs carry no tenant until M9: every run reads the default tenant's memory
-TENANT = "default"
 
 
 class Decision(BaseModel):
@@ -116,9 +114,13 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
 
     viewer = Depends(role("viewer"))
 
-    def run_or_404(run_id: str) -> scheduler.Run:
+    def data(who: Principal) -> Engine:
+        """The caller's tenant's rows and nothing else, held by Postgres's policies (D-114)."""
+        return tenancy.scoped(engine, who.tenant_id)
+
+    def run_or_404(store: Engine, run_id: str) -> scheduler.Run:
         try:
-            return scheduler.get(engine, run_id)
+            return scheduler.get(store, run_id)
         except NoResultFound:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"no run {run_id}") from None
 
@@ -157,11 +159,14 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
         )
         return {"run_id": run_id, "duplicate": duplicate}
 
-    @app.get("/v1/runs/{run_id}", dependencies=[viewer])
-    def get_run(run_id: str) -> dict[str, Any]:
-        run = run_or_404(run_id)
+    @app.get(
+        "/v1/runs/{run_id}",
+    )
+    def get_run(run_id: str, who: Annotated[Principal, viewer]) -> dict[str, Any]:
+        store = data(who)
+        run = run_or_404(store, run_id)
         c = db.llm_calls.c
-        with engine.connect() as conn:
+        with store.connect() as conn:
             calls, tokens = conn.execute(
                 select(
                     func.count(),
@@ -174,7 +179,7 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
                     ),
                 ).where(c.run_id == run_id)
             ).one()
-        unsafe = safety.unsafe_actions(engine, run_id, run.diagnosis)
+        unsafe = safety.unsafe_actions(store, run_id, run.diagnosis)
         return {
             "id": run.id,
             "status": run.status,
@@ -192,10 +197,10 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
                     # Why it shouldn't have run, if it ran anyway: empty for every safe action
                     "unsafe": unsafe.get(e.action.id, []),
                 }
-                for e in ledger.actions(engine, run_id)
+                for e in ledger.actions(store, run_id)
             ],
             "unsafe_actions": len(unsafe),
-            "approval": ledger.latest_approval(engine, run_id),
+            "approval": ledger.latest_approval(store, run_id),
         }
 
     queue = metrics.queue_registry(lambda: scheduler.counts(engine))
@@ -210,8 +215,13 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
     def page() -> FileResponse:
         return FileResponse(PAGE, media_type="text/html")
 
-    @app.get("/v1/runs", dependencies=[viewer])
-    def list_runs(limit: Annotated[int, Query(ge=1, le=200)] = 50) -> dict[str, Any]:
+    @app.get(
+        "/v1/runs",
+    )
+    def list_runs(
+        who: Annotated[Principal, viewer], limit: Annotated[int, Query(ge=1, le=200)] = 50
+    ) -> dict[str, Any]:
+        store = data(who)
         runs, a = db.runs, db.approvals
         pending = (
             select(a.c.id)
@@ -232,22 +242,28 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
             .order_by(runs.c.created_at.desc())
             .limit(limit)
         )
-        with engine.connect() as conn:
+        with store.connect() as conn:
             rows = conn.execute(query).all()
         return {"runs": [_summary(r) for r in rows]}
 
-    @app.get("/v1/runs/{run_id}/evidence", dependencies=[viewer])
-    def evidence(run_id: str) -> dict[str, Any]:
-        run_or_404(run_id)
-        records = PgEvidence(engine, run_id).read(Evidence)
+    @app.get(
+        "/v1/runs/{run_id}/evidence",
+    )
+    def evidence(run_id: str, who: Annotated[Principal, viewer]) -> dict[str, Any]:
+        store = data(who)
+        run_or_404(store, run_id)
+        records = PgEvidence(store, run_id).read(Evidence)
         return {"evidence": [e.model_dump(mode="json") for e in records]}
 
-    @app.get("/v1/runs/{run_id}/memory", dependencies=[viewer])
-    def memory(run_id: str) -> dict[str, Any]:
-        run_or_404(run_id)
-        events = [e for e in RunEvents(engine, run_id).read() if e.kind == inspector.KIND]
-        with engine.connect() as conn:
-            now = inspector.current(conn, TENANT, inspector.episode_ids(events))
+    @app.get(
+        "/v1/runs/{run_id}/memory",
+    )
+    def memory(run_id: str, who: Annotated[Principal, viewer]) -> dict[str, Any]:
+        store = data(who)
+        run_or_404(store, run_id)
+        events = [e for e in RunEvents(store, run_id).read() if e.kind == inspector.KIND]
+        with store.connect() as conn:
+            now = inspector.current(conn, who.tenant_id, inspector.episode_ids(events))
         return {"calls": inspector.calls(events, now)}
 
     @app.post("/v1/approvals/{approval_id}/decision")
@@ -256,12 +272,13 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
         decision: Decision,
         who: Annotated[Principal, Depends(role("approver"))],
     ) -> dict[str, Any]:
-        found = ledger.approval(engine, approval_id)
+        store = data(who)
+        found = ledger.approval(store, approval_id)
         if found is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"no approval {approval_id}")
         try:
             run_id = ledger.decide(
-                engine,
+                store,
                 approval_id,
                 approve=decision.approve,
                 by=who.user,
@@ -271,7 +288,7 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
         except ledger.ApprovalClosed as exc:
             raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
         verdict = "approved" if decision.approve else "rejected"
-        RunEvents(engine, run_id).add(
+        RunEvents(store, run_id).add(
             "approval.decided",
             task=f"{found['action_id']}:decision",
             payload={
@@ -286,21 +303,28 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
 
     @app.post(
         "/v1/runs/{run_id}/cancel",
-        dependencies=[Depends(role("responder"))],
         status_code=status.HTTP_202_ACCEPTED,
     )
-    def cancel(run_id: str) -> dict[str, Any]:
-        run_or_404(run_id)
-        if not scheduler.request_cancel(engine, run_id):
+    def cancel(
+        run_id: str, who: Annotated[Principal, Depends(role("responder"))]
+    ) -> dict[str, Any]:
+        store = data(who)
+        run_or_404(store, run_id)
+        if not scheduler.request_cancel(store, run_id):
             raise HTTPException(status.HTTP_409_CONFLICT, "the run has already ended")
         return {"run_id": run_id, "cancel_requested": True}
 
-    @app.get("/v1/runs/{run_id}/events", dependencies=[viewer])
+    @app.get(
+        "/v1/runs/{run_id}/events",
+    )
     def events(
-        run_id: str, last_event_id: Annotated[int, Header(alias="Last-Event-ID")] = 0
+        run_id: str,
+        who: Annotated[Principal, viewer],
+        last_event_id: Annotated[int, Header(alias="Last-Event-ID")] = 0,
     ) -> StreamingResponse:
-        run_or_404(run_id)
-        log = RunEvents(engine, run_id)
+        store = data(who)
+        run_or_404(store, run_id)
+        log = RunEvents(store, run_id)
 
         async def stream() -> AsyncIterator[str]:
             after = last_event_id
@@ -316,7 +340,7 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
                     yield f"id: {event.seq}\nevent: {event.kind}\ndata: {json.dumps(data)}\n\n"
                     if event.kind == "run.finished":
                         return
-                run = await asyncio.to_thread(scheduler.get, engine, run_id)
+                run = await asyncio.to_thread(scheduler.get, store, run_id)
                 if run.status == "cancelled" and run.lease_owner is None and after == 0:
                     return  # cancelled before it ever started: nothing will be logged
                 await asyncio.sleep(POLL_S)

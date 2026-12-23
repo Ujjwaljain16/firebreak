@@ -66,12 +66,13 @@ from firebreak.tools.mcp_telemetry import (
     OneSessionPerCall,
     grafana_mcp,
 )
-from firebreak.tools.specs import READ_TOOLS, ToolContext
-from firebreak.tools.telemetry import Loki, Prometheus, Tempo, Window
+from firebreak.tools.specs import SERVICE_LABEL, ToolContext, read_tools
+from firebreak.tools.telemetry import Backend, Loki, Prometheus, Tempo, Window
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 MANIFEST = REPO_ROOT / "config" / "services.toml"
 CONFIG = REPO_ROOT / "config"
+PROMETHEUS_URL = "http://127.0.0.1:9090"
 CONTEXT_FILE = "context.jsonl"
 
 # The agent gets only the alert (D-037), so the window is derived from when it started
@@ -112,14 +113,28 @@ async def _telemetry(
         return
     if backend != "native":
         raise ValueError(f"FIREBREAK_TELEMETRY must be native or mcp, not {backend!r}")
-    async with httpx.AsyncClient(timeout=30.0, transport=transport) as client:
+    prom, loki, tempo = (
+        Backend.from_env(os.environ, "PROMETHEUS", PROMETHEUS_URL),
+        Backend.from_env(os.environ, "LOKI", "http://127.0.0.1:3100"),
+        Backend.from_env(os.environ, "TEMPO", "http://127.0.0.1:3200"),
+    )
+    async with (
+        prom.client(transport) as p,
+        loki.client(transport) as lk,
+        tempo.client(transport) as t,
+    ):
         yield ToolContext(
-            Prometheus(client, os.environ.get("FIREBREAK_PROMETHEUS_URL", "http://127.0.0.1:9090")),
-            Loki(client, os.environ.get("FIREBREAK_LOKI_URL", "http://127.0.0.1:3100")),
-            Tempo(client, os.environ.get("FIREBREAK_TEMPO_URL", "http://127.0.0.1:3200")),
+            Prometheus(p, prom.url),
+            Loki(lk, loki.url),
+            Tempo(t, tempo.url),
             window,
             pivot,
+            service_label(),
         )
+
+
+def service_label() -> str:
+    return os.environ.get("FIREBREAK_SERVICE_LABEL", SERVICE_LABEL)
 
 
 async def run(
@@ -152,7 +167,9 @@ async def run(
         Prices.load(CONFIG / "prices.toml"),
     )
     async with _telemetry(window, pivot, telemetry, transport) as ctx:
-        tools = ToolGateway(READ_TOOLS, ctx, JsonlSink[Evidence](out / "evidence.jsonl"))
+        tools = ToolGateway(
+            read_tools(service_label()), ctx, JsonlSink[Evidence](out / "evidence.jsonl")
+        )
         try:
             if not multi_agent:
                 return await investigate(alert, model, tools, metadata=metadata, briefing=briefing)
@@ -206,7 +223,7 @@ async def live_gateways(
             yield (
                 model,
                 ToolGateway(
-                    READ_TOOLS,
+                    read_tools(service_label()),
                     ctx,
                     evidence,
                     prior=prior,
@@ -238,7 +255,7 @@ def replay_gateways(recording: Path) -> Gateways:
             Prices.load(CONFIG / "prices.toml"),
         )
         tools = ToolGateway(
-            READ_TOOLS, offline, evidence, recorded=evidence_recorded, prior=prior, tag=graph_tag
+            read_tools(), offline, evidence, recorded=evidence_recorded, prior=prior, tag=graph_tag
         )
         try:
             yield model, tools
@@ -267,7 +284,7 @@ async def serve(
     saver = AsyncPostgresSaver.from_conn_string(db.libpq_url(), serde=checkpoint_serde())
     async with saver as checkpointer:
         await checkpointer.setup()
-        prometheus = os.environ.get("FIREBREAK_PROMETHEUS_URL", "http://127.0.0.1:9090")
+        prometheus = os.environ.get("FIREBREAK_PROMETHEUS_URL", PROMETHEUS_URL)
         remediation = None
         if remediate:
             target = FileTarget.from_env(os.environ)
@@ -299,11 +316,11 @@ def _loop() -> asyncio.AbstractEventLoop:
 
 
 async def _topology_sync(tenant: str, manifest: dict[str, Any]) -> str:
-    prometheus = os.environ.get("FIREBREAK_PROMETHEUS_URL", "http://127.0.0.1:9090")
+    prometheus = Backend.from_env(os.environ, "PROMETHEUS", PROMETHEUS_URL)
     engine = db.connect(db.url())
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            changes = await topology_sync.sync(Prometheus(client, prometheus), engine, tenant)
+        async with prometheus.client() as client:
+            changes = await topology_sync.sync(Prometheus(client, prometheus.url), engine, tenant)
         with engine.begin() as conn:
             apply_manifest(conn, tenant, manifest)
             edges = sorted(edges_at(conn, tenant, datetime.now(UTC)))

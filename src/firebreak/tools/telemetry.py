@@ -6,7 +6,8 @@ investigation must stay inside the incident window (D-039).
 """
 
 import math
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, Protocol, cast
 
@@ -87,6 +88,37 @@ class Traces(Protocol):
     async def search(self, traceql: str, window: Window, limit: int = 20) -> list[TraceHit]: ...
 
     async def trace(self, trace_id: str) -> list[Span]: ...
+
+
+@dataclass(frozen=True)
+class Backend:
+    """Where one telemetry backend is and how to log in to it."""
+
+    url: str
+    headers: Mapping[str, str] = field(default_factory=dict[str, str])
+    auth: tuple[str, str] | None = None
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str], name: str, default_url: str) -> "Backend":
+        """FIREBREAK_<NAME>_URL, then a bearer FIREBREAK_<NAME>_TOKEN or basic-auth
+        FIREBREAK_<NAME>_USER and _PASSWORD, and FIREBREAK_TELEMETRY_TENANT for backends that
+        are split by tenant (Grafana Cloud, Mimir, multi-tenant Loki and Tempo)."""
+        prefix = f"FIREBREAK_{name}_"
+        headers: dict[str, str] = {}
+        if token := env.get(prefix + "TOKEN"):
+            headers["Authorization"] = f"Bearer {token}"
+        if tenant := env.get("FIREBREAK_TELEMETRY_TENANT"):
+            headers["X-Scope-OrgID"] = tenant
+        user = env.get(prefix + "USER")
+        auth = (user, env.get(prefix + "PASSWORD", "")) if user else None
+        if auth and token:
+            raise ValueError(f"set {prefix}TOKEN or {prefix}USER, not both")
+        return cls(env.get(prefix + "URL", default_url), headers, auth)
+
+    def client(self, transport: httpx.AsyncBaseTransport | None = None) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            timeout=30.0, transport=transport, headers=dict(self.headers), auth=self.auth
+        )
 
 
 async def _get(client: httpx.AsyncClient, url: str, params: dict[str, Any]) -> Any:

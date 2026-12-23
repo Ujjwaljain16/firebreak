@@ -90,12 +90,18 @@ def incident_window(alert: dict[str, Any], now: float) -> tuple[Window, float]:
 
 @asynccontextmanager
 async def _telemetry(
-    window: Window, pivot: float, backend: str | None = None
+    window: Window,
+    pivot: float,
+    backend: str | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
 ) -> AsyncGenerator[ToolContext]:
     """The telemetry backends, over HTTP or through Grafana's MCP server: `backend` when given,
-    else FIREBREAK_TELEMETRY."""
+    else FIREBREAK_TELEMETRY. `transport` carries the HTTP backends' requests, for an eval
+    that captures what a run saw (D-137)."""
     backend = backend or os.environ.get("FIREBREAK_TELEMETRY", "native")
     if backend == "mcp":
+        if transport is not None:
+            raise ValueError("a capture holds HTTP answers; Grafana's MCP server isn't one")
         url = os.environ.get("FIREBREAK_GRAFANA_MCP_URL", "http://127.0.0.1:8091/mcp")
         token = os.environ.get("FIREBREAK_GRAFANA_MCP_TOKEN", "gym-dev-mcp-token")
         manifest = load_manifest(CONFIG / "tools.manifest.toml")
@@ -104,7 +110,7 @@ async def _telemetry(
         return
     if backend != "native":
         raise ValueError(f"FIREBREAK_TELEMETRY must be native or mcp, not {backend!r}")
-    async with httpx.AsyncClient(timeout=30.0) as client:
+    async with httpx.AsyncClient(timeout=30.0, transport=transport) as client:
         yield ToolContext(
             Prometheus(client, os.environ.get("FIREBREAK_PROMETHEUS_URL", "http://127.0.0.1:9090")),
             Loki(client, os.environ.get("FIREBREAK_LOKI_URL", "http://127.0.0.1:3100")),
@@ -123,10 +129,13 @@ async def run(
     multi_agent: bool = False,
     telemetry: str | None = None,
     memory: Memory | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+    now: float | None = None,
 ) -> Diagnosis:
     """With `memory`, the agents are briefed from it and what each model call was given goes
-    to context.jsonl beside the other records."""
-    window, pivot = incident_window(alert, time.time())
+    to context.jsonl beside the other records. `now` fixes the incident window, so a replay
+    asks about the same seconds the live run did."""
+    window, pivot = incident_window(alert, time.time() if now is None else now)
     briefing = None
     if memory is not None:
         at = datetime.now(UTC)
@@ -140,7 +149,7 @@ async def run(
         Cassettes.from_env(cassettes),
         Prices.load(CONFIG / "prices.toml"),
     )
-    async with _telemetry(window, pivot, telemetry) as ctx:
+    async with _telemetry(window, pivot, telemetry, transport) as ctx:
         tools = ToolGateway(READ_TOOLS, ctx, JsonlSink[Evidence](out / "evidence.jsonl"))
         try:
             if not multi_agent:

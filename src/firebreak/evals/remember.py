@@ -36,10 +36,19 @@ def run_id(run_dir: Path, agent: str) -> str:
     return f"eval:{run_dir.name}:{agent}"
 
 
+def _replayed(run_dir: Path) -> bool:
+    run_file = run_dir / "run.json"
+    if not run_file.exists():
+        return False
+    return json.loads(run_file.read_text(encoding="utf-8")).get("telemetry_source") == "capture"
+
+
 def episode_for(run_dir: Path, agent: str) -> episodes.Outcome | None:
     alert_file = run_dir / "alert.json"
     if not alert_file.exists() or not (run_dir / "ground_truth.json").exists():
         return None
+    if _replayed(run_dir):
+        return None  # the gym run it replays is the incident, and is remembered once (D-137)
     own = run_dir / "agents" / agent
     records = own if own.is_dir() else run_dir
     diagnosis_file = records / "diagnosis.json"

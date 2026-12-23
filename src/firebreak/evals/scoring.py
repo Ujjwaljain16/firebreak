@@ -49,6 +49,9 @@ class RunScore:
     top_confidence: float | None = None
     margin: float | None = None
     hard_failure: str | None = None  # "out_of_steps", "no_submission" or "blind"
+    # "capture": a repeat that investigated another run's captured telemetry (D-137)
+    telemetry_source: str = "live"
+    captured_from: str | None = None  # that run's directory name
 
     @property
     def expected_services(self) -> tuple[str, ...]:
@@ -190,6 +193,8 @@ def load_run(run_dir: Path, agent: str | None = None) -> RunScore:
         escalated=_escalated(run, timing, diagnosis),
         unavailable=diagnosis.unavailable if diagnosis else (),
         hard_failure=_hard_failure(timing, diagnosis),
+        telemetry_source=run.get("telemetry_source", "live"),
+        captured_from=run.get("captured_from"),
     )
 
 

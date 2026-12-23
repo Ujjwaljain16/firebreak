@@ -137,3 +137,6 @@ nav.top a.waiting { color: var(--wait); font-weight: 600; }
 .page-title { font-size: 15px; }
 #detail a { color: var(--accent); }
 .notice { margin: 0 0 12px; }
+#player button { padding: 3px 10px; font-size: 12px; }
+#player button.on { border-color: var(--accent); color: var(--accent); }
+#stream-status:empty { display: none; }

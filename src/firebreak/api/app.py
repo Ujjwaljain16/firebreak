@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, PlainTextResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import Engine, func, select
 from sqlalchemy.exc import NoResultFound
@@ -37,7 +37,7 @@ from firebreak.api import eval_reports, graph_view, inspector
 from firebreak.api.worker import AGENTS
 from firebreak.domain import webhook
 from firebreak.domain.records import Evidence
-from firebreak.harness import db, ledger, safety, scheduler, tenancy, tokens
+from firebreak.harness import db, ledger, postmortem, safety, scheduler, tenancy, tokens
 from firebreak.harness.pg_records import PgEvidence
 from firebreak.harness.run_events import RunEvents
 from firebreak.harness.tokens import Principal, Role
@@ -308,6 +308,18 @@ def create_app(
         run_or_404(store, run_id)
         records = PgEvidence(store, run_id).read(Evidence)
         return {"evidence": [e.model_dump(mode="json") for e in records]}
+
+    @app.get(
+        "/v1/runs/{run_id}/postmortem",
+        response_class=PlainTextResponse,
+    )
+    def postmortem_draft(run_id: str, who: Annotated[Principal, viewer]) -> str:
+        """A Markdown postmortem draft in which every claim cites the run's own record."""
+        store = data(who)
+        run = run_or_404(store, run_id)
+        events = RunEvents(store, run_id).read()
+        records = PgEvidence(store, run_id).read(Evidence)
+        return postmortem.draft(run.id, run.alert, run.diagnosis, events, records)
 
     @app.get(
         "/v1/runs/{run_id}/memory",

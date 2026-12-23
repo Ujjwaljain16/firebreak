@@ -11,6 +11,7 @@ import functools
 import hashlib
 import hmac
 import json
+import logging
 import os
 import shutil
 import subprocess
@@ -46,6 +47,8 @@ PROMETHEUS_URL = os.environ.get("FIREBREAK_PROMETHEUS_URL", "http://127.0.0.1:90
 
 # Where a repeat's run keeps the telemetry answers its agents got, for the repeats after it
 CAPTURE = Path("capture") / "telemetry.jsonl"
+
+log = logging.getLogger(__name__)
 
 # An agent gets the alert and a directory of its own for its records
 type Agent = Callable[[dict[str, Any], Path], Diagnosis]
@@ -246,6 +249,22 @@ def run_scenario(
         arguments["keep_telemetry"] = True
     record = gym.call("run_scenario", arguments)
     return Path(record["out_dir"])
+
+
+def gym_failure(run_dir: Path) -> str | None:
+    """Why the gym run failed, if it did: a hung or failed wrap-up leaves the gym in an unknown
+    state, so the run is recorded unscored and no agent is sent to it (D-138)."""
+    run = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    if run.get("outcome") != "error":
+        return None
+    return str(run.get("error") or "the gym run failed")
+
+
+def _skip_failed(run_dir: Path) -> bool:
+    failure = gym_failure(run_dir)
+    if failure is not None:
+        log.warning("%s: %s; recorded unscored, moving on", run_dir.name, failure)
+    return failure is not None
 
 
 def agent_dir(run_dir: Path, agent: str) -> Path:
@@ -458,6 +477,8 @@ def _captured_repeats(
     """One gym run, kept until its repeats are done, and k - 1 replays of what it served."""
     source = run_scenario(scenario_id, allow_drift, keep_telemetry=True)
     try:
+        if _skip_failed(source):
+            return [source]
         capture = Capture(source / CAPTURE)
         for name in agents:
             diagnose_run(source, chosen[name], agent_dir(source, name), capture, "record")
@@ -504,7 +525,7 @@ def run_suite(
         for _ in range(k):
             run_dir = run_scenario(scenario_id, allow_drift, hold)
             try:
-                for name in agents:
+                for name in agents if not _skip_failed(run_dir) else []:
                     diagnose_run(run_dir, chosen[name], agent_dir(run_dir, name))
             finally:
                 if hold:  # the incident was left live for the agents to fix; now clean up

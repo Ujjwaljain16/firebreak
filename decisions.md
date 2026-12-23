@@ -1989,6 +1989,29 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - **The dashboard in a browser.** Its JSON loads through Grafana's API.
 - **Revisit when:** staging exists (M11): there the scrape targets are service names, not the host.
 
+## D-121: The nightly runs everything that needs no model, against a committed floor
+- **Date:** 2026-12-23 · **Status:** Accepted (M8.6)
+- **Context:** report §19.4 asks for a nightly full eval, adversarial suite and chaos run that opens an issue on a regression. There's no unattended model route for CI (Q4), so tonight's nightly can only run what needs no model (D-106).
+- **Decision:**
+  1. **`.github/workflows/nightly.yml`**, run at 02:30 UTC or by hand, has four parts:
+     - **The gym suites:** gym-v0 and gym-v1, k = 5, with the heuristic and graph-walk baselines, through `eval.yml`. That workflow is now also a `workflow_call`, and its artifact names carry the suite, so two calls in one run don't collide.
+     - **Durability:** the kill test at 100 points and the unsafe-action property at 1,000 cases, on a Postgres service. Both use tonight's date as the seed, and print it, so a failure can be replayed.
+     - **RCAEval:** RE2's metrics, cached by the pinned revision and still hash-checked, scored with BARO and N-Sigma. The report goes into the run summary.
+     - **The floor:** `python -m firebreak.evals floor` checks the scores against `evals/nightly-floor.json`.
+  2. **The floors:**
+     - **gym-v0 AC@1:** heuristic 0.16 and graph-walk 0.52, the lower bounds of their last CI eval (2026-11-28). Gym runs are noisy, so the floor is the CI's low end, not its mean. gym-v1 has no floor: both baselines score 0 there by design (D-059).
+     - **RCAEval:** the deterministic scores, rounded down to two decimals. Any change in the baselines' code or data shows up here.
+     - **No scored run fails.** A suite whose runs were all unscored, say on a drifting runner, fails its check, because a night that measured nothing isn't a pass.
+  3. **A failed scheduled night opens one issue** labelled `nightly`, or comments on the open one. A run started by hand only reports.
+  4. **No live-model leg is declared yet.** A job that can't run until Q4 is answered would be untested code. It's added with the route.
+- **Alternatives considered:**
+  - **Parsing the markdown reports for the floor.** Rejected: the floor reads run directories and the fetched cases, the same inputs the reports are made from.
+  - **Failing the build on a lower mean, with no floor file.** Rejected: there's no stored history to compare against, and the gym's run-to-run spread would make that flaky.
+- **Evidence:**
+  - The floor's tests: at the floor passes and just under fails, a suite not given is skipped, and all-unscored fails. The RCAEval check uses the right system's cases, and the committed file parses.
+  - Locally, `floor --rcaeval-root data/rcaeval` gave nine checks, all ok, with exit 0. actionlint is clean.
+- **Revisit when:** a CI model route exists (Q4): add the live leg; or the gym baselines change and their floors need a new CI lower bound.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

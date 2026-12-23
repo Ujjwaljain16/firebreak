@@ -26,7 +26,7 @@ from firebreak.baselines import graph_walk, heuristic
 from firebreak.domain.diagnosis import Diagnosis
 from firebreak.domain.investigation import Verdict
 from firebreak.domain.records import Evidence, LlmCall
-from firebreak.graph import single, team
+from firebreak.graph import adaptive, single, team
 from firebreak.graph.loop import InvestigationError
 from firebreak.graph.verifier import verdict_id
 from firebreak.harness import ledger, scheduler
@@ -41,7 +41,7 @@ from firebreak.harness.tool_gateway import EvidenceMiss, EvidenceSink, ToolGatew
 from firebreak.memory import episodes
 from firebreak.memory.embeddings import Embedder
 
-AGENTS = ("single-agent", "multi-agent", "heuristic", "graph-walk")
+AGENTS = ("single-agent", "multi-agent", "adaptive", "heuristic", "graph-walk")
 BASELINES = {"heuristic": heuristic.diagnose, "graph-walk": graph_walk.diagnose}
 
 # Our types in graph state, which a checkpoint may load back. LangGraph refuses (or will soon)
@@ -267,32 +267,32 @@ class RunExecutor:
         memory = self._memory
         briefing = None if memory is None else await self._briefing(run, events, memory)
         async with self._gateways(run, evidence, budget, prior_evidence) as (model, tools):
-            if run.agent == "multi-agent":
+            events.add("run.resumed" if saved else "run.started", payload={"attempt": run.attempts})
+            agent = "multi-agent" if run.agent == "multi-agent" else "single-agent"
+            if agent == "multi-agent":
                 graph = team.build(model, tools, budget, self._checkpointer, briefing=briefing)
             else:
                 graph = single.build(model, tools, self._checkpointer, briefing=briefing)
-            if saved is not None:
-                await _recover_events(graph, config, events)
-            events.add("run.resumed" if saved else "run.started", payload={"attempt": run.attempts})
-            stopped: str | None = None
             try:
-                async for task in graph.astream(
-                    payload, config, stream_mode="tasks", durability="sync"
-                ):
-                    _log(events, task)
-                    # Checked at every node start and finish: a cancel or a lost lease stops
-                    # the run within one node, and the checkpoint keeps what it had found
-                    if stopped := scheduler.stop_reason(self._engine, run):
-                        break
+                final, stopped = await self._drive(run, graph, config, payload, saved, events)
+                why = adaptive.weak(final.get("diagnosis")) if run.agent == "adaptive" else None
             except InvestigationError as exc:
-                # The single agent has no Lead to escalate for it: budget spent, or no answer
-                return Outcome(status="escalated", terminal_reason=str(exc))
-            # Once the run has settled, its history holds every finished task: log any the
-            # stream never showed (a dead worker's last task, kept and not run again)
-            await _recover_events(graph, config, events)
-            final: dict[str, Any] = (await graph.aget_state(config)).values
+                if run.agent != "adaptive":
+                    # The single agent has no Lead to escalate for it: budget spent, or no answer
+                    return Outcome(status="escalated", terminal_reason=str(exc))
+                final, stopped, why = {}, None, str(exc)
+            if stopped is None and why is not None:
+                # A second thread, so each stage resumes from its own checkpoint
+                agent = "multi-agent"
+                config = {"configurable": {"thread_id": f"{run.id}:team"}}
+                saved = await self._checkpointer.aget_tuple(config)
+                if saved is None:
+                    events.add("run.escalated_to_team", payload={"reason": why})
+                payload = {"alert": run.alert} if saved is None else None
+                graph = team.build(model, tools, budget, self._checkpointer, briefing=briefing)
+                final, stopped = await self._drive(run, graph, config, payload, saved, events)
             if stopped is not None:
-                return _stopped(run, stopped, final, tools)
+                return _stopped(agent, stopped, final, tools)
             deploys = await _deploys(evidence, tools) if self._remediation else []
 
         diagnosis: Diagnosis = final["diagnosis"]
@@ -302,6 +302,32 @@ class RunExecutor:
         if self._remediation is None:
             return Outcome(status="completed", diagnosis=rendered)
         return await remediate(self._engine, run, diagnosis, deploys, self._remediation, events)
+
+    async def _drive(
+        self,
+        run: Run,
+        graph: Any,
+        config: Any,
+        payload: dict[str, Any] | None,
+        saved: Any,
+        events: RunEvents,
+    ) -> tuple[dict[str, Any], str | None]:
+        """Run one graph to its end, or until the run is cancelled or its lease is lost.
+        Returns its final state and why it stopped early, if it did."""
+        if saved is not None:
+            await _recover_events(graph, config, events)
+        stopped: str | None = None
+        async for task in graph.astream(payload, config, stream_mode="tasks", durability="sync"):
+            _log(events, task)
+            # Checked at every node start and finish: a cancel or a lost lease stops the run
+            # within one node, and the checkpoint keeps what it had found
+            if stopped := scheduler.stop_reason(self._engine, run):
+                break
+        # Once the run has settled, its history holds every finished task: log any the stream
+        # never showed (a dead worker's last task, kept and not run again)
+        await _recover_events(graph, config, events)
+        final: dict[str, Any] = (await graph.aget_state(config)).values
+        return final, stopped
 
     def _baseline(self, run: Run) -> Outcome:
         # A deterministic rule over live metrics: nothing to checkpoint or resume
@@ -326,11 +352,11 @@ async def _deploys(evidence: PgEvidence, tools: ToolGateway) -> list[dict[str, A
     return [] if result.evidence is None else result.evidence.summary.get("deploys", [])
 
 
-def _stopped(run: Run, why: str, state: dict[str, Any], tools: ToolGateway) -> Outcome:
+def _stopped(agent: str, why: str, state: dict[str, Any], tools: ToolGateway) -> Outcome:
     if why != "cancelled":
         # Another worker holds the run now; this outcome is refused by `finish` anyway
         return Outcome(status="failed", terminal_reason=why)
-    if run.agent == "multi-agent":
+    if agent == "multi-agent":
         partial = team.conclude(cast(team.TeamState, state), tools).model_dump(mode="json")
         return Outcome(status="cancelled", diagnosis=partial, terminal_reason="cancelled")
     return Outcome(status="cancelled", terminal_reason="cancelled")

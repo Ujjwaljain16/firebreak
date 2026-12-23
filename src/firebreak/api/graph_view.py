@@ -32,6 +32,16 @@ TOPOLOGY: dict[str, tuple[tuple[str, ...], tuple[tuple[str, str], ...]]] = {
         ),
     ),
 }
+# The single agent, then either its answer or the team, which starts at its Lead
+_team_nodes, _team_edges = TOPOLOGY["multi-agent"]
+TOPOLOGY["adaptive"] = (
+    ("single_agent", *_team_nodes),
+    (
+        *TOPOLOGY["single-agent"][1],
+        ("single_agent", "lead"),
+        *(e for e in _team_edges if e != (START, "lead")),
+    ),
+)
 
 ENDED = {"completed", "escalated", "failed", "cancelled"}
 

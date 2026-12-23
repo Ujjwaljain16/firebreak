@@ -2203,6 +2203,35 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Evidence:** the recording (98 s) checked frame by frame: the team run's cockpit, its 16× replay, a metric's chart, the graph view and report; the inbox card approved; the target file holds exactly one change (checkout to 1.4.0); the eval dashboard. Recording it surfaced a bug, now fixed in M10.8's PR with a regression test: the replay player rebuilt its buttons on every event, so a click could land on a detached button.
 - **Revisit when:** serving is back: M10.10 records a live incident with a refuted hypothesis.
 
+## D-136: G2.4: on gym-v2 the single agent has no AC@1 gap, and the team only adds the second cause
+- **Date:** 2026-12-23 · **Status:** Accepted (G2.4)
+- **Run:** `single-agent` and `multi-agent` paired on the same 12 incidents (gym-v2's 4 scenarios, k=3), model as served (Sonnet 5.5 medium) through `companion-session`, one fresh helper per call. Code `m6-done-44-g5ae4171`; gym drift 0.11%, so every run is scored. A k=1 pilot (02:32–03:20Z) then k=2 (03:20–05:01Z). Reports: `evals/reports/20261223T0502Z-gym-v2-g24-comparison.md` and `…T0503Z-gym-v2-routing-single-agent.md`.
+- **Deviation:** the plan was to top up last night's partial batch. Its two team runs were served by helpers that couldn't read large requests (the 50–73 KB `investigator.traces` calls got placeholder answers), so they are left out, and both agents were rerun fresh at k=3 to keep every comparison paired. Before this batch the helper got a `Read` tool, and a 68 KB probe with a code word on its last line came back right. Last night's two single-agent runs (both right) agree with this batch but aren't counted.
+- **Results** (macro over scenarios, 95% bootstrap CI over scenarios; team minus single, paired):
+
+  | Metric | single-agent | multi-agent | Paired |
+  |---|---|---|---|
+  | AC@1 | 92% [75, 100] | 92% [75, 100] | +0 pts [−25, +25] |
+  | AC@3 | 75% [25, 100] | 100% [100, 100] | +25 pts [+0, +75] |
+  | Fault class | 92% [75, 100] | 50% [17, 83] | −42 pts [−83, +0] |
+  | Calls p50 / p95 | 3 / 4 | 35 / 42 | |
+  | Tokens p50 / p95 | 7.4k / 11.7k | 65k / 87k | |
+  | Wall p50 (s) | 40 | 360 | |
+
+  - **AC@1 per scenario** (single / team): coincident-deploy-01 3/3 / 2/3, intermittent-01 3/3 / 3/3, ramp-01 2/3 / 3/3, two-faults-01 3/3 / 3/3.
+  - **The single agent's one miss** (ramp-01, `20261223T042534Z`) put checkout `traffic_spike` first, with payment second. **The team's one miss** (coincident-deploy-01, `20261223T033606Z`) named the component `cart-redis` rather than the service `cart`, the same naming slip D-099 saw.
+  - **two-faults-01:** both agents rank cart first, every run. The single agent never names payment, the second cause. The team names payment `dependency_latency` in all 3 runs, though only 4th by hypothesis and 3rd by distinct service, which is what AC@3 counts (D-079).
+  - **The team ended `inconclusive` on all 12 runs**, with the right service first in 11. This is the Verifier calibration problem already parked for owner review, not something new here. It also explains part of the fault-class gap: the team's top class is often a guess it didn't commit to.
+- **H1 (the gap exists): did not hold.** The single agent's AC@1 on gym-v2 is 92%, not "well below" gym-v1's 89%. The only gap is multi-cause recall: AC@3 75%, all from two-faults-01 (0/3 found both causes).
+- **H2 (the team fixes the gap): held only for the second cause, and at ~9× the tokens.** On AC@1 the team fixed the single agent's one miss and broke one of its 11 hits, so net zero. On AC@3 it fixed all 3 single-agent misses and broke none. But it did that at about 9× the tokens and wall time, and with 42 points less fault-class accuracy.
+- **Routing (H3, smoke only):** 1 single-agent error in 12 runs, so no signal can be chosen. Small margin 0.86 and steps used 0.82 are noise at n=1.
+- **Decision:**
+  1. **No larger gym-v2 run for the adaptive single→team router.** The note made it conditional on H1, and H1 failed. A router can't earn much when the single agent already gets 92% AC@1 and the team adds nothing there.
+  2. **The real gap is the second cause.** The cheaper fix to try first is in the single agent: after naming a cause, check whether it explains every alerting symptom (on two-faults-01, checkout's latency is left unexplained), before paying for a team. That is a prompt-and-scorer task for a later gym-v2 iteration, not a router.
+  3. **gym-v2 needs harder single-cause incidents** before H1 can be retested. Three of its four scenarios are at or near the ceiling for the single agent.
+- **Limits:** 4 scenarios, k=3: every interval is wide. The same load seed per scenario, so the three runs are repeats of one incident, not three incidents.
+- **Revisit when:** gym-v2 has scenarios the single agent misses on AC@1 (G2.2's dropped `shared-dependency-01`, or new ones), or the Verifier is recalibrated (the team's `inconclusive` and fault class may move).
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

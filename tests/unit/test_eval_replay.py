@@ -290,6 +290,14 @@ def test_a_failed_gym_run_is_recorded_unscored_and_the_suite_moves_on(
         root = tmp_path / "runs" / str(len(gym["runs"]))
         return _failed_run(root) if scenario_id == "a-01" else _scenario_run(root)
 
+    diagnosed: list[Path] = []
+
+    def agent(alert: dict[str, Any], records: Path) -> Diagnosis:
+        # A stand-in, so no case reaches a real telemetry backend
+        diagnosed.append(records)
+        return Diagnosis(agent="heuristic", status="no_fault")
+
+    monkeypatch.setitem(suite.AGENTS, "heuristic", agent)
     monkeypatch.setattr(suite, "run_scenario", run_scenario)
     monkeypatch.setattr(suite, "scenario_ids", lambda name: ["a-01", "b-01"])
     reports = suite.run_suite(
@@ -303,6 +311,8 @@ def test_a_failed_gym_run_is_recorded_unscored_and_the_suite_moves_on(
         d for d in runs if json.loads((d / "run.json").read_text("utf-8"))["outcome"] == "error"
     ]
     assert len(failed) == ran.count("a-01")
+    assert len(diagnosed) == 2  # b-01's two repeats, and nothing of a-01's
+    assert not any(records.parent.parent in failed for records in diagnosed)
     for run in failed:
         assert not (run / "agents").exists()  # no agent spends a call on a broken run
         assert not list(run.parent.glob("*-r2"))  # nor is it replayed

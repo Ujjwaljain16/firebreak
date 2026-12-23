@@ -2,6 +2,7 @@
 // the evidence it cites, the actions and how they ended, the recovery checks, and memory.
 import { change } from "./approvals.js";
 import { pointsChart } from "./charts.js";
+import { recoveryState, resolution } from "./outcome.js";
 import { chip, el, fill } from "./dom.js";
 
 // An evidence id that exists opens the item; one that doesn't is marked and has no button
@@ -39,7 +40,16 @@ export function drawReport(box, run, verdicts, evidence, log, onOpen) {
   const checked = log.filter((e) => e.kind === "recovery.checked").map((e) => e.data.payload);
   const memory = log.filter((e) => e.kind.startsWith("memory."));
 
+  const done = resolution(log);
   fill(box, el("h2", {}, "Report"),
+    el("h3", {}, "Resolution"),
+    done.rows.length
+      ? el("dl", { class: "kv", "data-resolution": "" },
+          ...done.rows.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]),
+          done.decidedBy ? [el("dt", {}, "fix"), el("dd", {}, done.decidedBy)] : null,
+          done.before ? [el("dt", {}, "alert before the fix"), el("dd", {}, done.before),
+            el("dt", {}, "alert after the fix"), el("dd", {}, done.after)] : null)
+      : el("p", { class: "muted" }, "No timing was recorded."),
     el("h3", {}, "Cause"),
     top
       ? el("div", { class: "cause" },
@@ -64,7 +74,7 @@ export function drawReport(box, run, verdicts, evidence, log, onOpen) {
     el("h3", {}, "Actions"),
     run.actions.length
       ? el("ul", { class: "checklist" }, ...run.actions.map((a) => el("li", { "data-action": a.id },
-          el("code", {}, change(a)), " ", chip(a.status), a.error ? el("span", { class: "error" }, ` ${a.error}`) : null)))
+          el("code", {}, change(a)), " ", chip(a.status), " ", el("span", { class: "muted", "data-recovery": recoveryState(a, log)[0] }, recoveryState(a, log)[1]), a.error ? el("span", { class: "error" }, ` ${a.error}`) : null)))
       : el("p", { class: "muted" }, "Nothing was changed."),
 
     el("h3", {}, "Recovery"),

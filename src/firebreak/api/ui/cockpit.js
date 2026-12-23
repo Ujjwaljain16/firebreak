@@ -17,6 +17,7 @@ export class Run {
   constructor() {
     this.board = new Map(); // service/fault -> {service, fault_class, confidence, summary, gone}
     this.verdicts = new Map(); // service/fault -> status, the Verifier's latest
+    this.reasons = new Map(); // service/fault -> the Verifier's reasons for that verdict
     this.lanes = new Map(); // task id -> {signal, started, finished, error, findings}
     this.selectedEvidence = null;
   }
@@ -35,7 +36,10 @@ export class Run {
       this.lanes.set(data.task, lane);
     }
     if (payload.hypotheses) this.setBoard(payload.hypotheses);
-    for (const v of payload.verdicts || []) this.verdicts.set(key(v), v.status);
+    for (const v of payload.verdicts || []) {
+      this.verdicts.set(key(v), v.status);
+      this.reasons.set(key(v), v.reasons || []);
+    }
   }
 
   // The Lead's latest board; a hypothesis it dropped stays, marked as gone
@@ -51,25 +55,71 @@ export class Run {
   status(h) { return this.verdicts.get(key(h)) || (h.gone ? "dropped" : "active"); }
 }
 
-export function drawBoard(box, run, note) {
+const VERDICT = {
+  verified: "Verifier: verified", refuted: "Verifier: refuted", insufficient: "Verifier: not enough evidence",
+  active: "not yet checked", dropped: "dropped by the Lead",
+};
+
+// What a signal an evidence item came from, for the comparison and the lanes
+export function signalOf(e) { return SIGNAL[e.tool] || "other"; }
+
+// `ctx`: {evidence, onEvidence}. Verification (the Verifier's ruling) and confidence (the
+// model's own estimate, not a probability) are shown apart, and neither stands in for the other.
+export function drawBoard(box, run, note, ctx = {}) {
+  const evidence = ctx.evidence || [];
+  const stored = new Map(evidence.map((e) => [e.id, e]));
   const cards = [...run.board.values()].sort((a, b) =>
     Number(a.gone || run.status(a) === "refuted") - Number(b.gone || run.status(b) === "refuted") || b.confidence - a.confidence);
   fill(box, el("h2", {}, "Hypotheses"),
     ...(cards.length ? [] : [el("p", { class: "muted" }, "Nothing yet.")]),
     ...cards.map((h) => {
       const status = run.status(h);
+      const reasons = run.reasons.get(key(h)) || [];
+      const cited = h.evidence_ids || [];
       return el("div", { class: `hyp h-${status}`, "data-status": status },
         el("div", { class: "label" },
           el("span", { class: "what" }, `${h.service} · ${h.fault_class}`),
-          el("span", {}, el("span", { class: `chip v-${status}` }, status), " ",
-            el("span", { class: "muted" }, `${Math.round(h.confidence * 100)}%`))),
-        el("div", { class: "bar" }, el("div", { style: `width:${Math.round(h.confidence * 100)}%` })),
-        h.summary ? el("div", { class: "verdict" }, h.summary) : null);
+          el("span", { class: `chip v-${status}`, "data-verification": status }, VERDICT[status] || status)),
+        el("div", { class: "label" },
+          el("span", { class: "muted" }, "model confidence (its own estimate, not a probability)"),
+          el("span", { class: "muted", "data-confidence": "" }, `${Math.round(h.confidence * 100)}%`)),
+        el("div", { class: "bar", role: "img", "aria-label": `model confidence ${Math.round(h.confidence * 100)}%` },
+          el("div", { style: `width:${Math.round(h.confidence * 100)}%` })),
+        h.summary ? el("div", { class: "verdict" }, h.summary) : null,
+        cited.length
+          ? el("div", { class: "cites", "data-supporting": "" }, el("span", { class: "muted" }, "cites"),
+              ...cited.map((id) => (ctx.onEvidence && stored.has(id)
+                ? el("button", { class: "cite", "data-evidence": id, onclick: () => ctx.onEvidence(id) }, id)
+                : el("code", { class: stored.size ? "error" : "" }, id))))
+          : null,
+        reasons.length
+          ? el("ul", { class: "reasons", "data-reasons": "" }, ...reasons.map((r) => el("li", {}, r)))
+          : null,
+        // Nothing records contradicting evidence on its own; a refutation's reasons are what exists
+        status === "refuted" && !reasons.length
+          ? el("div", { class: "verdict" }, "Refuted; this run's events carry no reasons for it.") : null);
     }),
+    cards.length > 1 ? comparison(cards, run, stored) : null,
     note ? el("p", { class: "muted" }, note) : null);
 }
 
-export function drawLanes(box, run, onEvidence) {
+// Side by side: what each hypothesis claims, how sure the model is, what the Verifier said,
+// and how much evidence, from how many kinds of signal, stands behind it
+function comparison(cards, run, stored) {
+  const rows = cards.map((h) => {
+    const cited = h.evidence_ids || [];
+    const signals = [...new Set(cited.filter((id) => stored.has(id)).map((id) => signalOf(stored.get(id))))];
+    return [`${h.service} · ${h.fault_class}`, `${Math.round(h.confidence * 100)}%`,
+      VERDICT[run.status(h)] || run.status(h), String(cited.length), signals.join(", ") || "none"];
+  });
+  return el("details", { class: "compare", "data-compare": "" }, el("summary", {}, "Compare hypotheses"),
+    el("table", { class: "data" },
+      el("thead", {}, el("tr", {}, ...["hypothesis", "confidence", "Verifier", "evidence", "signals"].map((h) => el("th", {}, h)))),
+      el("tbody", {}, ...rows.map((r) => el("tr", {}, ...r.map((c) => el("td", {}, c)))))));
+}
+
+export function drawLanes(box, run, onEvidence, evidence = []) {
+  const stored = new Map(evidence.map((e) => [e.id, e]));
   const lanes = [...run.lanes.entries()];
   fill(box, el("h2", {}, `Investigations (${lanes.length})`),
     ...(lanes.length ? [] : [el("p", { class: "muted" }, "No investigator has run.")]),
@@ -83,7 +133,23 @@ export function drawLanes(box, run, onEvidence) {
       ...lane.findings.map((f) => el("div", { class: "finding" },
         el("div", {}, f.claim),
         el("div", { class: "cites" }, ...f.evidence_ids.map((id) =>
-          el("button", { class: "cite", "data-evidence": id, onclick: () => onEvidence(id) }, id))))))));
+          el("button", { class: "cite", "data-evidence": id, onclick: () => onEvidence(id) }, id))))),
+      toolCalls(lane, stored))));
+}
+
+// The tool calls behind a lane's findings, from the evidence they cite (the store records the
+// call, its arguments and how long it took; a call that found nothing citable isn't listed)
+function toolCalls(lane, stored) {
+  const ids = [...new Set(lane.findings.flatMap((f) => f.evidence_ids))].filter((id) => stored.has(id));
+  if (!ids.length) return null;
+  return el("details", { class: "calls", "data-calls": "" },
+    el("summary", {}, `${ids.length} cited tool call${ids.length === 1 ? "" : "s"}`),
+    ...ids.map((id) => {
+      const e = stored.get(id);
+      return el("div", { class: "call", "data-call": id },
+        el("code", {}, e.tool), " ", el("span", { class: "muted" }, `${e.latency_ms} ms`),
+        el("pre", { class: "query" }, JSON.stringify(e.args)));
+    }));
 }
 
 function table(headers, rows) {

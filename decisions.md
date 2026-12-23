@@ -2312,6 +2312,25 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Limits:** k=1 on four scenarios, so every interval is wide; one load seed per scenario.
 - **Revisit when:** gym-real is rerun at k=3 with a healthy gym clock, or the path-fault convention reaches the agent's prompt.
 
+## D-140: M7.8's recordings: bad-deploy-01 diagnoses right, pool-exhaustion-01 doesn't, so the live replay waits
+- **Date:** 2026-12-23 · **Status:** Accepted (M7.8, stopped at its recording step)
+- **Run:** `single-agent` once each on `bad-deploy-01` and `pool-exhaustion-01` (gym-v0), with `FIREBREAK_CASSETTES=record`, so each run dir carries its cassettes and evidence for `firebreak worker --replay`. Also `coincident-deploy-01` (gym-v2), for the "fix doesn't help" variant. Model as served (Sonnet 5.5 medium) through `companion-session`, code `m6-done-75-gc327ba4`, 08:51–09:06Z. Every run used `--allow-drift`: the gym clock ran about 2% slow after the host slept (D-139). bad-deploy-01's preflight happened to pass, so it's scored; the other two are unscored.
+- **Recordings** (run dirs under `evals/runs/`, not committed):
+
+  | Scenario | Run | Truth | Top hypothesis | Calls |
+  |---|---|---|---|---|
+  | bad-deploy-01 | `20261223T085125Z` | checkout `deploy_regression` | checkout `deploy_regression` 0.85 | 4 |
+  | pool-exhaustion-01 | `20261223T085631Z` | payment `resource_exhaustion` | payment `traffic_spike` 0.55 (`resource_exhaustion` 0.40 second) | 3 |
+  | coincident-deploy-01 | `20261223T090156Z` | cart `dependency_latency` | cart `dependency_latency` 0.75 | 3 |
+
+- **Why M7.8 stops here:** the Planner picks its action from the top hypothesis's fault class (rule table, D-093). `traffic_spike` maps to no action, so a replay of the pool-exhaustion-01 recording would propose nothing, and the restart check can't run from it. The plan says to stop on a misdiagnosed recording rather than run around it, and the replay variant needs both.
+- **How likely a retry is to succeed:** the single agent's class on this scenario was right in 2 of its 3 single-agent runs on 2026-12-22 (the third was this same `traffic_spike` / `resource_exhaustion` split), so one more recording would probably do. It wasn't retried, because the brief allowed one each.
+- **What is ready for the replay variant:**
+  - the bad-deploy-01 recording (a rollback of checkout from its bad release);
+  - the coincident-deploy-01 recording, which needs its final answer reordered to checkout `deploy_regression`, as `tests/fixtures/investigations/db-latency-01-rollback` did. That gives a rollback of the harmless 1.4.2 that can't help (cart's Redis is the cause), so the run undoes it back to 1.4.2. Replaying bad-deploy-01's own rollback on another incident would be wrong: its undo would deploy the bad 1.5.0, since the actuator deploys `to_version` without checking what runs.
+  - **The procedure:** hold the scenario live (`gym_control run --hold`), enqueue the recording's own `alert.json` (cassette keys hash the whole request, so only that alert replays), and run `firebreak worker --replay <recording> --remediate` with `FIREBREAK_ENVIRONMENT=gym`, after checking that no other worker is running (a replay worker claims any queued run).
+- **Revisit when:** a serving session records pool-exhaustion-01 with `resource_exhaustion` first. Then run the three replays above on a gym with a healthy clock.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

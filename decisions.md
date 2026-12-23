@@ -2159,6 +2159,16 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Evidence:** 4 new browser tests (17 in all): the inbox lists a pending request and not an expired one, with the diff and the labelled reason; approving from the inbox records the decider and the comment, and empties the inbox; a request decided by someone else gets the 409 message and the other person's decision stands; a viewer sees the request and no buttons. `/v1/me` joins the RBAC matrix. Checked by eye in the browser.
 - **Revisit when:** params can be edited (then the card shows the edit and policy's re-check), or approvals need recent authentication (M11's OIDC).
 
+## D-132: The page resumes a dropped stream from the last event it saw, and replays a finished run from its own log
+- **Date:** 2026-12-23 · **Status:** Accepted (M10.6)
+- **Context:** report §16.2: the event log is durable, so the page should survive a dropped connection without losing or repeating events, and replay any past run as a timeline. The API already resumes from `Last-Event-ID`; the page never reconnected.
+- **Decision:**
+  1. **Reconnecting:** the page remembers the last event id it showed. On a network error, or a stream that closes without `run.finished` while the run is still live (a proxy's timeout looks like that), it reconnects with `Last-Event-ID` after 0.5 s, backing off to 5 s, and says so above the timeline. Events at or below the last id are dropped, so nothing shows twice.
+  2. **Replay:** a finished run gets a player (Replay, 1×/4×/16×, Pause/Resume, End). It resets the board, lanes and timeline and plays the events the page already holds at their recorded spacing divided by the speed, with any gap capped at 1.5 s, so a 15-minute approval wait doesn't stall it. A replay redraws only from events: it doesn't refetch the run or its evidence. At the replayed `run.finished` the final diagnosis is laid on the board, as the live view does.
+  3. **No heartbeat yet.** The API binds to localhost, with no proxy to time out. Heartbeats come with deployment (M11), and the reconnect above already covers a cut stream.
+- **Evidence:** 3 browser tests (20 in all, 3 runs in a row green): a stream that closes after 2 events resumes with `Last-Event-ID: 2` and shows events 1–4 exactly once; a replay at 16× of a recorded team run ends with the same event count, the same board cards and the same lanes as the live view; a replay at 1× can be paused and jumped to its end.
+- **Revisit when:** the API sits behind a proxy (add heartbeats), or runs get long enough that holding their whole log in the page is a problem.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

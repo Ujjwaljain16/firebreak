@@ -33,7 +33,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import Engine, func, select
 from sqlalchemy.exc import NoResultFound
 
-from firebreak.api import graph_view, inspector
+from firebreak.api import eval_reports, graph_view, inspector
 from firebreak.api.worker import AGENTS
 from firebreak.domain.records import Evidence
 from firebreak.harness import db, ledger, safety, scheduler, tenancy, tokens
@@ -46,6 +46,8 @@ POLL_S = 0.5
 SIGNATURE_WINDOW_S = 300
 DEV = Principal(user="local-dev", role="admin", tenant_id="default")
 UI = Path(__file__).parent / "ui"
+# The committed eval reports, read from the checkout the API runs in
+REPORTS = Path(__file__).resolve().parents[3] / "evals" / "reports"
 PAGE = UI / "index.html"
 # Only the page's own files run or load; nothing inline, nothing remote (D-123)
 CSP = (
@@ -97,7 +99,9 @@ def _summary(row: Any) -> dict[str, Any]:
     }
 
 
-def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAPI:
+def create_app(
+    engine: Engine, *, webhook_secret: str, api_token: str, reports: Path = REPORTS
+) -> FastAPI:
     app = FastAPI(title="Firebreak", docs_url=None, redoc_url=None)
 
     def caller(authorization: str | None) -> Principal:
@@ -301,6 +305,17 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
         with store.connect() as conn:
             now = inspector.current(conn, who.tenant_id, inspector.episode_ids(events))
         return {"calls": inspector.calls(events, now)}
+
+    @app.get("/v1/evals/reports")
+    def eval_listing(who: Annotated[Principal, viewer]) -> dict[str, Any]:
+        return {"reports": eval_reports.listing(reports)}
+
+    @app.get("/v1/evals/reports/{name}")
+    def eval_report(name: str, who: Annotated[Principal, viewer]) -> dict[str, Any]:
+        found = eval_reports.read(reports, name)
+        if found is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"no report {name}")
+        return found
 
     @app.get("/v1/me")
     def me(who: Annotated[Principal, viewer]) -> dict[str, Any]:

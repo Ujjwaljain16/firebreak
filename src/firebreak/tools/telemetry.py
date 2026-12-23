@@ -280,10 +280,12 @@ class DeployEvent:
     message: str = ""
 
 
-async def deploy_events(loki: Logs, window: Window) -> list[DeployEvent]:
+async def deploy_events(
+    loki: Logs, window: Window, service_label: str = "service_name"
+) -> list[DeployEvent]:
     """Change history, as the gym's CD pipeline reports it (D-037)."""
     events: list[DeployEvent] = []
-    for line in await loki.query('{service_name="deploy-pipeline"}', window):
+    for line in await loki.query(f'{{{service_label}="deploy-pipeline"}}', window):
         # "deployed <service> <version> (previous <version>)", then ": <message>" if it had one
         head, _, message = line.line.partition("): ")
         words = (f"{head})" if message else line.line).split()

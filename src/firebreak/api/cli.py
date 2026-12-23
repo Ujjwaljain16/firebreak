@@ -58,6 +58,14 @@ from firebreak.memory import embeddings
 from firebreak.memory.topology import apply_manifest, edges_at
 from firebreak.telemetry import metrics
 from firebreak.tools.actions import FileTarget, GymDeployer, PrometheusProbe, Restart, Rollback
+from firebreak.tools.deploys import (
+    AllDeploys,
+    DeploySource,
+    GitHubDeploys,
+    KubernetesDeploys,
+    LokiDeploys,
+    github_repos,
+)
 from firebreak.tools.mcp_client import load_manifest
 from firebreak.tools.mcp_telemetry import (
     McpLoki,
@@ -67,7 +75,7 @@ from firebreak.tools.mcp_telemetry import (
     grafana_mcp,
 )
 from firebreak.tools.specs import SERVICE_LABEL, ToolContext, read_tools
-from firebreak.tools.telemetry import Backend, Loki, Prometheus, Tempo, Window
+from firebreak.tools.telemetry import Backend, Logs, Loki, Prometheus, Tempo, Window
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 MANIFEST = REPO_ROOT / "config" / "services.toml"
@@ -109,7 +117,17 @@ async def _telemetry(
         token = os.environ.get("FIREBREAK_GRAFANA_MCP_TOKEN", "gym-dev-mcp-token")
         manifest = load_manifest(CONFIG / "tools.manifest.toml")
         tools = OneSessionPerCall(lambda: grafana_mcp(url, token, manifest))
-        yield ToolContext(McpPrometheus(tools), McpLoki(tools), McpTempo(tools), window, pivot)
+        loki_mcp = McpLoki(tools)
+        async with _deploys(loki_mcp) as deploys:
+            yield ToolContext(
+                McpPrometheus(tools),
+                loki_mcp,
+                McpTempo(tools),
+                window,
+                pivot,
+                service_label(),
+                deploys,
+            )
         return
     if backend != "native":
         raise ValueError(f"FIREBREAK_TELEMETRY must be native or mcp, not {backend!r}")
@@ -123,14 +141,48 @@ async def _telemetry(
         loki.client(transport) as lk,
         tempo.client(transport) as t,
     ):
-        yield ToolContext(
-            Prometheus(p, prom.url),
-            Loki(lk, loki.url),
-            Tempo(t, tempo.url),
-            window,
-            pivot,
-            service_label(),
-        )
+        logs = Loki(lk, loki.url)
+        async with _deploys(logs) as deploys:
+            yield ToolContext(
+                Prometheus(p, prom.url),
+                logs,
+                Tempo(t, tempo.url),
+                window,
+                pivot,
+                service_label(),
+                deploys,
+            )
+
+
+@asynccontextmanager
+async def _deploys(logs: Logs) -> AsyncGenerator[DeploySource]:
+    """FIREBREAK_DEPLOYS: loki (the default), kubernetes, github, or several, comma-separated."""
+    names = [n.strip() for n in os.environ.get("FIREBREAK_DEPLOYS", "loki").split(",") if n.strip()]
+    sources: list[DeploySource] = []
+    async with httpx.AsyncClient(timeout=30.0, headers=_github_headers()) as github:
+        for name in names:
+            if name == "loki":
+                sources.append(LokiDeploys(logs, service_label()))
+            elif name == "kubernetes":
+                sources.append(
+                    KubernetesDeploys(os.environ.get("FIREBREAK_KUBE_NAMESPACE", "default"))
+                )
+            elif name == "github":
+                repos = github_repos(os.environ.get("FIREBREAK_GITHUB_REPOS", ""))
+                env = os.environ.get("FIREBREAK_GITHUB_ENVIRONMENT") or None
+                sources.append(GitHubDeploys(github, repos, env))
+            else:
+                raise ValueError(
+                    f"FIREBREAK_DEPLOYS takes loki, kubernetes or github, not {name!r}"
+                )
+        yield sources[0] if len(sources) == 1 else AllDeploys(sources)
+
+
+def _github_headers() -> dict[str, str]:
+    headers = {"Accept": "application/vnd.github+json"}
+    if token := os.environ.get("FIREBREAK_GITHUB_TOKEN"):
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
 
 
 def service_label() -> str:

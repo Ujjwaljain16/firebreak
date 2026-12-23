@@ -377,6 +377,9 @@ function showActions(run) {
   }
 }
 
+// Why a run is parked; older runs' events don't say
+const PARKED = { waiting_approval: "waiting for a person", waiting_timer: "waiting for the next recovery check" };
+
 function describe(kind, payload) {
   if (kind === "node.finished") {
     if (payload.error) return payload.error;
@@ -388,7 +391,7 @@ function describe(kind, payload) {
   if (kind === "approval.decided") return `${payload.decision} by ${payload.by}${payload.reason ? `: ${payload.reason}` : ""}`;
   if (kind === "recovery.checked") return payload.recovered ? "recovered" : "not recovered";
   if (kind === "run.finished") return [payload.status, payload.terminal_reason].filter(Boolean).join(": ");
-  if (kind === "run.parked") return "waiting for a person";
+  if (kind === "run.parked") return PARKED[payload.status] || "waiting";
   if (kind === "approval.requested") return `expires ${clock(payload.expires_at)}`;
   return "";
 }

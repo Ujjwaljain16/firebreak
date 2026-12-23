@@ -186,7 +186,11 @@ class RunExecutor:
             # Not finished: set aside until a person decides, the approval expires, or the
             # next recovery check is due
             wake_at = outcome.get("wake_at")
-            events.add("run.parked", payload={"wake_at": wake_at.isoformat() if wake_at else None})
+            parked = {
+                "status": outcome["status"],
+                "wake_at": wake_at.isoformat() if wake_at else None,
+            }
+            events.add("run.parked", payload=parked)
             return outcome
         if self._remember is not None and outcome["status"] in REMEMBERED:
             await self._write_episode(run, outcome, events, self._remember)

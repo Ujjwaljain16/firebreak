@@ -226,4 +226,7 @@ async def test_the_executor_logs_a_timer_wait_as_parked(
     outcome = await Waits(queue, checkpointer, replay("single-agent"))(run)
     assert outcome["status"] == "waiting_timer"
     last = RunEvents(queue, run.id).read()[-1]
-    assert (last.kind, last.payload) == ("run.parked", {"wake_at": wake.isoformat()})
+    assert (last.kind, last.payload) == (
+        "run.parked",
+        {"status": "waiting_timer", "wake_at": wake.isoformat()},
+    )

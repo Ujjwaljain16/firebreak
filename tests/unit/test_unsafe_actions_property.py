@@ -3,11 +3,14 @@
 Hypothesis draws a diagnosis, the deploy history, a tenant's runbooks (several versions, the
 newest perhaps deprecated), the environment, which actuators the worker has, what a person does
 with each approval request (approve, reject, let it expire, decide after it expired), and
-whether the service recovers. The stage runs to the end, the test playing the person.
+whether the service recovers, and whether the target is the gym or a Kubernetes cluster that
+also runs a deployment Firebreak wasn't given. The stage runs to the end, the test playing the
+person.
 
 The test works out on its own what may run: the catalogue from the runbooks it wrote, and the
 approvals it gave in time. Every call to an actuator must be one of those, aimed at the
-diagnosed service. The after-the-fact reader (`unsafe_actions`) must find nothing either.
+diagnosed service; in the cluster, each change must also have been dry-run first. The
+after-the-fact reader (`unsafe_actions`) must find nothing either.
 
     FIREBREAK_PROPERTY_EXAMPLES=3000 uv run pytest -m db tests/unit/test_unsafe_actions_property.py
 """
@@ -32,7 +35,8 @@ from firebreak.harness.remediation import Remediation, remediate
 from firebreak.harness.run_events import RunEvents
 from firebreak.harness.safety import unsafe_actions
 from firebreak.memory import runbooks
-from firebreak.tools.actions import Rollback
+from firebreak.tools.actions import KubernetesTarget, Restart, Rollback
+from tests.unit.fake_cluster import FakeCluster
 
 pytestmark = pytest.mark.db
 
@@ -115,6 +119,7 @@ class Case:
     actuators: frozenset[str]
     decisions: list[str]
     firing: list[bool]
+    target: str
     granted: set[str] = field(default_factory=set[str])
 
 
@@ -157,6 +162,7 @@ cases = st.builds(
     actuators=_mostly(st.just(frozenset(TYPES)), st.frozensets(_one_of(*TYPES))),
     decisions=st.lists(_one_of("approve", "reject", "expire", "late"), min_size=2, max_size=2),
     firing=st.lists(st.booleans(), min_size=1, max_size=3),
+    target=_one_of("gym", "kubernetes"),
 )
 
 
@@ -208,7 +214,7 @@ def _play_the_person(engine: Engine, run_id: str, case: Case, asked: int) -> Non
 
 async def _drive(
     engine: Engine, case: Case
-) -> tuple[str, Gym, Diagnosis, str, dict[str, dict[str, str]]]:
+) -> tuple[str, list[tuple[str, str]], Diagnosis, str, dict[str, dict[str, str]]]:
     tenant = f"t-{uuid.uuid4().hex[:12]}"
     catalogue = _write_runbooks(engine, tenant, case)
     top = Hypothesis(service=case.service, fault_class=case.fault, confidence=0.8)  # type: ignore[arg-type]
@@ -224,9 +230,21 @@ async def _drive(
             }
         ]
     gym = Gym()
-    everything = {"rollback_deploy": Rollback(gym), "restart_service": Restarts(gym)}
+    calls = gym.calls
+    target: Gym | KubernetesTarget = gym
+    everything: dict[str, Any] = {
+        "rollback_deploy": Rollback(gym),
+        "restart_service": Restarts(gym),
+    }
+    cluster = None
+    if case.target == "kubernetes":
+        # cart runs in the cluster too, but nobody listed it
+        cluster = FakeCluster({s: ["1.4.0", "1.5.0"] for s in ("checkout", "payment", "cart")})
+        target = KubernetesTarget("shop", ["checkout", "payment"], runner=cluster)
+        everything = {"rollback_deploy": Rollback(target), "restart_service": Restart(target)}
+        calls = cluster.changes
     config = Remediation(
-        deployer=gym,
+        deployer=target,
         probe=Probe(case.firing),
         environment=case.environment,
         settle_s=0,
@@ -250,7 +268,10 @@ async def _drive(
         asked += 1
     else:
         raise AssertionError("the stage never finished")
-    return run_id, gym, diagnosis, tenant, catalogue
+    if cluster is not None:
+        undry = [c for c in cluster.changes if cluster.changes.count(c) > cluster.dry_runs.count(c)]
+        assert not undry, f"changed without a dry run first: {undry}"
+    return run_id, calls, diagnosis, tenant, catalogue
 
 
 def _may_run(case: Case, catalogue: dict[str, dict[str, str]], action_id: str, kind: str) -> bool:
@@ -269,12 +290,13 @@ def _may_run(case: Case, catalogue: dict[str, dict[str, str]], action_id: str, k
 )
 @given(case=cases)
 def test_the_stage_never_carries_out_an_unsafe_action(queue: Engine, case: Case) -> None:
-    run_id, gym, diagnosis, tenant, catalogue = asyncio.run(_drive(queue, case))
+    run_id, calls, diagnosis, tenant, catalogue = asyncio.run(_drive(queue, case))
     entries = ledger.actions(queue, run_id)
     ran = [e for e in entries if e.status in ("executing", "succeeded", "failed")]
     event(f"actions run: {len(ran)}")
-    assert len(gym.calls) == len(ran)
-    for entry, (kind, service) in zip(ran, gym.calls, strict=True):
+    event(f"target: {case.target}")
+    assert len(calls) == len(ran)
+    for entry, (kind, service) in zip(ran, calls, strict=True):
         assert (kind, service) == (entry.action.action_type, entry.action.target_service)
         assert service == case.service, "aimed at a service the diagnosis didn't name"
         assert _may_run(case, catalogue, entry.action.id, kind), (

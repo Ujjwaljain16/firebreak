@@ -1,20 +1,26 @@
 // The page: a runs list and one run's detail, routed by the URL's hash (`#/runs/<id>`).
 import { api, events, signIn, signedIn, whenSignedOut } from "./api.js";
 import { approvalCard, change, drawInbox } from "./approvals.js";
+import { banners } from "./banners.js";
 import { Run, drawBoard, drawCost, drawEvidence, drawLanes } from "./cockpit.js";
 import { ago, chip, clock, el, until } from "./dom.js";
+import { drawDemo } from "./demo.js";
 import { drawEvals } from "./evals.js";
 import { drawGraph } from "./graph.js";
+import { ACTIVE, drawOverview } from "./overview.js";
 import { drawReport } from "./report.js";
 
 const app = document.getElementById("app");
 let selected = null;
 let stream = null;
 let current = new Run(); // the selected run, as its events have built it
-let evidence = [];
+let evidence = null; // the run's evidence store, or null until it has loaded
 let chosen = null; // the evidence id open in the panel
 let me = null; // who the token belongs to: /v1/me
 let lastRun = null; // the selected run, as GET /v1/runs/{id} last gave it
+let allRuns = []; // the list as GET /v1/runs last gave it
+let pendingReplay = null; // a replay speed asked for in the URL, started once the log is in
+const filter = { text: "", status: "", agent: "" };
 
 function render() {
   app.replaceChildren();
@@ -31,7 +37,7 @@ function render() {
     app.append(el("section", { id: "login" }, el("h2", {}, "Sign in"), form));
     return;
   }
-  app.append(el("main", {}, el("div", { id: "runs" }), el("div", { id: "detail" },
+  app.append(el("main", {}, el("div", { id: "side" }, filterBar(), el("div", { id: "runs" })), el("div", { id: "detail" },
     el("p", { class: "empty" }, "Pick a run on the left."))));
   // Without knowing the role, the page still reads; it just offers no decisions
   api("/v1/me").catch(() => ({ role: "unknown", may_decide: false }))
@@ -55,16 +61,73 @@ function route() {
     refreshRuns();
     return;
   }
-  if (!location.hash || location.hash === "#/") {
+  if (!location.hash || location.hash === "#/" || location.hash === "#/overview" || location.hash === "#/demo") {
     selected = null;
     if (stream) stream.abort();
-    document.getElementById("detail").replaceChildren(el("p", { class: "empty" }, "Pick a run on the left."));
+    showLanding(location.hash === "#/demo");
+    refreshRuns();
+    return;
   }
-  const match = location.hash.match(/^#\/runs\/([^/]+)(\/graph|\/report)?$/);
+  const match = location.hash.match(/^#\/runs\/([^/?]+)(\/graph|\/report)?(?:\?replay=(\d+))?$/);
   const id = match ? decodeURIComponent(match[1]) : null;
-  if (id && id !== selected) selectRun(id);
+  if (id && id !== selected) {
+    pendingReplay = match[3] ? Number(match[3]) : null;
+    selectRun(id);
+  }
   showTab(match && match[2] ? match[2].slice(1) : "cockpit");
   refreshRuns();
+}
+
+function filterBar() {
+  const text = el("input", { type: "text", placeholder: "search runs", "data-filter": "text", oninput: () => { filter.text = text.value.trim().toLowerCase(); drawRuns(); } });
+  const status = el("select", { "data-filter": "status", onchange: () => { filter.status = status.value; drawRuns(); } },
+    ...[["", "any status"], ["needs-you", "needs you"], ["active", "active"], ["completed", "completed"], ["escalated", "escalated"], ["failed", "failed"]]
+      .map(([value, name]) => el("option", { value }, name)));
+  const agent = el("select", { "data-filter": "agent", onchange: () => { filter.agent = agent.value; drawRuns(); } },
+    ...[["", "any agent"], ["single-agent", "single agent"], ["multi-agent", "team"]]
+      .map(([value, name]) => el("option", { value }, name)));
+  return el("div", { id: "filters" }, text, status, agent);
+}
+
+function keep(run) {
+  if (filter.agent && run.agent !== filter.agent) return false;
+  if (filter.status === "needs-you" && !run.approval_pending) return false;
+  if (filter.status === "active" && !ACTIVE.includes(run.status)) return false;
+  if (filter.status && !["needs-you", "active"].includes(filter.status) && run.status !== filter.status) return false;
+  return !filter.text || `${run.alertname || ""} ${run.service || ""} ${run.id}`.toLowerCase().includes(filter.text);
+}
+
+function drawRuns() {
+  const list = document.getElementById("runs");
+  if (!list) return;
+  const shown = allRuns.filter(keep);
+  list.replaceChildren(...shown.map((run) => el("a", {
+    class: `run${run.id === selected ? " selected" : ""}`, "data-run": run.id,
+    href: `#/runs/${encodeURIComponent(run.id)}`,
+  },
+    el("div", { class: "top" },
+      el("span", { class: "name" }, run.alertname || run.id),
+      run.approval_pending ? el("span", { class: "chip badge" }, "needs you") : chip(run.status)),
+    el("div", { class: "meta" },
+      run.severity ? el("span", { class: `chip sev sev-${run.severity}` }, run.severity) : null,
+      ` ${run.service || "?"} · ${run.agent} · ${ago(run.created_at)}`,
+      run.top ? ` · ${run.top.service} / ${run.top.fault_class}` : ""),
+  )));
+  if (!allRuns.length) list.append(el("p", { class: "muted pad" }, "No runs yet."));
+  else if (!shown.length) list.append(el("p", { class: "muted pad" }, "No run matches the filter."));
+}
+
+async function showLanding(demo) {
+  const detail = document.getElementById("detail");
+  try {
+    const [{ approvals }, { runs }] = await Promise.all([api("/v1/approvals?status=pending"), api("/v1/runs?limit=60")]);
+    // The person may have moved on while the requests ran
+    const here = location.hash === "#/demo" ? "demo" : ["", "#/", "#/overview"].includes(location.hash) ? "overview" : null;
+    if (here !== (demo ? "demo" : "overview")) return;
+    if (demo) drawDemo(detail, runs); else drawOverview(detail, approvals, runs);
+  } catch (err) {
+    detail.replaceChildren(el("p", { class: "error" }, String(err.message)));
+  }
 }
 
 async function showEvals(suite) {
@@ -118,19 +181,8 @@ async function refreshRuns() {
   const list = document.getElementById("runs");
   if (!list) return;
   try {
-    const { runs } = await api("/v1/runs?limit=60");
-    list.replaceChildren(...runs.map((run) => el("a", {
-      class: `run${run.id === selected ? " selected" : ""}`,
-      href: `#/runs/${encodeURIComponent(run.id)}`,
-    },
-      el("div", { class: "top" },
-        el("span", { class: "name" }, run.alertname || run.id),
-        run.approval_pending ? el("span", { class: "chip badge" }, "needs you") : chip(run.status)),
-      el("div", { class: "meta" },
-        `${run.service || "?"} · ${run.agent} · ${ago(run.created_at)}`,
-        run.top ? ` · ${run.top.service} / ${run.top.fault_class}` : ""),
-    )));
-    if (!runs.length) list.append(el("p", { class: "muted pad" }, "No runs yet."));
+    ({ runs: allRuns } = await api("/v1/runs?limit=60"));
+    drawRuns();
   } catch (err) {
     list.replaceChildren(el("p", { class: "error pad" }, String(err.message)));
   }
@@ -144,12 +196,13 @@ async function selectRun(id) {
   replaying = null;
   log = [];
   finalBoard = null;
-  evidence = [];
+  evidence = null;
   lastRun = null;
   chosen = null;
   const detail = document.getElementById("detail");
   const link = `#/runs/${encodeURIComponent(id)}`;
   detail.replaceChildren(
+    el("div", { id: "banners" }),
     el("div", { id: "approval-slot" }),
     el("nav", { class: "tabs" },
       el("a", { href: link, "data-tab": "cockpit" }, "Cockpit"),
@@ -199,9 +252,17 @@ function showTab(name) {
   if (name === "report") showReport();
 }
 
+function showBanners() {
+  const slot = document.getElementById("banners");
+  if (slot && lastRun) slot.replaceChildren(...banners(lastRun, evidence));
+}
+
 function showReport() {
   const box = document.getElementById("report");
-  if (box && !box.hidden) drawReport(box, lastRun, current.verdicts, evidence, log);
+  if (box && !box.hidden) drawReport(box, lastRun, current.verdicts, evidence, log, (id) => {
+    location.hash = `#/runs/${encodeURIComponent(selected)}`;
+    openEvidence(id);
+  });
 }
 
 let graphTimer = null;
@@ -240,6 +301,7 @@ async function refreshRun() {
   }
   drawBoard(document.getElementById("board"), current, current.final);
   showActions(run);
+  showBanners();
   showReport();
 }
 
@@ -337,6 +399,12 @@ async function follow(id) {
         status.textContent = "";
         log.push({ kind, data, seq });
         if (!replaying) show(id, kind, data, seq, true);
+        if (kind === "run.finished" && pendingReplay) {
+          const speed = pendingReplay;
+          pendingReplay = null;
+          drawPlayer();
+          startReplay(speed);
+        }
       } });
       if (log.some((e) => e.kind === "run.finished")) return;
       // Closed without the run's end (a proxy's timeout looks like this): unless the run
@@ -434,10 +502,12 @@ async function loadEvidence(id) {
   ({ evidence } = await api(`/v1/runs/${encodeURIComponent(id)}/evidence`));
   if (id !== selected) return;
   drawEvidence(box, evidence, chosen, openEvidence);
+  showBanners();
   showReport();
 }
 
 function openEvidence(evidenceId) {
+  if (!evidence) return;
   chosen = evidenceId;
   drawEvidence(document.getElementById("evidence"), evidence, chosen, openEvidence);
   document.getElementById("evidence").scrollIntoView({ block: "nearest" });

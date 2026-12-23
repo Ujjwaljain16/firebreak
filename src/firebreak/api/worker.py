@@ -34,7 +34,7 @@ from firebreak.harness.budget import Budget, Limits
 from firebreak.harness.context import KIND, Briefing, Memory
 from firebreak.harness.model_gateway import CallSink, ModelGateway
 from firebreak.harness.pg_records import PgCalls, PgEvidence
-from firebreak.harness.remediation import Remediation, remediate
+from firebreak.harness.remediation import Remediation, remediate, second_look
 from firebreak.harness.run_events import Event, RunEvents
 from firebreak.harness.scheduler import Outcome, Run
 from firebreak.harness.tool_gateway import EvidenceMiss, EvidenceSink, ToolGateway
@@ -194,6 +194,17 @@ class RunExecutor:
             return outcome
         if self._remember is not None and outcome["status"] in REMEMBERED:
             await self._write_episode(run, outcome, events, self._remember)
+        if outcome["status"] == "escalated":
+            again = second_look(run.alert, outcome.get("terminal_reason"))
+            if again is not None:
+                # Keyed on this run: a worker that dies here and retries finds it still open
+                follow_up, _ = scheduler.enqueue_once(
+                    self._engine, again, run.agent, f"{run.id}:second-look"
+                )
+                events.add("run.reinvestigating", payload={"run_id": follow_up})
+                outcome["terminal_reason"] = (
+                    f"{outcome.get('terminal_reason')}; investigating again as {follow_up}"
+                )
         ended = {k: v for k, v in outcome.items() if k in ("status", "terminal_reason")}
         events.add("run.finished", payload=ended)
         return outcome

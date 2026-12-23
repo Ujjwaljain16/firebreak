@@ -205,7 +205,7 @@ async def remediate(
     if recovered:
         return _end("completed", diagnosis)
 
-    why = f"the service did not recover after {action.action_type} on {action.target_service}"
+    why = f"{DID_NOT_RECOVER} {action.action_type} on {action.target_service}"
     undo = undo_for(action)
     if undo is None:
         return _end("escalated", diagnosis, f"{why}; there is nothing to undo")
@@ -222,6 +222,26 @@ async def remediate(
         return _end("escalated", diagnosis, f"{why}; {undone.get('terminal_reason', '')}")
     back = undo.params["to_version"]
     return _end("escalated", diagnosis, f"{why}; undone: {undo.target_service} is back on {back}")
+
+
+DID_NOT_RECOVER = "the service did not recover after"
+TRIED = "firebreak_already_tried"
+
+
+def second_look(alert: Mapping[str, Any], reason: str | None) -> dict[str, Any] | None:
+    """The alert to investigate again after a fix that didn't help, telling the agent what was
+    tried and that it failed. None for any other escalation, and for an alert that is already
+    a second look: one retry, then a person."""
+    if not reason or not reason.startswith(DID_NOT_RECOVER):
+        return None
+    if any(TRIED in a.get("annotations", {}) for a in alert.get("alerts", [])):
+        return None
+    told = f"Firebreak already tried a fix and it did not help: {reason}. Look for another cause."
+    alerts: list[dict[str, Any]] = [
+        {**a, "annotations": {**a.get("annotations", {}), TRIED: told}}
+        for a in alert.get("alerts", [])
+    ]
+    return {**alert, "alerts": alerts}
 
 
 def undo_for(action: ProposedAction) -> ProposedAction | None:

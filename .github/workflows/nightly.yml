@@ -1,0 +1,141 @@
+name: nightly
+
+# Everything Firebreak can measure without a model (decisions.md, M8.6): the gym suites with the
+# non-LLM baselines, the kill test and the unsafe-action property at higher counts, and the
+# classical baselines on RCAEval RE2. Scores are checked against evals/nightly-floor.json, and a
+# failed night opens (or comments on) one issue labelled `nightly`.
+on:
+  schedule:
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  gym-v0:
+    uses: ./.github/workflows/eval.yml
+    with: { suite: gym-v0, agent: "heuristic,graph-walk", k: "5" }
+
+  gym-v1:
+    uses: ./.github/workflows/eval.yml
+    with: { suite: gym-v1, agent: "heuristic,graph-walk", k: "5" }
+
+  gym-floor:
+    needs: [gym-v0, gym-v1]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.7"
+          enable-cache: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: runs-gym-v0-*
+          path: evals/runs/gym-v0/
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: runs-gym-v1-*
+          path: evals/runs/gym-v1/
+          merge-multiple: true
+      - name: Check the floor
+        run: |
+          set -o pipefail
+          uv run --frozen python -m firebreak.evals floor \
+            --runs gym-v0=evals/runs/gym-v0 --runs gym-v1=evals/runs/gym-v1 \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+  durability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.1-pg17@sha256:3e8b3adfd27b5707128f60956f62a793c3c9326ea8cfaf0eab7adccb5d700b21
+        env:
+          POSTGRES_USER: firebreak
+          POSTGRES_PASSWORD: firebreak
+          POSTGRES_DB: firebreak
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U firebreak -d firebreak"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.7"
+          enable-cache: true
+      - run: uv sync --frozen
+      # A new seed each night, printed, so a failure can be replayed exactly
+      - name: Pick tonight's seed
+        run: echo "SEED=$(date -u +%Y%m%d)" >> "$GITHUB_ENV"
+      - name: Kill test, 100 points
+        env:
+          FIREBREAK_CHAOS_KILLS: "100"
+        run: |
+          echo "Kill test seed: $SEED" | tee -a "$GITHUB_STEP_SUMMARY"
+          FIREBREAK_CHAOS_SEED="$SEED" uv run poe test-chaos
+      - name: Unsafe-action property, 1000 cases
+        env:
+          FIREBREAK_PROPERTY_EXAMPLES: "1000"
+        run: |
+          echo "Property seed: $SEED" | tee -a "$GITHUB_STEP_SUMMARY"
+          uv run pytest -m db tests/unit/test_unsafe_actions_property.py -q --hypothesis-seed="$SEED"
+
+  rcaeval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.7"
+          enable-cache: true
+      # The dataset is pinned to one revision, so its cache never goes stale
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/rcaeval
+          key: rcaeval-re2-metrics-8b6c06a7
+      - name: Fetch RE2's metrics (checked against the Hub's hashes)
+        run: uv run --frozen python -m firebreak.evals rcaeval fetch
+      - name: Score and check the floor
+        run: |
+          set -o pipefail
+          report=$(uv run --frozen python -m firebreak.evals rcaeval score)
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          uv run --frozen python -m firebreak.evals floor --rcaeval-root data/rcaeval \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+  issue:
+    needs: [gym-floor, durability, rcaeval]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the nightly issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create nightly --color B60205 --description "A nightly run failed" --force
+          open=$(gh issue list --label nightly --state open --json number --jq '.[0].number')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "Failed again: $RUN_URL"
+          else
+            gh issue create --label nightly --title "Nightly failed" --body "First failed run: $RUN_URL"
+          fi

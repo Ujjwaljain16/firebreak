@@ -1,0 +1,17 @@
+{
+  "gym": [
+    {"suite": "gym-v0", "agent": "heuristic", "ac1": 0.16},
+    {"suite": "gym-v0", "agent": "graph-walk", "ac1": 0.52}
+  ],
+  "rcaeval": [
+    {"suite": "RE2", "system": "ob", "method": "nsigma", "ac1": 0.78},
+    {"suite": "RE2", "system": "ss", "method": "nsigma", "ac1": 0.85},
+    {"suite": "RE2", "system": "tt", "method": "nsigma", "ac1": 0.75},
+    {"suite": "RE2", "system": "ob", "method": "nsigma", "avg5": 0.91},
+    {"suite": "RE2", "system": "ss", "method": "nsigma", "avg5": 0.94},
+    {"suite": "RE2", "system": "tt", "method": "nsigma", "avg5": 0.83},
+    {"suite": "RE2", "system": "ob", "method": "baro", "avg5": 0.74},
+    {"suite": "RE2", "system": "ss", "method": "baro", "avg5": 0.76},
+    {"suite": "RE2", "system": "tt", "method": "baro", "avg5": 0.80}
+  ]
+}

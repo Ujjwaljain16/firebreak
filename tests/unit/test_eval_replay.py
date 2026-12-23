@@ -261,3 +261,52 @@ def test_memory_gets_one_episode_per_gym_run_not_one_per_repeat(gym: dict[str, A
     done = remember_runs(runs, "heuristic", write)
     assert written == [f"eval:{runs[0].name}:heuristic"]
     assert [r.written is None for r in done] == [False, True, True]
+
+
+def _failed_run(root: Path) -> Path:
+    """What the gym runner leaves when a wrap-up step hung: the alert fired, the run failed."""
+    run = _scenario_run(root)
+    record = {
+        "scenario_id": "db-latency-01",
+        "outcome": "error",
+        "scored": False,
+        "error": "gym wrap-up step 'reset' took over 300 s",
+    }
+    (run / "run.json").write_text(json.dumps(record), encoding="utf-8")
+    return run
+
+
+@pytest.mark.parametrize("repeat_from_capture", [False, True])
+def test_a_failed_gym_run_is_recorded_unscored_and_the_suite_moves_on(
+    gym: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    repeat_from_capture: bool,
+) -> None:
+    def run_scenario(
+        scenario_id: str, allow_drift: bool, hold: bool = False, keep_telemetry: bool = False
+    ) -> Path:
+        gym["runs"].append({"scenario_id": scenario_id, "keep_telemetry": keep_telemetry})
+        root = tmp_path / "runs" / str(len(gym["runs"]))
+        return _failed_run(root) if scenario_id == "a-01" else _scenario_run(root)
+
+    monkeypatch.setattr(suite, "run_scenario", run_scenario)
+    monkeypatch.setattr(suite, "scenario_ids", lambda name: ["a-01", "b-01"])
+    reports = suite.run_suite(
+        "gym-v0", ["heuristic"], 2, False, repeat_from_capture=repeat_from_capture
+    )
+
+    ran = [r["scenario_id"] for r in gym["runs"]]
+    assert ran == (["a-01", "b-01"] if repeat_from_capture else ["a-01", "a-01", "b-01", "b-01"])
+    runs = _runs(reports)
+    failed = [
+        d for d in runs if json.loads((d / "run.json").read_text("utf-8"))["outcome"] == "error"
+    ]
+    assert len(failed) == ran.count("a-01")
+    for run in failed:
+        assert not (run / "agents").exists()  # no agent spends a call on a broken run
+        assert not list(run.parent.glob("*-r2"))  # nor is it replayed
+    scores = [load_run(d, "heuristic") for d in runs]
+    assert sum(s.outcome == "alert_fired" and s.scored for s in scores) == 2
+    assert all(not s.scored for s in scores if s.outcome == "error")
+    assert f"error: {len(failed)}" in reports[0].read_text("utf-8")

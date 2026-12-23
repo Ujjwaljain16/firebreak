@@ -108,7 +108,8 @@ def render(
     if summary.unscored_runs:
         lines += [
             f"> **Unscored:** {summary.unscored_runs} of {summary.total_runs} runs had gym clock "
-            "drift above 1% (decisions.md D-036). Latency signals from those runs are not "
+            "drift above 1% (decisions.md D-036) or a gym run that failed (outcome `error`, "
+            "D-138). Latency signals from those runs are not "
             "trustworthy; don't compare these numbers with scored runs.",
             "",
         ]
@@ -219,7 +220,8 @@ def render_comparison(suite: str, k: int, agents: dict[str, list[RunScore]], git
     if first.unscored_runs:
         lines += [
             f"> **Unscored:** {first.unscored_runs} of {first.total_runs} runs had gym clock "
-            "drift above 1% (D-036). Compare these agents with each other, not with scored runs.",
+            "drift above 1% (D-036) or a gym run that failed (D-138). Compare these agents with "
+            "each other, not with scored runs.",
             "",
         ]
     lines += _replayed(agents[base])

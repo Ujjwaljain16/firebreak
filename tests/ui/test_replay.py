@@ -78,3 +78,24 @@ def test_a_replay_can_jump_to_the_end(page: Page, queue: Engine, pg_url: str) ->
     page.locator("#player button", has_text="End").click()
     expect(page.locator("#timeline li")).to_have_count(total)
     expect(page.locator("#timeline li").last).to_contain_text("run.finished")
+
+
+def test_the_player_keeps_its_buttons_while_it_plays(
+    page: Page, queue: Engine, pg_url: str
+) -> None:
+    # Buttons rebuilt on every event are detached under the pointer, and the click is lost
+    run_id = seed.replayed(queue, pg_url, "single-agent")
+    page.goto(f"/#/runs/{run_id}")
+    expect(page.locator("#timeline li").last).to_contain_text("run.finished")
+    total = page.locator("#timeline li").count()
+    page.evaluate("""() => {
+      window.pauseRemoved = 0;
+      new MutationObserver((changes) => {
+        for (const c of changes) for (const n of c.removedNodes)
+          if (n.textContent === "Pause") window.pauseRemoved += 1;
+      }).observe(document.getElementById("player"), { childList: true });
+    }""")
+    page.locator('#player button[data-speed="16"]').click()
+    expect(page.locator("#player button", has_text="Replay")).to_be_visible()
+    expect(page.locator("#timeline li")).to_have_count(total)
+    assert page.evaluate("window.pauseRemoved") <= 1  # once, when the replay ends

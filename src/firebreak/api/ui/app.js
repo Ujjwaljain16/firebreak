@@ -376,7 +376,9 @@ function step() {
   const gap = new Date(log[r.next].data.at) - new Date(data.at);
   // Long quiet spells (a parked run) are cut short: nobody watches a 15-minute wait
   r.timer = setTimeout(step, Math.min(Math.max(gap, 0) / r.speed, 1500));
-  drawPlayer();
+  // Only the count changes: rebuilt buttons would be detached under the pointer mid-click
+  const count = document.getElementById("player-count");
+  if (count) count.textContent = `event ${r.next} of ${log.length}`;
 }
 
 function startReplay(speed) {
@@ -423,7 +425,7 @@ function drawPlayer() {
           stopReplay();
         } }, "End")
       : null,
-    el("span", { class: "muted" }, replaying ? `event ${replaying.next} of ${log.length}` : `${log.length} events`));
+    el("span", { id: "player-count", class: "muted" }, replaying ? `event ${replaying.next} of ${log.length}` : `${log.length} events`));
 }
 
 async function loadEvidence(id) {

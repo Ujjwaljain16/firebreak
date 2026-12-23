@@ -44,9 +44,6 @@ class ToxiproxyClient:
         resp.raise_for_status()
         return toxic_name
 
-    def remove_toxic(self, proxy: str, name: str) -> None:
-        self._http.delete(f"/proxies/{proxy}/toxics/{name}").raise_for_status()
-
     def set_enabled(self, proxy: str, enabled: bool) -> None:
         """A disabled proxy refuses new connections and drops open ones: the store is down."""
         self._http.post(f"/proxies/{proxy}", json={"enabled": enabled}).raise_for_status()

@@ -102,6 +102,9 @@ USER: list[MessageParam] = [{"role": "user", "content": "hi"}]
 
 
 def test_profiles_load_and_env_selects_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("FIREBREAK_MODEL_PROFILE", raising=False)
+    assert load_profile(ROUTES).name == "anthropic"
+    monkeypatch.setenv("FIREBREAK_MODEL_PROFILE", "companion-session")
     assert load_profile(ROUTES).name == "companion-session"
     monkeypatch.setenv("FIREBREAK_MODEL_PROFILE", "anthropic")
     anthropic_profile = load_profile(ROUTES)

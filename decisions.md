@@ -2463,6 +2463,12 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - Also fixed: the idle replay player printed "null".
 - **Revisit when:** serving is back and a live incident can be recorded (D-135's revisit), or the UI changes enough that the stills no longer match it.
 
+## D-147: The default model route is the Claude API with the user's own key; the Companion route is opt-in
+- **Context:** `default_profile` was `companion-session`, the owner's local gateway on 127.0.0.1:8765 (D-046). Someone who cloned the repo and set only `ANTHROPIC_API_KEY`, as the README says, got connection errors on every live call.
+- **Decision:** `default_profile = "anthropic"`, the SDK's own credential resolution with the tiers and prices already in `config/model_routes.toml` and `config/prices.toml`. The owner's `.env` sets `FIREBREAK_MODEL_PROFILE=companion-session`. Replays, tests and the demo still pin `companion-session` by name, because their cassettes were recorded on it, so none of them changes.
+- **Evidence:** with `FIREBREAK_MODEL_PROFILE` unset, `load_profile` gives `anthropic` (no `base_url`, workhorse `claude-sonnet-5-5`), and a call with a fake key got a 401 from the Claude API, not a connection error. `test_profiles_load_and_env_selects_one` covers both the default and the override. `poe check` and `poe test` pass.
+- **Revisit when:** another provider is added to the gateway.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

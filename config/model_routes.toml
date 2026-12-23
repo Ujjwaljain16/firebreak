@@ -1,7 +1,7 @@
 # Model routes (decisions.md D-046, D-047). FIREBREAK_MODEL_PROFILE picks a profile;
 # every tier must name a model. Secrets never live here: a profile points at where they are.
 
-default_profile = "companion-session"
+default_profile = "anthropic"
 
 # The owner's Claude Desktop Companion: answered in a Code tab chat (/serve-agent).
 # Interactive development and recording cassettes; token counts are estimates.

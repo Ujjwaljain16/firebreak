@@ -122,7 +122,7 @@ def test_an_approval_alone_is_not_a_confirmation() -> None:
 # Switching it on ----------------------------------------------------------------------------
 
 
-def test_the_worker_writes_nothing_to_memory_unless_asked(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_worker_writes_to_memory_unless_told_not_to(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[dict[str, Any]] = []
 
     async def serve(name: str, **options: Any) -> None:
@@ -130,8 +130,8 @@ def test_the_worker_writes_nothing_to_memory_unless_asked(monkeypatch: pytest.Mo
 
     monkeypatch.setattr(cli, "serve", serve)
     cli.main(["worker", "--once"])
-    cli.main(["worker", "--once", "--remember"])
-    assert [o["remember"] for o in seen] == [False, True]
+    cli.main(["worker", "--once", "--no-remember"])
+    assert [o["remember"] for o in seen] == [True, False]
 
 
 def test_the_embedder_is_chosen_by_name() -> None:

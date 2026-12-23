@@ -69,3 +69,26 @@ def test_a_run_without_a_database_logs_its_context_events_as_json_lines(tmp_path
             "payload": {"role": "lead", "sections": []},
         },
     ]
+
+
+@pytest.mark.parametrize(
+    ("argv", "remember", "memory"),
+    [
+        (["worker"], True, True),
+        (["worker", "--no-memory"], True, False),
+        (["worker", "--no-remember", "--no-memory"], False, False),
+        (["worker", "--replay", "tests/fixtures/investigations/db-latency-01-team"], False, False),
+        (["worker", "--replay", "x", "--remember"], True, False),
+    ],
+)
+def test_a_live_worker_learns_by_default_and_a_replay_does_not(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str], remember: bool, memory: bool
+) -> None:
+    seen: dict[str, object] = {}
+
+    async def serve(name: str, **options: object) -> None:
+        seen.update(options)
+
+    monkeypatch.setattr(cli, "serve", serve)
+    assert main(argv) == 0
+    assert (seen["remember"], seen["memory"]) == (remember, memory)

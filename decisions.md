@@ -2012,6 +2012,35 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - Locally, `floor --rcaeval-root data/rcaeval` gave nine checks, all ok, with exit 0. actionlint is clean.
 - **Revisit when:** a CI model route exists (Q4): add the live leg; or the gym baselines change and their floors need a new CI lower bound.
 
+## D-122: An RE2 case is replayed through the agent's own tools, paged on the entry service
+- **Date:** 2026-12-23 · **Status:** Accepted (M8.7)
+- **Context:** experiment 6 (D-106) puts the agent on RCAEval's RE2 next to BARO and N-Sigma (D-108). The agent only knows Prometheus, Loki and Tempo through its tools, and RE2 is parquet files.
+- **Decision:**
+  1. **`tools/replay_telemetry.py`** serves one case through the same `Metrics`, `Logs` and `Traces` protocols as the live backends:
+     - **metrics:** a column name, `{service_name="..."}` or `{__name__=~"..."}`, labelled like the gym's series;
+     - **logs:** `{service_name="..."}` with an optional `|= "text"`;
+     - **traces:** TraceQL on `resource.service.name`, `name` and `status`, joined with `&&`, plus fetching a trace by id.
+     Anything else is a `bad_query` whose message says what does work, so the agent rephrases instead of guessing. Every answer is clipped to the window it is asked about.
+  2. **`evals/rcaeval_replay.py`** turns a case into an incident:
+     - **The alert** is `EntryLatencyHigh` on the system's entry service (`frontend`, `front-end`, `ts-ui-dashboard`), firing at inject time with its p90 then. That is what an on-call engineer would be paged with: nothing names the faulty service.
+     - **The window** is `incident_window`'s, as a live investigation gets: 600 s before the alert to 300 s after. The rest of the case's 20 minutes after the fault is never answered.
+     - **Spans** come in with start times in seconds and durations in ms; a nonzero status code is an error.
+     - **The score** is `hit_rank` over the diagnosis's services, most confident first, named as RCAEval names them (a `-db` container folds into its service, as for the baselines).
+  3. **`rcaeval fetch --case`** takes named cases, so a sample with logs and traces can be fetched without the whole 3.4 GB.
+- **Deviation:** the plan put an `rcaeval-re2` suite into the eval runner here. It moves to M8.8, the first task that can run an agent on it. Until then it would be a suite nothing calls.
+- **Alternatives considered:**
+  - **Loading the case into the gym's Prometheus, Loki and Tempo.** Rejected: backfilling three stores per case costs minutes, needs Docker, and their retention and lookback rules would decide what the agent sees.
+  - **Paging on the root cause service's own metrics.** Rejected: that hands the agent the answer, and no baseline gets that.
+- **Evidence:**
+  - Unit tests (12) cover each query kind, the window clipping and the `bad_query` messages.
+  - An end-to-end test runs a scripted fake model through `investigate()` over a synthetic case. Its decoy service changes only after the window ends, and the cause ranks 1st. Widening the window by 1,000 s makes the decoy rank 1st and the test fail.
+  - **Real cases:** fetched with `--with-logs-traces --case` (23 MB): `re2ob_checkoutservice_cpu_1`, `re2ob_checkoutservice_delay_1`, `re2ss_carts_cpu_1` and `re2ss_carts_delay_1`. The same scripted investigation ran on all four; the cause ranked 1, 3, 1 and 1.
+  - **What the data holds:**
+    - RE2-OB's traces carry no error status codes at all (0 of 405,229 spans in one case), so `{ status = error }` finds nothing there and the agent has to go by latency.
+    - RE2-SS has logs but no traces.
+    - OB's span service names differ from its metric names (`frontendservice` against `frontend`).
+- **Revisit when:** M8.8's agent runs show it stuck on a query shape the replay doesn't answer, or a suite with richer traces (RE3) is added.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

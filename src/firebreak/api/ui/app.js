@@ -554,7 +554,7 @@ function drawPlayer() {
     class: replaying && replaying.speed === x ? "on" : "", "data-speed": String(x),
     onclick: () => (replaying ? (replaying.speed = x, drawPlayer()) : startReplay(x)),
   }, `${x}×`));
-  box.replaceChildren(
+  box.replaceChildren(...[
     replaying
       ? el("button", { onclick: () => {
           replaying.paused = !replaying.paused;
@@ -575,7 +575,7 @@ function drawPlayer() {
           stopReplay();
         } }, "End")
       : null,
-    el("span", { id: "player-count", class: "muted" }, replaying ? `event ${replaying.next} of ${log.length}` : `${log.length} events`));
+    el("span", { id: "player-count", class: "muted" }, replaying ? `event ${replaying.next} of ${log.length}` : `${log.length} events`)].filter(Boolean));
 }
 
 async function loadEvidence(id) {

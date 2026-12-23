@@ -131,6 +131,7 @@ test-obs = { cmd = "pytest -m obs -q", help = "Checks against Firebreak's own te
 db-down = { cmd = "docker compose -f deploy/compose.yaml --profile core down", help = "Stop Firebreak's Postgres (volume kept)" }
 migrate = { cmd = "alembic upgrade head", help = "Bring Firebreak's database to the latest schema" }
 api = { cmd = "firebreak api", envfile = ".env", help = "Serve the HTTP API on 127.0.0.1:8780 (needs poe db-up, and the secrets in .env)" }
+alert = { cmd = "firebreak alert", envfile = ".env", help = "Send a signed alert to the API: poe alert <alert.json> [--agent multi-agent]" }
 worker = { cmd = "firebreak worker", envfile = ".env", help = "Run queued investigations: poe worker [--once] [--replay <recorded investigation dir>] [--remediate] [--remember]" }
 test-chaos = { cmd = "pytest -m chaos -q", help = "Kill real workers at random points (FIREBREAK_CHAOS_KILLS, default 100; needs poe db-up)" }
 test-db = { cmd = "pytest -m \"db and not adversarial\" -q", help = "Tests against Firebreak's Postgres, each session in a throwaway database (needs poe db-up)" }

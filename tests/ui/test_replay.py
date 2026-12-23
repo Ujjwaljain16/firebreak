@@ -58,6 +58,7 @@ def test_a_finished_run_replays_to_the_same_board(page: Page, queue: Engine, pg_
     board = page.locator("#board .hyp")
     live = sorted(board.nth(i).inner_text() for i in range(board.count()))
     lanes = page.locator("#lanes .lane").count()
+    expect(page.locator("#player")).not_to_contain_text("null")
 
     page.locator("#player button", has_text="Replay").click()
     page.locator('#player button[data-speed="16"]').click()

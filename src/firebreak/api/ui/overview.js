@@ -1,4 +1,4 @@
-// The landing page (D-141): what needs a person first, then what is running, then what ended.
+// The landing page (D-142): what needs a person first, then what is running, then what ended.
 // It draws from what the API returned; a failed request is an error, never an empty page.
 import { change } from "./approvals.js";
 import { ago, chip, el, fill, until } from "./dom.js";

@@ -1,4 +1,4 @@
-// Recorded incidents (D-141): the runs that ended with a cause, each opening on its replay.
+// Recorded incidents (D-142): the runs that ended with a cause, each opening on its replay.
 import { ago, chip, el, fill } from "./dom.js";
 
 export function drawDemo(box, runs) {

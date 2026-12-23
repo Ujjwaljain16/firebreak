@@ -307,3 +307,15 @@ def test_a_decision_on_an_action_the_person_was_not_shown_is_refused(
     assert "not the action" in refused.json()["detail"]
     shown = api.get(f"/v1/runs/{run_id}", headers=AUTH).json()
     assert shown["approval"]["status"] == "pending"
+
+
+def test_a_runs_severity_is_the_alerts_own_label_or_nothing(api: TestClient, queue: Engine) -> None:
+    plain = alert("single-agent")
+    del plain["alerts"][0]["labels"]["severity"]
+    labelled = alert("single-agent")
+    labelled["alerts"][0]["labels"]["severity"] = "critical"
+    first = scheduler.enqueue(queue, plain, "single-agent")
+    scheduler.request_cancel(queue, first)  # ended, so the next alert opens a new run
+    scheduler.enqueue(queue, labelled, "single-agent")
+    listed = api.get("/v1/runs", headers=AUTH).json()["runs"]
+    assert [r["severity"] for r in listed] == ["critical", None]

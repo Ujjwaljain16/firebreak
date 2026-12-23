@@ -91,6 +91,8 @@ def _summary(row: Any) -> dict[str, Any]:
         "agent": row.agent,
         "alertname": labels.get("alertname"),
         "service": labels.get("service"),
+        # The alert's own label; Firebreak doesn't grade incidents itself
+        "severity": labels.get("severity"),
         "summary": first.get("annotations", {}).get("summary"),
         "top": hypotheses[0] if hypotheses else None,
         "approval_pending": bool(row.approval_pending),

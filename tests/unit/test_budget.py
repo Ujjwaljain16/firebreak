@@ -66,10 +66,10 @@ def test_reservations_never_let_in_flight_work_pass_the_limits(
 def test_a_refused_reservation_says_which_limit() -> None:
     budget = Budget(Sink(), Limits(max_calls=1, max_tokens=1_000))
     budget.reserve(500)
-    with pytest.raises(BudgetExceeded, match="model-call budget"):
+    with pytest.raises(BudgetExceeded, match="model-call budget spent"):
         budget.reserve(10)
     budget.release(500)
-    with pytest.raises(BudgetExceeded, match="token budget"):
+    with pytest.raises(BudgetExceeded, match="token budget spent"):
         budget.reserve(2_000)
 
 

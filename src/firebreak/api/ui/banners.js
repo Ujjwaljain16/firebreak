@@ -2,10 +2,14 @@
 // run's own record; nothing is inferred, and "no action" is said only when the ledger is empty.
 import { el } from "./dom.js";
 
-// `run`: GET /v1/runs/{id}; `evidence`: the run's evidence store
-export function banners(run, evidence) {
+// `run`: GET /v1/runs/{id}; `evidence`: the run's evidence store (null until it has loaded);
+// `log`: the run's events, in order; `evidenceError`: why the store couldn't be loaded, if so
+export function banners(run, evidence, log = [], evidenceError = null) {
   const lines = [];
-  const reason = run.terminal_reason ? `: ${run.terminal_reason}` : "";
+  const events = (kind) => log.filter((e) => e.kind === kind).map((e) => e.data.payload || {});
+  // The budget banner below quotes the reason; don't say it twice
+  const spent = /budget spent/.test(run.terminal_reason || "");
+  const reason = run.terminal_reason && !spent ? `: ${run.terminal_reason}` : "";
   if (run.status === "escalated") lines.push(["escalated", `Escalated to a person${reason}.`]);
   if (run.status === "failed") lines.push(["failed", `The run failed${reason}.`]);
   if (run.status === "cancelled") lines.push(["cancelled", "The run was cancelled."]);
@@ -17,6 +21,23 @@ export function banners(run, evidence) {
   const cited = [...new Set(((run.diagnosis || {}).hypotheses || []).flatMap((h) => h.evidence_ids || []))];
   const missing = cited.filter((id) => !stored.has(id));
   if (evidence && missing.length) lines.push(["evidence-missing", `Cited evidence is not in the store: ${missing.join(", ")}.`]);
+  // The budget's own refusal ends up as the run's reason (harness/budget.py)
+  if (spent) lines.push(["budget", `The investigation budget ran out: ${run.terminal_reason}.`]);
+  const lost = ((run.diagnosis || {}).unavailable || []);
+  if (lost.length) lines.push(["telemetry", `Telemetry unavailable: ${lost.join(", ")}. The findings are partial.`]);
+  if (run.status === "waiting_timer") {
+    const checks = events("recovery.sampled");
+    const last = checks[checks.length - 1];
+    lines.push(["recovering", last
+      ? `Monitoring recovery: ${checks.length} check${checks.length === 1 ? "" : "s"} so far; the alert ${last.firing ? "is still firing" : "had stopped firing"} at the last one.`
+      : "Monitoring recovery: the first check has not run yet."]);
+  }
+  const resumed = events("run.resumed");
+  if (resumed.length) lines.push(["resumed", `Resumed after the worker was interrupted (attempt ${resumed[resumed.length - 1].attempt}).`]);
+  for (const r of events("action.reconciled")) {
+    lines.push(["reconciled", `Before acting again, Firebreak checked whether the action had already landed: ${r.outcome}.`]);
+  }
+  if (evidenceError) lines.push(["evidence-unavailable", `The evidence could not be loaded: ${evidenceError}.`]);
   const ended = ["completed", "escalated", "failed", "cancelled"].includes(run.status);
   if (ended && !run.actions.length) lines.push(["no-action", "No action was executed: the action ledger is empty."]);
   return lines.map(([kind, text]) => el("p", { class: `banner b-${kind}`, "data-banner": kind }, text));

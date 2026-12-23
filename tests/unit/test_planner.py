@@ -232,3 +232,11 @@ def test_the_reason_is_written_from_checked_fields_only() -> None:
     )
     assert isinstance(proposed, ProposedAction)
     assert proposed.reason == "checkout 1.5.0 is the diagnosed regression"
+
+
+def test_a_deploys_change_message_never_reaches_the_planner() -> None:
+    deploys = [_deploy("checkout", "1.5.0", "1.4.0"), _deploy("gateway", "1.4.1", "1.4.0")]
+    told = [{**d, "message": INJECTION} for d in deploys]
+    diagnosis = _diagnosis("checkout", "deploy_regression")
+    assert _plan(diagnosis, told, ALERT) == _plan(diagnosis, deploys, ALERT)
+    assert INJECTION not in repr(planner_input(diagnosis, told, ALERT))

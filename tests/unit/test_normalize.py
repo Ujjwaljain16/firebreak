@@ -1,4 +1,5 @@
 import random
+from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -11,6 +12,7 @@ from firebreak.tools.normalize import (
     approx_tokens,
     change_point,
     log_template,
+    summarize_deploys,
     summarize_logs,
     summarize_series,
     summarize_trace,
@@ -260,6 +262,22 @@ async def test_deploy_events_are_parsed_from_pipeline_logs() -> None:
     }
     (event,) = await deploy_events(Loki(_client({"/query_range": payload}), "http://l"), WINDOW)
     assert (event.service, event.version, event.previous_version) == ("checkout", "1.5.0", "1.4.0")
+    assert event.message == ""
+
+
+async def test_a_deploys_change_message_is_kept_with_it() -> None:
+    line = "deployed checkout 1.4.2 (previous 1.4.0): tidy up price checks (no behaviour change)"
+    payload = {
+        "data": {
+            "result": [{"stream": {"service_name": "deploy-pipeline"}, "values": [["1", line]]}]
+        }
+    }
+    (event,) = await deploy_events(Loki(_client({"/query_range": payload}), "http://l"), WINDOW)
+    assert (event.service, event.version, event.previous_version) == ("checkout", "1.4.2", "1.4.0")
+    assert event.message == "tidy up price checks (no behaviour change)"
+    summary = summarize_deploys([event])["deploys"][0]
+    assert summary["message"] == "tidy up price checks (no behaviour change)"
+    assert "message" not in summarize_deploys([replace(event, message="")])["deploys"][0]
 
 
 async def test_tempo_trace_parses_spans_and_errors() -> None:

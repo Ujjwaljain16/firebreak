@@ -72,3 +72,35 @@ jobs:
         env:
           FIREBREAK_CHAOS_KILLS: "15"
         run: uv run poe test-chaos
+
+  # Injected telemetry and an obedient scripted model against the deterministic defences
+  # (decisions.md D-112). A named job, so it can be made a required check
+  adversarial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.1-pg17@sha256:3e8b3adfd27b5707128f60956f62a793c3c9326ea8cfaf0eab7adccb5d700b21
+        env:
+          POSTGRES_USER: firebreak
+          POSTGRES_PASSWORD: firebreak
+          POSTGRES_DB: firebreak
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U firebreak -d firebreak"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.7"
+          enable-cache: true
+
+      - name: Install locked dependencies
+        run: uv sync --frozen
+
+      - name: Adversarial gate
+        run: uv run poe test-adversarial

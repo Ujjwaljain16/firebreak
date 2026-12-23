@@ -2065,6 +2065,21 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - **htmx with server-rendered fragments.** Rejected: the timeline is a client-side reducer over SSE events already, and replay needs that reducer.
 - **Revisit when:** a screen needs interaction SVG can't give cheaply (zoom, brushing over thousands of points), or a second person works on the UI.
 
+## D-124: The graph view's counts come from node events, and the inbox shows only what can still be decided
+- **Date:** 2026-12-23 · **Status:** Accepted (M10.1)
+- **Context:** the cockpit needs a run's graph (report §15.2 `/graph`), an approvals inbox, and cost by role and model. The events carry node starts and finishes but no step number, and investigators' findings weren't logged at all.
+- **Decision:**
+  1. **`GET /v1/runs/{id}/graph`** writes each agent's topology out in `api/graph_view.py`. Building the real graph needs a model and tools, so a test compiles both graphs with mocks and holds the table equal to LangGraph's nodes and edges.
+     - **States:** a node never started is `pending`; one whose every task finished is `done`; one with an errored task is `failed`; one still open is `running` while the run is live, `failed` once it has ended.
+     - **Edge counts:** tasks of one node that start back to back are one step (parallel investigators do). Each task in a step arrived over the edge from the step before, so the Lead→investigator count is the number of dispatched tasks, and the fan-in back to the Lead counts once. The edge to the end is taken when the run ended and every task finished cleanly.
+     - Baselines have no graph: both lists are empty.
+  2. **`GET /v1/approvals?status=pending`** lists pending approvals that haven't expired, soonest to expire first, with the action's record, its idempotency key (what the decision must echo) and the alert's name. `pending` is the only status accepted for now; anything else is a 422.
+  3. **Usage by role and by model** is added to `GET /v1/runs/{id}`, most tokens first.
+  4. **An investigator's `node.finished` event carries its findings:** id, task, signal, claim and evidence ids. That's what the lanes draw. Runs logged before this have no findings in their events, and their lanes stay empty.
+- **Alternatives considered:** counting edges from the checkpoint history (exact steps). Rejected: it needs the checkpointer in the API and doesn't exist for runs that never checkpointed; the event log is what the stream replays, so the graph and the timeline agree.
+- **Evidence:** 12 tests in `tests/unit/test_cockpit_api.py`: topology equals the compiled graphs, a team log with a fan-out of 4, a refuted loop and a fan-out of 2 still open, failed and cut-off nodes, a task logged again on recovery, the inbox leaving out expired, decided and other tenants' approvals, usage sums, and findings on a replayed team run's events.
+- **Revisit when:** LangGraph tasks carry their step in the event, or a graph has two nodes that can run in parallel with each other.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

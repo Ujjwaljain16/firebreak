@@ -688,6 +688,27 @@ the newest revision that ran the earlier image tags (`rollout undo
 --to-revision`), and a restart sets the same annotation `kubectl rollout
 restart` does. Approve or reject from the dashboard's inbox.
 
+### 5. What it does on its own
+
+- **Only calls in the team when needed.** Send alerts with
+  `?agent=adaptive` (or `poe alert ... --agent adaptive`). The cheap single
+  agent goes first. The team takes over only when that answer is weak: no
+  answer, an inconclusive one, or two different services within 0.15
+  confidence of each other. The 0.15 is a starting point, not yet tuned on
+  model runs.
+- **Looks again after a fix that didn't help.** When a fix is undone, it
+  queues one more investigation of the same alert. That run is told what
+  was tried and that it failed, and if it fails too, a person takes over.
+- **Learns from your incidents.** The worker writes each finished run to
+  memory and briefs later runs with similar past incidents, the service map
+  and playbooks. Turn it off with `--no-remember` / `--no-memory`. A
+  `--replay` worker leaves memory off unless you ask for it, since a
+  briefing would change the recorded prompts.
+- **Drafts the postmortem.** `GET /v1/runs/<id>/postmortem` returns Markdown:
+  a timeline, the ranked cause and the evidence, where every line cites the
+  run event or query it came from. Impact and follow-ups are left for
+  people to write.
+
 **Limits.** Accuracy is measured only on Incident Gym; on scenarios modelled
 on public postmortems the agent named the right service first 40% of the
 time and the right fault type 80% ([benchmarks](#benchmarks)). Treat a
@@ -742,7 +763,8 @@ configured through `FIREBREAK_CHAOS_KILLS`.
 - [x] Use it on your own stack: logins, your service label, Kubernetes and
   GitHub deploy history, Alertmanager straight in, `firebreak doctor` (v1.1)
 - [x] Kubernetes rollback and restart behind approval, with Slack messages (v1.2)
-- [ ] Escalate to the team only when unsure; re-investigate after a failed fix (v1.3)
+- [x] Escalate to the team only when unsure, re-investigate after a failed fix, memory on
+  by default, postmortem drafts (v1.3; the escalation threshold isn't tuned yet)
 
 ## Documentation
 

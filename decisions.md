@@ -2331,6 +2331,30 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - **The procedure:** hold the scenario live (`gym_control run --hold`), enqueue the recording's own `alert.json` (cassette keys hash the whole request, so only that alert replays), and run `firebreak worker --replay <recording> --remediate` with `FIREBREAK_ENVIRONMENT=gym`, after checking that no other worker is running (a replay worker claims any queued run).
 - **Revisit when:** a serving session records pool-exhaustion-01 with `resource_exhaustion` first. Then run the three replays above on a gym with a healthy clock.
 
+## D-141: M7.8: replayed diagnoses fixed two live gym incidents, and undid a fix that didn't help
+- **Date:** 2026-12-23 · **Status:** Accepted (M7.8, replay variant; answers D-140's "revisit when")
+- **Recordings:** D-140's bad-deploy-01 (`20261223T085125Z`) and coincident-deploy-01 (`20261223T090156Z`), plus a second recording of pool-exhaustion-01 (`20261223T091851Z`, single agent, first of at most two attempts: payment `resource_exhaustion` 0.70). The coincident-deploy-01 recording had its final `submit_diagnosis` answer reordered to checkout `deploy_regression` (0.65) first, as `tests/fixtures/investigations/db-latency-01-rollback` did. Every request, tool result and the deploy history are the recording's own, so the rollback it proposes is the incident's real 1.4.2 → 1.4.0.
+- **Setup, per case:**
+  1. hold the scenario live (`gym_control run --hold --allow-drift`);
+  2. check that no other `firebreak worker` is running;
+  3. enqueue the recording's own `alert.json`;
+  4. run `firebreak worker --replay <recording> --remediate` with `FIREBREAK_ENVIRONMENT=gym` (no approval needed) and the real gym actuator;
+  5. stop the worker's whole process tree, confirm none is left, and call `gym_control end`.
+
+  No model calls. Firebreak's dev database at head. Gym drift was −2.29% before cases 1 and 3, and −0.14% before case 2. The checks are each action landing exactly once and the alert's own recovery query, so a 2% clock-rate error doesn't decide them.
+- **Timelines** (UTC; recovery means the alert's condition is false at all 3 checks, 60 s settle then 20 s apart):
+  - **Case 1, bad-deploy-01, rollback** (`run-edc2e9b9f73c495c`): checkout ran 1.5.0. Proposed `rollback_deploy` 1.5.0 → 1.4.0 at 09:28:02, executed 09:28:12–09:28:43, succeeded. Checks 09:29:43, 09:30:03 and 09:30:23 were all not firing, so it `completed`. Versions after: checkout 1.4.0.
+  - **Case 2, pool-exhaustion-01, restart** (`run-4048f449132f467b`): proposed `restart_service` on payment at 10:18:43, executed 10:18:54–10:19:33, succeeded. Checks 10:20:34, 10:20:54 and 10:21:15 were all not firing, so it `completed`. Versions unchanged (a restart keeps the release).
+  - **Case 3, coincident-deploy-01, the fix that doesn't help** (`run-a88654a2cb0e43aa`): checkout ran 1.4.2, and the real cause is cart's Redis latency.
+    - The `rollback_deploy` 1.4.2 → 1.4.0 executed 10:09:51–10:10:24 and succeeded.
+    - All three checks (10:11:25, 10:11:45, 10:12:04) were still firing, so `recovered: false`.
+    - The undo was proposed at 10:12:04 (1.4.0 → 1.4.2, `undoes` the first action) and executed 10:12:11–10:12:41.
+    - It ended `escalated`: "the service did not recover after rollback_deploy on checkout; undone: checkout is back on 1.4.2". Versions after: checkout 1.4.2, as before.
+- **Each action landed exactly once:** the ledger holds 1 action for case 1, 1 for case 2, and 2 for case 3 (the fix and its undo), all `succeeded`. The runs table holds exactly these three runs for the period.
+- **A driver bug, caught before it could matter:** the first attempt at case 2 never ran. Killing `uv run firebreak worker` stops only uv's launcher on Windows, so case 1's worker kept running. The pre-enqueue check saw it, waited 20 min and aborted case 2 without enqueuing; case 3 waited the same way. No run was claimed by the wrong worker (checked `lease_owner` and the runs table). The leftover worker was stopped. The driver now kills the whole process tree and logs that no worker is left (none was, after case 2).
+- **Not done here:** the agent-driven variant (a live diagnosis, then remediation) needs serving, as the plan says. The driver is a one-off script, not committed; the procedure above is enough to repeat it.
+- **Revisit when:** the agent-driven variant runs, or the catalogue gains an action that `undo_for` can put back besides a rollback.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

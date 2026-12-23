@@ -696,8 +696,8 @@ restart` does. Approve or reject from the dashboard's inbox.
   answer, an inconclusive one, or two different services within 0.15
   confidence of each other. The 0.15 is a starting point, not yet tuned on
   model runs.
-- **Looks again after a fix that didn't help.** When a fix is undone, it
-  queues one more investigation of the same alert. That run is told what
+- **Looks again after a fix that didn't help.** When a fix is undone, a
+  live worker queues one more investigation of the same alert. That run is told what
   was tried and that it failed, and if it fails too, a person takes over.
 - **Learns from your incidents.** The worker writes each finished run to
   memory and briefs later runs with similar past incidents, the service map

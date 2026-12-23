@@ -190,7 +190,13 @@ def test_k_repeats_run_the_gym_once_and_replay_the_rest(gym: dict[str, Any]) -> 
     assert recorded["telemetry"] == {"served": 4, "fetched": 0, "missed": 0}
 
 
-def test_without_the_flag_every_repeat_is_a_fresh_gym_run(gym: dict[str, Any]) -> None:
+def test_without_the_flag_every_repeat_is_a_fresh_gym_run(
+    gym: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def agent(alert: dict[str, Any], records: Path) -> Diagnosis:
+        return Diagnosis(agent="heuristic", status="no_fault")
+
+    monkeypatch.setitem(suite.AGENTS, "heuristic", agent)
     suite.run_suite("gym-v0", ["heuristic"], 2, False)
     assert [r["keep_telemetry"] for r in gym["runs"]] == [False, False]
     assert gym["calls"] == []

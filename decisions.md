@@ -2193,6 +2193,16 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Evidence:** 5 unit tests (every committed report parses, a single-agent report and a comparison give their numbers, a report the eval runner writes reads back, the API lists and serves only report names); 3 browser tests (26 in all, green): a known cell reads 67%, one dot per agent per sweep, a report opens as text. Checked by eye on the 36 committed reports.
 - **Revisit when:** reports move into a table, or a sweep needs more than its markdown can carry (per-run traces, confidence intervals).
 
+## D-135: The demo replays both runs, and the approved rollback acts on a file standing in for the gym
+- **Date:** 2026-12-23 · **Status:** Accepted (M10.9)
+- **Context:** the old demo showed the live rollback of 2026-11-29 (D-071), copied row by row into a demo database, on the MVP page. M10.9 needs the cockpit, the graph view, the evidence chart, the eval dashboard, and an approval decided from the inbox, and serving is down: no new live run can be recorded.
+- **Decision:**
+  1. **Both runs are replays**, through the real webhook, worker and API. The script starts the workers itself, one after the other, because a worker takes any queued run and each replays one recording: the team investigation of `db-latency-01`, then `db-latency-01-rollback`, whose reordered answer gives a rollback (it is not a real diagnosis, and the README says so).
+  2. **The approval is real, the target is not.** With `FIREBREAK_ENVIRONMENT=staging` the rollback parks for a person; the recording approves it from the inbox, and the worker rolls checkout 1.4.2 → 1.4.0 against `FIREBREAK_ACTUATOR=file:…`, the JSON stand-in the chaos test uses. Nothing touches the gym.
+  3. **The live rollback stays in the stills**, which the READMEs now label as the earlier page and the live run.
+- **Evidence:** the recording (98 s) checked frame by frame: the team run's cockpit, its 16× replay, a metric's chart, the graph view and report; the inbox card approved; the target file holds exactly one change (checkout to 1.4.0); the eval dashboard. Recording it surfaced a bug, now fixed in M10.8's PR with a regression test: the replay player rebuilt its buttons on every event, so a click could land on a detached button.
+- **Revisit when:** serving is back: M10.10 records a live incident with a refuted hypothesis.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

@@ -1882,6 +1882,34 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - `test_api.py` was moved to the new signature and decider.
   - **Gates:** `poe check` clean; `poe test` 494 + 87 gym; `poe test-db` 242 plus the new ones; `poe test-adversarial` 20.
 
+## D-114: Tenants on every run table, kept apart by row-level security for the app's role
+- **Date:** 2026-12-23 · **Status:** Accepted (M9.8)
+- **Decision:**
+  1. **`tenant_id` is on every table.** It was already on the memory tables. A migration adds it to `runs` and to a run's records (`evidence`, `llm_calls`, `run_events`, `actions`, `approvals`), and existing rows become `default`.
+     - **A run's records take its tenant from a trigger** on insert. No writer can forget it or get it wrong.
+     - A webhook's run is `default` until webhooks are per tenant.
+  2. **Every tenant table has a policy:** `tenant_id = current_setting('app.tenant_id', true)`, for both reads and writes. Unset, the setting matches nothing, so a connection that forgot to say whose data it wants sees nothing.
+  3. **`tenancy.scoped(engine, tenant)` confines a connection.** It is the same engine and pool. Every transaction begins with `SET LOCAL ROLE firebreak_app` (a role that owns no table and can't bypass RLS) and sets `app.tenant_id`. Both end with the transaction, so a pooled connection carries neither to its next user.
+  4. **The API reads and writes through the caller's scope.** The scope comes from the token's tenant, for runs, evidence, memory, events, cancel and approvals. Another tenant's run is a 404, as if it didn't exist.
+  5. **Deviation from D-105: enabled, not forced.** `FORCE ROW LEVEL SECURITY` binds the table owner too, and the owner is still the one connection that reads across tenants: migrations, and the worker. Policies bind `firebreak_app` because it owns nothing, which is what D-105's design needs. In the CI and compose databases the owner is a superuser, so `FORCE` would change nothing there anyway.
+  6. **Not yet:**
+     - **The worker** runs as the owner. Its queries filter by tenant (D-091), but nothing below them checks. Scoping each claimed run's work to the run's tenant is the next step, and needs only `tenancy.scoped` around the executor.
+     - **LangGraph's checkpoint tables** have no tenant column. Only the worker reads them, by run id.
+     - **`api_tokens`** has no policy: it is read before anyone's tenant is known.
+- **Evidence:**
+  - `test_row_level_security.py`, 13 tests, on a throwaway database:
+    - for each of the six tables, an unfiltered `select` through a tenant's scope returns only that tenant's rows;
+    - a run's records carry the run's tenant;
+    - a tenant with no rows sees nothing;
+    - one tenant can't add an event to another's run (refused) or update its status (0 rows);
+    - the app role can't `DISABLE ROW LEVEL SECURITY`;
+    - the scope ends with the transaction;
+    - through the API, a red token lists only red's runs, gets a 404 for blue's run, evidence, cancel and approval decision, and leaves blue's approval pending;
+    - a signed webhook still queues a `default` run.
+  - **Without the role switch, 11 of the 13 fail.** `scoped` then runs as the superuser owner, and the policies don't apply.
+  - The migration's downgrade passes `test_record_stores` (down to base). It also ran by mistake on the dev database and was rolled back with it.
+  - **Gates:** `poe check` clean; `poe test` 501 + 87 gym; `poe test-db` 257; `poe test-adversarial` 20.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

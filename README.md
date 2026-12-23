@@ -433,6 +433,17 @@ FIREBREAK_ENVIRONMENT=staging
 Use distinct, randomly generated secrets. The staging policy requires
 human approval before remediation.
 
+**Using your own API key.** Live investigations use the Claude API with
+`ANTHROPIC_API_KEY` by default (the `anthropic` profile in
+[config/model_routes.toml](config/model_routes.toml)). Usage is metered and
+costed from [config/prices.toml](config/prices.toml); eval reports show
+each agent's tokens and cost. To use different models, edit that
+profile's `tiers` (`reasoning` for the team's Lead, `workhorse` for
+investigators, `cheap` for summaries). To use an Anthropic-compatible
+gateway, add a profile with `base_url` and `api_key_file`, then set
+`FIREBREAK_MODEL_PROFILE` to its name. Recorded investigations, the tests
+and the demo need no key at all.
+
 `FIREBREAK_API_TOKEN` is an admin token for a fresh install only. Once you
 make real tokens, it stops working. Each real token has one role:
 

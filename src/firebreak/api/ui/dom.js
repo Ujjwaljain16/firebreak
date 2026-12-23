@@ -32,6 +32,12 @@ export function svg(tag, attrs, ...children) {
   return node;
 }
 
+// Grey lines where content will be, so a slow request doesn't look like an empty page
+export function skeleton(lines = 3) {
+  return el("div", { class: "skeleton-block", "aria-hidden": "true", "data-skeleton": "" },
+    ...Array.from({ length: lines }, (_, i) => el("div", { class: `skeleton${i === lines - 1 ? " short" : ""}` })));
+}
+
 export function ago(iso) {
   if (!iso) return "";
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);

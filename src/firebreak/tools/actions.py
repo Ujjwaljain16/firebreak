@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import time
 from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -209,7 +210,11 @@ class KubernetesTarget:
 
     def restart(self, service: str) -> None:
         before = self.started_at(service)
-        self._change(service, "rollout", "restart", f"deployment/{service}")
+        # What `kubectl rollout restart` does, as a patch, because that command can't dry-run
+        # To the microsecond, so two restarts in one second still differ
+        stamp = datetime.now(UTC).isoformat(timespec="microseconds")
+        notes = {"spec": {"template": {"metadata": {"annotations": {self.RESTARTED: stamp}}}}}
+        self._change(service, "patch", f"deployment/{service}", "-p", json.dumps(notes))
         if self.started_at(service) == before:
             raise ActionError(f"{service} was not restarted")
 

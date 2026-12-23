@@ -5,6 +5,7 @@ python -m firebreak.evals routing --suite gym-v2 --agent single-agent <run_dir>.
 python -m firebreak.evals remember --agent single-agent <run_dir>...
 python -m firebreak.evals rcaeval fetch [--suite RE2] [--with-logs-traces]
 python -m firebreak.evals rcaeval score [--suite RE2] [--method baro] [--method nsigma]
+python -m firebreak.evals floor [--runs gym-v0=<dir>] [--rcaeval-root data/rcaeval]
 
 With several --agent, each diagnoses every run (a paired comparison) and gets its own report.
 """
@@ -20,7 +21,7 @@ import httpx
 
 from firebreak.api.worker import EpisodeWriter
 from firebreak.baselines import classical
-from firebreak.evals import rcaeval, rcaeval_report
+from firebreak.evals import floor, rcaeval, rcaeval_report
 from firebreak.evals.remember import remember_runs
 from firebreak.evals.suite import (
     AGENTS,
@@ -88,8 +89,20 @@ def main(argv: list[str] | None = None) -> int:
     rscore.add_argument("--root", type=Path, default=RCAEVAL_ROOT)
     rscore.add_argument("--method", action="append", choices=classical.METHODS)
     rscore.add_argument("--seed", type=int, default=0, help="Seed for the random floor")
+    fl = sub.add_parser("floor", help="Check scores against the nightly's floor (D-106)")
+    fl.add_argument("--floor", type=Path, default=floor.FLOOR)
+    fl.add_argument(
+        "--runs",
+        action="append",
+        default=[],
+        metavar="SUITE=DIR",
+        help="a suite's run directories, as subdirectories of DIR (repeatable)",
+    )
+    fl.add_argument("--rcaeval-root", type=Path, help="fetched RCAEval cases to score")
     args = parser.parse_args(argv)
 
+    if args.command == "floor":
+        return _floor(args.floor, args.runs, args.rcaeval_root)
     if args.command == "rcaeval" and args.rcaeval_command == "score":
         methods = args.method or list(classical.METHODS)
         return _score_rcaeval(args.suite, args.root, methods, args.seed)
@@ -122,6 +135,17 @@ def main(argv: list[str] | None = None) -> int:
         reports = [write_report(args.suite, a, args.k, args.run_dirs) for a in agents]
     sys.stdout.write("".join(f"{r}\n" for r in reports))
     return 0
+
+
+def _floor(path: Path, runs: list[str], rcaeval_root: Path | None) -> int:
+    by_suite: dict[str, list[Path]] = {}
+    for item in runs:
+        suite, _, folder = item.partition("=")
+        by_suite[suite] = sorted(p for p in Path(folder).iterdir() if p.is_dir())
+    spec = json.loads(path.read_text(encoding="utf-8"))
+    checks = floor.check(spec, runs=by_suite, rcaeval_root=rcaeval_root)
+    sys.stdout.write(floor.render(checks))
+    return 0 if all(c.passed for c in checks) else 1
 
 
 def _fetch(suite: str, root: Path, with_logs_traces: bool) -> int:

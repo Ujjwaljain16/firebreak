@@ -2,13 +2,18 @@ name: eval
 
 # Scored eval of an agent on a gym suite: one job per scenario (k runs each) on Linux, where the
 # container clock is healthy (decisions.md D-036), then one report over every run.
-# Runs on manual dispatch, or on a PR carrying the `eval` label.
+# Runs on manual dispatch, on a PR carrying the `eval` label, or when the nightly calls it.
 on:
   workflow_dispatch:
     inputs:
       suite: { description: "Scenario suite", default: "gym-v0" }
       agent: { description: "Agent", default: "heuristic" }
       k: { description: "Runs per scenario", default: "5" }
+  workflow_call:
+    inputs:
+      suite: { type: string, default: "gym-v0" }
+      agent: { type: string, default: "heuristic" }
+      k: { type: string, default: "5" }
   pull_request:
     types: [labeled, synchronize]
 
@@ -27,7 +32,7 @@ env:
 
 jobs:
   scenarios:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'eval')
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'eval')
     runs-on: ubuntu-latest
     outputs:
       ids: ${{ steps.list.outputs.ids }}
@@ -77,7 +82,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: runs-${{ matrix.scenario }}
+          # The suite in the name keeps two suites' runs apart when one workflow calls both
+          name: runs-${{ env.SUITE }}-${{ matrix.scenario }}
           path: evals/runs/
           if-no-files-found: warn
       - name: Gym state on failure
@@ -101,7 +107,7 @@ jobs:
           enable-cache: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: runs-*
+          pattern: runs-${{ env.SUITE }}-*
           path: evals/runs/
           merge-multiple: true
       - name: Score every run
@@ -120,5 +126,5 @@ jobs:
           done <<< "$reports"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: eval-report
+          name: eval-report-${{ env.SUITE }}
           path: out/

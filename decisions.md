@@ -81,7 +81,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 | P-006 | Redis introduction | Pending | M11 / stage 3 |
 | P-007 | Temporal | Pending | Stage 4 only |
 | P-008 | LangSmith vs OTel-native (Langfuse/Phoenix) as primary agent-trace store | Resolved by D-106 | M8 |
-| P-009 | Chart library for evidence plots | Pending | M10 |
+| P-009 | Chart library for evidence plots | Resolved by D-123 | M10 |
 | P-010 | MCP client: `langchain-mcp-adapters` vs the MCP Python SDK 2.x directly | Pending | M5 |
 
 ---
@@ -2041,6 +2041,30 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
     - OB's span service names differ from its metric names (`frontendservice` against `frontend`).
 - **Revisit when:** M8.8's agent runs show it stuck on a query shape the replay doesn't answer, or a suite with richer traces (RE3) is added.
 
+## D-123: M10's shape: the cockpit stays build-free, charts and the graph are hand-drawn SVG, and every screen is tested on recorded runs
+- **Date:** 2026-12-23 · **Status:** Accepted (M10.0)
+- **Context:** M10 is the frontend: the incident cockpit, approvals, a graph view, an eval dashboard and SSE replay, ending in a demo video. Report §16 named React, Vite, TanStack Query, Zustand, React Flow and shadcn/ui. M10a (D-072) already ships one static page with plain JavaScript, served by FastAPI, and it works: the demo was recorded on it. Serving is down, so every screen must be buildable and testable with no model. P-009 (the chart library) is due here.
+- **Decision:**
+  1. **No build step.** The page becomes plain ES modules and one stylesheet under `api/ui/`, served by FastAPI at `/ui/`. Nothing is installed with npm; CI needs no Node.
+     - The screens are a few hundred lines each, written by one person, against one API. A component framework would add a toolchain, a lockfile and a second dependency audit, and buy nothing the screens need.
+     - The page sends a strict CSP (`default-src 'self'`, `script-src 'self'`, no inline script, no remote images). With modules there is no inline script left to allow.
+  2. **P-009 is resolved: no chart library.** Evidence charts (a metric's series, recovery checks), the eval dashboard's trend and scatter, and the graph view are SVG built by small functions from stored data. Each chart has one kind of mark and one palette, taken from the page's own CSS colours. A library would be the largest file on the page, for a handful of line and dot charts.
+  3. **The graph view comes from the API, not from React Flow.** `GET /v1/runs/{id}/graph` gives the agent's topology and each node's state and counts from the run's events. The page lays the nodes out on a fixed grid per agent (the single agent has one node; the team four), so no layout engine is needed.
+  4. **Model text is shown as text only.** Summaries, claims and reasons are never parsed as markdown or HTML. That closes §17.3's "exfiltration via rendered output" by having no renderer: there is no link or image to sanitise. D-105 deferred sanitised markdown to M10; this replaces it.
+  5. **Browser tests in Python.** `tests/ui/` drives Chromium with Playwright (already used by `docs/demo/record_demo.py`) against a real API on a throwaway database. Runs are seeded from the recorded fixtures or written by the tests. Marker `ui`, `poe test-ui`, and a CI job of its own that installs Chromium.
+  6. **Recorded runs for every screen.** Each task is done when it works on a run replayed by a real worker (`firebreak worker --replay`) or on seeded rows. Only M10.10, the live demo video, needs serving: no recorded run has a refuted hypothesis, and the coarse plan's video requires one.
+  7. **Eval reports stay markdown.** The dashboard's API reads the committed reports in `evals/reports/` (the format `evals.report` writes), with a round-trip test so a format change breaks a test, not the screen. No eval database yet.
+- **Deferred, with reasons:**
+  - **Editing an action's params before approving.** Policy can't re-validate edited params yet; approving exactly what was shown is the safer default.
+  - **Memory search and delete.** There is no episodes endpoint. Deletion needs an admin route audited by M9.9's chain.
+  - **`llm.delta` token streaming.** The model gateway doesn't stream.
+  - **The context viewer** (`/v1/runs/{id}/context/{invocation}`). The memory panel already shows each call's sections and sizes.
+- **Alternatives considered:**
+  - **React + Vite as the report planned.** Rejected for now: a build, Node in CI and a larger audit surface, for screens the current approach already draws. Revisit if the page grows past what modules keep readable.
+  - **A chart library (uPlot, Chart.js, Observable Plot).** Rejected: the charts are simple, and one drawn by hand is easier to test against stored values.
+  - **htmx with server-rendered fragments.** Rejected: the timeline is a client-side reducer over SSE events already, and replay needs that reducer.
+- **Revisit when:** a screen needs interaction SVG can't give cheaply (zoom, brushing over thousands of points), or a second person works on the UI.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)
@@ -2069,7 +2093,7 @@ Re-evaluate maturity of the Temporal LangGraph plugin (public preview as of Jul 
 ### P-008: Primary agent-trace store (M8) · Resolved by D-106 (LangSmith stays, with an OTel copy of the same spans)
 LangSmith (default) vs Langfuse/Phoenix via OTel. **Depends on:** free-tier limits vs eval trace volume, measured in M2.
 
-### P-009: Chart library (M10)
+### P-009: Chart library (M10) · Resolved by D-123 (none: hand-drawn SVG from stored data, no build step)
 Pick one when the evidence panel is built. It must render from stored evidence summaries.
 
 ### P-010: MCP client library (M5)

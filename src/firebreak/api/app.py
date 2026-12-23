@@ -35,6 +35,7 @@ from sqlalchemy.exc import NoResultFound
 
 from firebreak.api import eval_reports, graph_view, inspector
 from firebreak.api.worker import AGENTS
+from firebreak.domain import webhook
 from firebreak.domain.records import Evidence
 from firebreak.harness import db, ledger, safety, scheduler, tenancy, tokens
 from firebreak.harness.pg_records import PgEvidence
@@ -159,9 +160,8 @@ def create_app(
             raise refused from None
         if abs(time.time() - stamp) > SIGNATURE_WINDOW_S:
             raise refused
-        signed = f"{stamp}.".encode() + body
-        digest = hmac.new(webhook_secret.encode(), signed, hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(x_firebreak_signature, f"sha256={digest}"):
+        expected = webhook.signature(webhook_secret, str(stamp), body)
+        if not hmac.compare_digest(x_firebreak_signature, expected):
             raise refused
         if agent not in AGENTS:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"agent must be {AGENTS}")

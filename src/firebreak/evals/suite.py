@@ -8,8 +8,6 @@ cannot import gym_control, by design (decisions.md D-037, D-076). An agent sees 
 import asyncio
 import contextlib
 import functools
-import hashlib
-import hmac
 import json
 import logging
 import os
@@ -28,6 +26,7 @@ import httpx
 
 from firebreak.api import cli
 from firebreak.baselines import graph_walk, heuristic
+from firebreak.domain import webhook
 from firebreak.domain.diagnosis import Diagnosis
 from firebreak.evals import gym
 from firebreak.evals.report import render, render_comparison
@@ -171,18 +170,11 @@ def via_api(
 
     def agent(alert: dict[str, Any], records: Path) -> Diagnosis:
         body = json.dumps(alert).encode()
-        stamp = str(int(time.time()))
-        signed = f"{stamp}.".encode() + body
-        signature = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
         posted = client.post(
             "/v1/alerts/alertmanager",
             content=body,
             params={"agent": name},
-            headers={
-                "X-Firebreak-Timestamp": stamp,
-                "X-Firebreak-Signature": f"sha256={signature}",
-                "Content-Type": "application/json",
-            },
+            headers=webhook.signed_headers(secret, body),
         )
         posted.raise_for_status()
         run_id = posted.json()["run_id"]

@@ -20,7 +20,7 @@ from mcp.types import ToolAnnotations
 
 from gym_control.gym import REPO_ROOT, STOPPABLE, Gym
 from gym_control.lock import GymBusy, clear_held, shared_root
-from gym_control.runner import GymLike, PreflightError, ScenarioRunner, WrapUpError
+from gym_control.runner import GymLike, PreflightError, RunFailed, ScenarioRunner
 from gym_control.scenarios import Scenario, find_scenario, load_scenario
 
 SCENARIOS = REPO_ROOT / "gym" / "scenarios"
@@ -144,8 +144,9 @@ def build_server(
         """Run one scenario end to end (minutes): reset, load, faults, alert, observation.
 
         Returns the run record and its `run_id`; the alert is in `<out_dir>/alert.json`. A run
-        whose wrap-up hung or failed comes back with outcome `error`, unscored, and its `error`. The
-        ground truth is not included: ask `ground_truth` for it after the agents are done.
+        the host slept through, or whose wrap-up hung or failed, comes back with outcome
+        `error`, unscored, and its `error`. The ground truth is not included: ask
+        `ground_truth` for it after the agents are done.
         `hold` leaves the incident live for a remediation; call `end` afterwards.
         `keep_telemetry` resets the gym but keeps it reserved, with the run's telemetry, until
         `end`, so the agents can investigate the same incident again.
@@ -159,7 +160,7 @@ def build_server(
             )
         except (FileNotFoundError, PreflightError, GymBusy) as exc:
             raise ToolError(str(exc)) from exc
-        except WrapUpError as exc:
+        except RunFailed as exc:
             # The run is on record as failed and unscored, so a batch can count it and go on
             if exc.out_dir is None:
                 raise ToolError(str(exc)) from exc

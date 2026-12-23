@@ -5,7 +5,8 @@ evaluate the alert -> observe -> write alert.json, ground_truth.json, run.json -
 The gym is reset at the end, whether the scenario fired, timed out or crashed, unless a run
 that went to plan was asked to hold its incident for a remediation.
 
-That wrap-up can't hang a batch: each step has a timeout and all of it a deadline (D-138).
+That wrap-up can't hang a batch: each step has a timeout and all of it a deadline. A run the
+host slept through fails unscored, since its telemetry has a hole the agents would see (D-138).
 """
 
 import json
@@ -29,6 +30,8 @@ EVAL_INTERVAL_S = 5.0
 STEP_TIMEOUT_S = 300.0
 WRAPUP_DEADLINE_S = 420.0
 GIT_TIMEOUT_S = 10.0
+# A nap of at most EVAL_INTERVAL_S that overruns by this much means the host was suspended
+SUSPEND_GAP_S = 30.0
 
 log = logging.getLogger(__name__)
 
@@ -47,15 +50,25 @@ class PreflightError(RuntimeError):
     pass
 
 
-class WrapUpError(RuntimeError):
-    """A step after the scenario played (stopping load, resetting) failed or overran.
+class RunFailed(RuntimeError):
+    """The run went wrong in a way a batch can move past: `out_dir` holds its records, marked
+    as a failed, unscored run."""
 
-    `out_dir` holds the run's records, marked as a failed, unscored run."""
+    def __init__(self, message: str, out_dir: Path | None = None) -> None:
+        super().__init__(message)
+        self.out_dir = out_dir
+
+
+class WrapUpError(RunFailed):
+    """A step after the scenario played (stopping load, resetting) failed or overran."""
 
     def __init__(self, step: str, message: str, out_dir: Path | None = None) -> None:
-        super().__init__(message)
+        super().__init__(message, out_dir)
         self.step = step
-        self.out_dir = out_dir
+
+
+class ClockJump(RunFailed):
+    """The wall clock jumped mid-scenario: the host slept, and the scenario paused with it."""
 
 
 class _WrapUp:
@@ -190,8 +203,12 @@ class ScenarioRunner:
         self._gym.reset()
         self._gym.fresh_telemetry()
         failed = False
+        jumped: ClockJump | None = None
         try:
             self._play(scenario, record)
+        except ClockJump as exc:
+            jumped, failed = exc, True
+            record.outcome, record.scored, record.error = "error", False, str(exc)
         except BaseException:
             record.outcome = "error"
             failed = True
@@ -216,7 +233,21 @@ class ScenarioRunner:
                 raise stuck
             if (hold or keep) and not failed:
                 mark_held(self._lock_root, scenario.id, out_dir)
+        if jumped is not None:
+            jumped.out_dir = out_dir
+            raise jumped
         return out_dir
+
+    def _nap(self, seconds: float) -> None:
+        before = self._clock.now()
+        self._clock.sleep(seconds)
+        overrun = self._clock.now() - before - seconds
+        if overrun > SUSPEND_GAP_S:
+            log.error("a %.1f s pause took %.0f s longer: the host was suspended", seconds, overrun)
+            raise ClockJump(
+                f"the host was suspended mid-scenario: a {seconds:g} s pause lasted "
+                f"{overrun:.0f} s longer, so the run's telemetry has a hole"
+            )
 
     def _play(self, scenario: Scenario, record: RunRecord) -> None:
         clock = self._clock
@@ -240,13 +271,13 @@ class ScenarioRunner:
             if now >= deadline:
                 record.outcome = "alert_not_fired"
                 return
-            clock.sleep(EVAL_INTERVAL_S)
+            self._nap(EVAL_INTERVAL_S)
 
         # Late timeline events (for example a red herring after the alert) still happen
         observe_until = record.alert_fired_at + scenario.observe_after_alert_s
         while (now := clock.now()) < observe_until:
             self._apply_due(pending, start, now, record)
-            clock.sleep(min(EVAL_INTERVAL_S, observe_until - now))
+            self._nap(min(EVAL_INTERVAL_S, observe_until - now))
         record.outcome = "alert_fired"
 
     def _apply_due(

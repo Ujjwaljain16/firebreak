@@ -32,7 +32,15 @@ export function banners(run, evidence, log = [], evidenceError = null) {
       ? `Monitoring recovery: ${checks.length} check${checks.length === 1 ? "" : "s"} so far; the alert ${last.firing ? "is still firing" : "had stopped firing"} at the last one.`
       : "Monitoring recovery: the first check has not run yet."]);
   }
-  const resumed = events("run.resumed");
+  // A run that parked (for a person, or for a recovery check) also resumes: only a resume that
+  // didn't follow a park means the worker was interrupted
+  const resumed = [];
+  let previous = null;
+  for (const e of log) {
+    if (!["run.started", "run.parked", "run.resumed"].includes(e.kind)) continue;
+    if (e.kind === "run.resumed" && previous !== "run.parked") resumed.push(e.data.payload || {});
+    previous = e.kind;
+  }
   if (resumed.length) lines.push(["resumed", `Resumed after the worker was interrupted (attempt ${resumed[resumed.length - 1].attempt}).`]);
   for (const r of events("action.reconciled")) {
     lines.push(["reconciled", `Before acting again, Firebreak checked whether the action had already landed: ${r.outcome}.`]);

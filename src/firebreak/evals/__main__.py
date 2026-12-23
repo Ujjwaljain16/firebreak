@@ -3,7 +3,7 @@ python -m firebreak.evals score --suite gym-v0 --agent heuristic -k 5 <run_dir>.
 python -m firebreak.evals compare --agent heuristic --agent single-agent [--name m2] <run_dir>...
 python -m firebreak.evals routing --suite gym-v2 --agent single-agent <run_dir>...
 python -m firebreak.evals remember --agent single-agent <run_dir>...
-python -m firebreak.evals rcaeval fetch [--suite RE2] [--with-logs-traces]
+python -m firebreak.evals rcaeval fetch [--suite RE2] [--with-logs-traces] [--case <name>]
 python -m firebreak.evals rcaeval score [--suite RE2] [--method baro] [--method nsigma]
 python -m firebreak.evals floor [--runs gym-v0=<dir>] [--rcaeval-root data/rcaeval]
 
@@ -84,6 +84,9 @@ def main(argv: list[str] | None = None) -> int:
     fetch.add_argument(
         "--with-logs-traces", action="store_true", help="Also logs and traces (RE2: about 3.4 GB)"
     )
+    fetch.add_argument(
+        "--case", action="append", default=[], help="Only this case (repeatable), e.g. a sample"
+    )
     rscore = rca_sub.add_parser("score", help="Score classical baselines on fetched cases")
     rscore.add_argument("--suite", default="RE2")
     rscore.add_argument("--root", type=Path, default=RCAEVAL_ROOT)
@@ -107,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
         methods = args.method or list(classical.METHODS)
         return _score_rcaeval(args.suite, args.root, methods, args.seed)
     if args.command == "rcaeval":
-        return _fetch(args.suite, args.root, args.with_logs_traces)
+        return _fetch(args.suite, args.root, args.with_logs_traces, args.case)
     if args.command == "remember":
         return _remember(args.agent, args.tenant, args.run_dirs)
 
@@ -148,9 +151,9 @@ def _floor(path: Path, runs: list[str], rcaeval_root: Path | None) -> int:
     return 0 if all(c.passed for c in checks) else 1
 
 
-def _fetch(suite: str, root: Path, with_logs_traces: bool) -> int:
+def _fetch(suite: str, root: Path, with_logs_traces: bool, only: list[str]) -> int:
     with httpx.Client(base_url=rcaeval.HUB, follow_redirects=True, timeout=120) as client:
-        result = rcaeval.fetch(client, root, suite, with_logs_traces)
+        result = rcaeval.fetch(client, root, suite, with_logs_traces, only)
     mb = result.bytes / 1e6
     sys.stdout.write(
         f"{result.downloaded} downloaded ({mb:.1f} MB), {result.skipped} already there, in {root}\n"

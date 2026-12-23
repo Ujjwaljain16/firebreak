@@ -118,6 +118,15 @@ def test_a_second_fetch_downloads_nothing(tmp_path: Path) -> None:
     assert again.skipped == 3
 
 
+def test_a_fetch_can_be_limited_to_named_cases(tmp_path: Path) -> None:
+    hub = _hub()
+    with hub.client() as client:
+        rcaeval.fetch(client, tmp_path, with_logs_traces=True, only=[CASE])
+        with pytest.raises(rcaeval.FetchError, match="re2ob_nosuchservice_cpu_1"):
+            rcaeval.fetch(client, tmp_path, only=["re2ob_nosuchservice_cpu_1"])
+    assert f"{CASE}/traces.parquet" in hub.downloads
+
+
 def test_logs_and_traces_only_when_asked(tmp_path: Path) -> None:
     hub = _hub()
     with hub.client() as client:

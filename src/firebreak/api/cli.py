@@ -253,6 +253,12 @@ def _context_log(path: Path) -> Callable[[str, dict[str, Any]], None]:
     return record
 
 
+def _default_on(flag: bool | None, replay: Path | None) -> bool:
+    """A live worker learns from its own incidents unless told not to; a replay can't, since
+    a briefing would change the prompts its recording answers."""
+    return flag if flag is not None else replay is None
+
+
 def memory_from_env(engine: Engine, tenant_id: str = "default") -> Memory:
     """Memory read with the same embedder that wrote it (FIREBREAK_EMBEDDER), so vectors
     compare, and the playbooks in config/playbooks.toml."""
@@ -554,15 +560,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     wk.add_argument(
         "--remember",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
         help="write each finished run to memory as an episode (FIREBREAK_EMBEDDER: hashing, "
-        "the default, or minilm)",
+        "the default, or minilm). On unless --replay",
     )
     wk.add_argument(
         "--memory",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
         help="brief the single agent and the Lead from memory: the service map, playbooks and "
-        "similar past incidents (FIREBREAK_EMBEDDER as for --remember)",
+        "similar past incidents (FIREBREAK_EMBEDDER as for --remember). On unless --replay, "
+        "whose recordings were made without it",
     )
     srv = sub.add_parser("api", help="Serve the HTTP API (webhook, runs, events)")
     srv.add_argument("--port", type=int, default=8780)
@@ -608,8 +615,8 @@ def main(argv: list[str] | None = None) -> int:
             replay=args.replay,
             lease_s=args.lease_s,
             remediate=args.remediate,
-            remember=args.remember,
-            memory=args.memory,
+            remember=_default_on(args.remember, args.replay),
+            memory=_default_on(args.memory, args.replay),
             settle_s=args.settle_s,
             interval_s=args.check_interval_s,
         )

@@ -252,8 +252,9 @@ def run_scenario(
 
 
 def gym_failure(run_dir: Path) -> str | None:
-    """Why the gym run failed, if it did: a hung or failed wrap-up leaves the gym in an unknown
-    state, so the run is recorded unscored and no agent is sent to it (D-138)."""
+    """Why the gym run failed, if it did. A run the host slept through has a hole in its
+    telemetry, and a failed wrap-up leaves the gym in an unknown state, so either is recorded
+    unscored and no agent is sent to it (D-138)."""
     run = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
     if run.get("outcome") != "error":
         return None

@@ -15,7 +15,7 @@ from gym_control.alerting import AlertEvaluator, alertmanager_payload
 from gym_control.deploys import Releases, run_docker
 from gym_control.drift import DriftResult
 from gym_control.lock import GymBusy, RunLock, held
-from gym_control.runner import Clock, PreflightError, ScenarioRunner, WrapUpError
+from gym_control.runner import Clock, ClockJump, PreflightError, ScenarioRunner, WrapUpError
 from gym_control.scenarios import (
     AlertRule,
     AttackerTraffic,
@@ -495,6 +495,38 @@ def test_a_good_run_records_how_long_each_wrap_up_step_took(tmp_path: Path) -> N
     run = json.loads((out / "run.json").read_text())
     assert set(run["wrapup_s"]) == {"stop_load", "reset"}
     assert "error" not in run
+
+
+@dataclass
+class SuspendingClock(FakeClock):
+    """The host sleeps once, mid-scenario: one of the runner's naps lasts two hours."""
+
+    suspend_at: float = 1_020.0
+    suspended_s: float = 7_200.0
+
+    def sleep(self, seconds: float) -> None:
+        if self.t >= self.suspend_at and self.suspended_s:
+            self.t += self.suspended_s
+            self.suspended_s = 0.0
+        super().sleep(seconds)
+
+
+@pytest.mark.parametrize("suspend_at", [1_020.0, 1_065.0])  # before the alert, and after it
+def test_a_run_the_host_slept_through_fails_unscored_and_cleans_up(
+    tmp_path: Path, suspend_at: float
+) -> None:
+    clock = SuspendingClock(suspend_at=suspend_at)
+    gym = FakeGym(clock)
+    with pytest.raises(ClockJump, match="7200 s") as jumped:
+        _runner(tmp_path, gym).run(_scenario(), keep_telemetry=True)
+
+    assert jumped.value.out_dir is not None
+    run = json.loads((jumped.value.out_dir / "run.json").read_text())
+    assert run["outcome"] == "error"
+    assert run["scored"] is False
+    assert "suspended" in run["error"]
+    assert gym.calls[-2:] == ["stop_load", "reset"]
+    assert held(tmp_path) is None  # nothing is kept for agents that won't come
 
 
 def test_a_docker_call_that_hangs_is_killed() -> None:

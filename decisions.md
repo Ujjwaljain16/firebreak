@@ -1724,6 +1724,41 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - Only metrics are used, while the agent will also see logs and traces. The multi-source baselines need the parked 3.4 GB download.
 - **Revisit when:** the owner fetches RE2's logs and traces (then multi-source BARO and N-Sigma), or RCAEval publishes a new revision.
 
+## D-109: The harness counts its own work in Prometheus, at the few places that already see it
+- **Date:** 2026-12-23 · **Status:** Accepted (M8.3)
+- **Context:** report §18.1 names the metrics for "is the harness healthy". M8 needs them before its dashboards (M8.5). Firebreak had none: its records were in Postgres and LangSmith only.
+- **Decision:**
+  1. **`telemetry.metrics` is the only module that imports `prometheus-client`** (0.27.0). It uses its own registry, so a scrape shows Firebreak's series and none of the client's process defaults.
+  2. **Each metric is counted where the harness already handles that event:**
+
+     | Metric | Where it's counted |
+     |---|---|
+     | `firebreak_llm_calls_total{role,model,outcome}`, `firebreak_llm_tokens_total{role,model,kind}` | the model gateway's call record |
+     | `firebreak_tool_calls_total{tool,outcome}`, `firebreak_tool_latency_seconds{tool}` | the tool gateway's `call` |
+     | `firebreak_budget_exhausted_total{kind}` | the budget's three refusals |
+     | `firebreak_runs_total{outcome}`, `firebreak_run_duration_seconds{outcome}` | the worker, when `finish` or `park` succeeds |
+     | `firebreak_lease_takeovers_total` | `claim`, when the run it took was `running` |
+     | `firebreak_actions_total{action_type,outcome}` | the ledger, when `execute` ends an action |
+     | `firebreak_approval_wait_seconds{decision}` | `decide`, from the approval's `created_at` to `decided_at` |
+     | `firebreak_queue_depth{status}` | counted from `runs` at scrape time |
+
+     - **No run id is a label,** so the number of series doesn't grow with the number of runs.
+     - **Replayed model calls count too.** A replayed run is real work for the harness, and the gateway can't tell a replay from a cassette written for a test.
+  3. **`claim` now selects, then updates, in one transaction.** It used to be one `UPDATE` over a `FOR UPDATE SKIP LOCKED` subquery, which can't return the row's earlier status. The row is locked the same way, so two workers still never claim one run. CI's kill test covers it.
+  4. **Where the metrics are served:**
+     - The API serves `GET /metrics` without a token. That's how scrape targets usually work, the server binds to 127.0.0.1, and no series names a run, a service or a person. M9's auth can put it behind a scrape token if staging needs one.
+     - `firebreak worker --metrics-port N` serves the worker's own metrics on 127.0.0.1. Queue depth is served by the API only, because it's a database count.
+  5. **Not counted yet, with reasons:**
+     - **Time to diagnosis:** a run doesn't record when its diagnosis was reached, only when the run ended. Run duration stands in for it.
+     - **Cost in USD:** the gateway only costs measured, metered usage, so on the subscription route there is no cost to count. Tokens are counted instead.
+     - **Breaker state:** breakers live inside one run's tool gateway, so a process-wide gauge would mix runs.
+     - **Repeat calls and recursion-limit hits:** nothing in the harness detects either today.
+- **Alternatives considered:**
+  - **OpenTelemetry metrics, exported over OTLP.** Rejected for now: Prometheus text is what Grafana and the report expect. M8.4's OTel work is spans only.
+  - **Counting from `llm_calls` and `tool_calls` in Postgres at scrape time.** Rejected: those tables grow without bound, so each scrape would cost more.
+- **Evidence:** unit tests move each counter on a fresh event. DB tests cover a takeover after a lapsed lease, a finished run's outcome and duration, an action executed twice but counted once, a 90-second approval wait, queue depth by status, and `/metrics` served with the queue and no token. `poe check` clean; `poe test` 454 + 87 gym; `poe test-db` 217.
+- **Revisit when:** a run records when it was diagnosed, breakers move out of the per-run gateway, or staging needs a scrape token.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

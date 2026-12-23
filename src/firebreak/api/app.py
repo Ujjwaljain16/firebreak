@@ -1,23 +1,29 @@
 """Firebreak's HTTP API: alerts in, runs out (decisions.md D-008, D-061).
 
-- `POST /v1/alerts/alertmanager`: an Alertmanager webhook, signed with HMAC-SHA256 over the raw
-  body (`X-Firebreak-Signature: sha256=<hex>`). Alerts of one group (`groupKey`) share a run
+- `POST /v1/alerts/alertmanager`: an Alertmanager webhook, signed with HMAC-SHA256 over
+  `<timestamp>.<raw body>` (`X-Firebreak-Timestamp: <unix seconds>`,
+  `X-Firebreak-Signature: sha256=<hex>`). A timestamp more than five minutes off is refused, so
+  a captured request can't be replayed later. Alerts of one group (`groupKey`) share a run
   while it is open, so Alertmanager's repeat notifications don't start new investigations.
 - `GET /v1/runs/{id}` (with its actions and approval), `POST /v1/runs/{id}/cancel`, and
   `GET /v1/runs/{id}/events`: a server-sent event stream that resumes from `Last-Event-ID`
   and ends when the run does.
 - `GET /v1/runs/{id}/memory`: what memory each of the run's model calls saw, and why (M6.8).
-- `POST /v1/approvals/{id}/decision`: approve or reject a proposed fix, naming who decided.
+- `POST /v1/approvals/{id}/decision`: approve or reject a proposed fix. The decider is the
+  token's user.
 - `GET /`: the MVP page (`ui/index.html`), which calls the endpoints above with the token.
 
-Run endpoints take a bearer token: one local dev token until M9 brings real auth.
+Run endpoints take a bearer token with a role (`firebreak token create`, D-113): `viewer` reads,
+`responder` also cancels, `approver` also decides, `admin` may do all of it. The dev token
+(`FIREBREAK_API_TOKEN`) is an admin only until the first real token is made.
 """
 
 import asyncio
 import hashlib
 import hmac
 import json
-from collections.abc import AsyncIterator
+import time
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -30,12 +36,15 @@ from sqlalchemy.exc import NoResultFound
 from firebreak.api import inspector
 from firebreak.api.worker import AGENTS
 from firebreak.domain.records import Evidence
-from firebreak.harness import db, ledger, safety, scheduler
+from firebreak.harness import db, ledger, safety, scheduler, tokens
 from firebreak.harness.pg_records import PgEvidence
 from firebreak.harness.run_events import RunEvents
+from firebreak.harness.tokens import Principal, Role
 from firebreak.telemetry import metrics
 
 POLL_S = 0.5
+SIGNATURE_WINDOW_S = 300
+DEV = Principal(user="local-dev", role="admin", tenant_id="default")
 PAGE = Path(__file__).parent / "ui" / "index.html"
 # Runs carry no tenant until M9: every run reads the default tenant's memory
 TENANT = "default"
@@ -45,7 +54,6 @@ class Decision(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     approve: StrictBool
-    by: str = Field(min_length=1, max_length=200)
     # The `key` of the action the person was shown, so a stale page can't decide another one
     action_key: str = Field(min_length=1, max_length=200)
     reason: str = Field(default="", max_length=2000)
@@ -82,10 +90,31 @@ def _summary(row: Any) -> dict[str, Any]:
 def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAPI:
     app = FastAPI(title="Firebreak", docs_url=None, redoc_url=None)
 
-    def token(authorization: Annotated[str | None, Header()] = None) -> None:
-        expected = f"Bearer {api_token}"
-        if authorization is None or not hmac.compare_digest(authorization, expected):
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "a valid bearer token is required")
+    def caller(authorization: str | None) -> Principal:
+        refused = HTTPException(status.HTTP_401_UNAUTHORIZED, "a valid bearer token is required")
+        if authorization is None or not authorization.startswith("Bearer "):
+            raise refused
+        secret = authorization.removeprefix("Bearer ")
+        # The dev token bootstraps a fresh install, and stops working once real tokens exist
+        if hmac.compare_digest(secret, api_token):
+            if tokens.any_exist(engine):
+                raise refused
+            return DEV
+        # Anything not shaped like a token is refused without a database round trip
+        if not tokens.well_formed(secret) or (found := tokens.lookup(engine, secret)) is None:
+            raise refused
+        return found
+
+    def role(least: Role) -> Callable[..., Principal]:
+        def check(authorization: Annotated[str | None, Header()] = None) -> Principal:
+            found = caller(authorization)
+            if not found.may(least):
+                raise HTTPException(status.HTTP_403_FORBIDDEN, f"this needs the {least} role")
+            return found
+
+        return check
+
+    viewer = Depends(role("viewer"))
 
     def run_or_404(run_id: str) -> scheduler.Run:
         try:
@@ -98,13 +127,22 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
         request: Request,
         agent: str = "single-agent",
         x_firebreak_signature: Annotated[str | None, Header()] = None,
+        x_firebreak_timestamp: Annotated[str | None, Header()] = None,
     ) -> dict[str, Any]:
         body = await request.body()
-        digest = hmac.new(webhook_secret.encode(), body, hashlib.sha256).hexdigest()
-        if x_firebreak_signature is None or not hmac.compare_digest(
-            x_firebreak_signature, f"sha256={digest}"
-        ):
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "bad or missing signature")
+        refused = HTTPException(status.HTTP_401_UNAUTHORIZED, "bad, missing or stale signature")
+        if x_firebreak_signature is None or x_firebreak_timestamp is None:
+            raise refused
+        try:
+            stamp = int(x_firebreak_timestamp)
+        except ValueError:
+            raise refused from None
+        if abs(time.time() - stamp) > SIGNATURE_WINDOW_S:
+            raise refused
+        signed = f"{stamp}.".encode() + body
+        digest = hmac.new(webhook_secret.encode(), signed, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(x_firebreak_signature, f"sha256={digest}"):
+            raise refused
         if agent not in AGENTS:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"agent must be {AGENTS}")
         try:
@@ -119,7 +157,7 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
         )
         return {"run_id": run_id, "duplicate": duplicate}
 
-    @app.get("/v1/runs/{run_id}", dependencies=[Depends(token)])
+    @app.get("/v1/runs/{run_id}", dependencies=[viewer])
     def get_run(run_id: str) -> dict[str, Any]:
         run = run_or_404(run_id)
         c = db.llm_calls.c
@@ -172,7 +210,7 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
     def page() -> FileResponse:
         return FileResponse(PAGE, media_type="text/html")
 
-    @app.get("/v1/runs", dependencies=[Depends(token)])
+    @app.get("/v1/runs", dependencies=[viewer])
     def list_runs(limit: Annotated[int, Query(ge=1, le=200)] = 50) -> dict[str, Any]:
         runs, a = db.runs, db.approvals
         pending = (
@@ -198,13 +236,13 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
             rows = conn.execute(query).all()
         return {"runs": [_summary(r) for r in rows]}
 
-    @app.get("/v1/runs/{run_id}/evidence", dependencies=[Depends(token)])
+    @app.get("/v1/runs/{run_id}/evidence", dependencies=[viewer])
     def evidence(run_id: str) -> dict[str, Any]:
         run_or_404(run_id)
         records = PgEvidence(engine, run_id).read(Evidence)
         return {"evidence": [e.model_dump(mode="json") for e in records]}
 
-    @app.get("/v1/runs/{run_id}/memory", dependencies=[Depends(token)])
+    @app.get("/v1/runs/{run_id}/memory", dependencies=[viewer])
     def memory(run_id: str) -> dict[str, Any]:
         run_or_404(run_id)
         events = [e for e in RunEvents(engine, run_id).read() if e.kind == inspector.KIND]
@@ -212,8 +250,12 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
             now = inspector.current(conn, TENANT, inspector.episode_ids(events))
         return {"calls": inspector.calls(events, now)}
 
-    @app.post("/v1/approvals/{approval_id}/decision", dependencies=[Depends(token)])
-    def decide(approval_id: str, decision: Decision) -> dict[str, Any]:
+    @app.post("/v1/approvals/{approval_id}/decision")
+    def decide(
+        approval_id: str,
+        decision: Decision,
+        who: Annotated[Principal, Depends(role("approver"))],
+    ) -> dict[str, Any]:
         found = ledger.approval(engine, approval_id)
         if found is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"no approval {approval_id}")
@@ -222,7 +264,7 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
                 engine,
                 approval_id,
                 approve=decision.approve,
-                by=decision.by,
+                by=who.user,
                 action_key=decision.action_key,
                 reason=decision.reason,
             )
@@ -235,16 +277,16 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
             payload={
                 "approval_id": approval_id,
                 "decision": verdict,
-                "by": decision.by,
+                "by": who.user,
                 "reason": decision.reason,
                 "action_key": decision.action_key,
             },
         )
-        return {"run_id": run_id, "status": verdict}
+        return {"run_id": run_id, "status": verdict, "by": who.user}
 
     @app.post(
         "/v1/runs/{run_id}/cancel",
-        dependencies=[Depends(token)],
+        dependencies=[Depends(role("responder"))],
         status_code=status.HTTP_202_ACCEPTED,
     )
     def cancel(run_id: str) -> dict[str, Any]:
@@ -253,7 +295,7 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
             raise HTTPException(status.HTTP_409_CONFLICT, "the run has already ended")
         return {"run_id": run_id, "cancel_requested": True}
 
-    @app.get("/v1/runs/{run_id}/events", dependencies=[Depends(token)])
+    @app.get("/v1/runs/{run_id}/events", dependencies=[viewer])
     def events(
         run_id: str, last_event_id: Annotated[int, Header(alias="Last-Event-ID")] = 0
     ) -> StreamingResponse:

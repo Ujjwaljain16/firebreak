@@ -13,6 +13,7 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
+    CheckConstraint,
     Column,
     DateTime,
     Engine,
@@ -145,6 +146,20 @@ approvals = Table(
     Column("reason", Text),
     Column("action_key", Text),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+)
+
+# Who may call the API: one row per token, holding only the token's hash (D-113)
+api_tokens = Table(
+    "api_tokens",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("token_sha256", Text, nullable=False, unique=True),
+    Column("user_name", Text, nullable=False),
+    Column("role", Text, nullable=False),
+    Column("tenant_id", Text, nullable=False, server_default="default"),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("revoked_at", DateTime(timezone=True)),
+    CheckConstraint("role IN ('viewer', 'responder', 'approver', 'admin')", name="api_tokens_role"),
 )
 
 

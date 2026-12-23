@@ -358,6 +358,20 @@ FIREBREAK_ENVIRONMENT=staging
 Use distinct, randomly generated secrets. The staging policy requires
 human approval before remediation.
 
+`FIREBREAK_API_TOKEN` is an admin token for a fresh install only. Once you
+make real tokens, it stops working. Each real token has one role:
+
+- `viewer` reads runs;
+- `responder` can also cancel them;
+- `approver` can also decide approvals;
+- `admin` can do all of it.
+
+```bash
+uv run firebreak token create --user alice --role approver
+```
+
+The token is printed once and stored only as a hash.
+
 See [.env.example](.env.example) for additional configuration.
 
 ### 4. Start the infrastructure

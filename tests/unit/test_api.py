@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import json
+import time
 from typing import Any
 
 import pytest
@@ -27,8 +28,13 @@ def api(queue: Engine) -> TestClient:
 
 
 def _signed(body: bytes, secret: str = SECRET) -> dict[str, str]:
-    digest = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
-    return {"X-Firebreak-Signature": f"sha256={digest}", "Content-Type": "application/json"}
+    stamp = str(int(time.time()))
+    digest = hmac.new(secret.encode(), f"{stamp}.".encode() + body, hashlib.sha256).hexdigest()
+    return {
+        "X-Firebreak-Timestamp": stamp,
+        "X-Firebreak-Signature": f"sha256={digest}",
+        "Content-Type": "application/json",
+    }
 
 
 def _post_alert(api: TestClient, payload: dict[str, Any], **params: str) -> Any:
@@ -202,21 +208,19 @@ def _key(api: TestClient, run_id: str) -> str:
     return key
 
 
-def test_an_approval_is_decided_once_by_someone_named(api: TestClient, queue: Engine) -> None:
+def test_an_approval_is_decided_once_by_the_tokens_user(api: TestClient, queue: Engine) -> None:
     run_id, approval = _waiting_run(api, queue)
     url = f"/v1/approvals/{approval}/decision"
     key = _key(api, run_id)
-    alice = {"approve": True, "by": "alice", "action_key": key}
+    alice = {"approve": True, "action_key": key}
     assert api.post(url, json=alice).status_code == 401  # no token
     assert api.post(url, json={"approve": "yes"}, headers=AUTH).status_code == 422
-    nobody = {"approve": True, "by": "", "action_key": key}
-    assert api.post(url, json=nobody, headers=AUTH).status_code == 422
-    unseen = {"approve": True, "by": "alice"}  # without the action the person was shown
+    unseen = {"approve": True}  # without the action the person was shown
     assert api.post(url, json=unseen, headers=AUTH).status_code == 422
     decided = api.post(url, json=alice | {"reason": "checked the diff"}, headers=AUTH)
     assert decided.status_code == 200
-    assert decided.json() == {"run_id": run_id, "status": "approved"}
-    again = api.post(url, json=alice | {"approve": False, "by": "bob"}, headers=AUTH)
+    assert decided.json() == {"run_id": run_id, "status": "approved", "by": "local-dev"}
+    again = api.post(url, json=alice | {"approve": False}, headers=AUTH)
     assert again.status_code == 409
     assert api.post("/v1/approvals/apr-nope/decision", json=alice, headers=AUTH).status_code == 404
     (event,) = [e for e in RunEvents(queue, run_id).read() if e.kind == "approval.decided"]
@@ -284,7 +288,7 @@ def test_a_decision_on_an_action_the_person_was_not_shown_is_refused(
     api: TestClient, queue: Engine
 ) -> None:
     run_id, approval = _waiting_run(api, queue)
-    stale = {"approve": True, "by": "alice", "action_key": "an-older-action"}
+    stale = {"approve": True, "action_key": "an-older-action"}
     refused = api.post(f"/v1/approvals/{approval}/decision", json=stale, headers=AUTH)
     assert refused.status_code == 409
     assert "not the action" in refused.json()["detail"]

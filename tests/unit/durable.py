@@ -134,7 +134,8 @@ def replay(
 @pytest.fixture
 def queue(pg: Engine) -> Engine:
     with pg.begin() as conn:
-        for table in (db.approvals, db.actions, db.run_events, db.llm_calls, db.evidence, db.runs):
+        tables = (db.approvals, db.actions, db.run_events, db.llm_calls, db.evidence, db.runs)
+        for table in (*tables, db.api_tokens):
             conn.execute(delete(table))
     return pg
 

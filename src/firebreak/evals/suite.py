@@ -129,12 +129,15 @@ def via_api(
 
     def agent(alert: dict[str, Any], records: Path) -> Diagnosis:
         body = json.dumps(alert).encode()
-        signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+        stamp = str(int(time.time()))
+        signed = f"{stamp}.".encode() + body
+        signature = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
         posted = client.post(
             "/v1/alerts/alertmanager",
             content=body,
             params={"agent": name},
             headers={
+                "X-Firebreak-Timestamp": stamp,
                 "X-Firebreak-Signature": f"sha256={signature}",
                 "Content-Type": "application/json",
             },

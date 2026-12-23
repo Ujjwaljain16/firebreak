@@ -1,4 +1,10 @@
 import json
+import logging
+import os
+import subprocess
+import sys
+import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -6,10 +12,10 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from gym_control.alerting import AlertEvaluator, alertmanager_payload
-from gym_control.deploys import Releases
+from gym_control.deploys import Releases, run_docker
 from gym_control.drift import DriftResult
 from gym_control.lock import GymBusy, RunLock, held
-from gym_control.runner import Clock, PreflightError, ScenarioRunner
+from gym_control.runner import Clock, PreflightError, ScenarioRunner, WrapUpError
 from gym_control.scenarios import (
     AlertRule,
     AttackerTraffic,
@@ -409,6 +415,94 @@ def test_an_outage_during_the_investigation_is_recorded_for_the_eval_runner(
     assert "outage" not in (out / "alert.json").read_text()
     plain = _runner(tmp_path / "plain", FakeGym(FakeClock())).run(_scenario())
     assert "outage_during_investigation" not in json.loads((plain / "run.json").read_text())
+
+
+class StuckGym(FakeGym):
+    """A gym whose wrap-up `reset` (its second) never returns, as on 2026-12-23."""
+
+    def __init__(self, clock: FakeClock, stop_load_s: float = 0.0) -> None:
+        super().__init__(clock)
+        self.release = threading.Event()
+        self._stop_load_s = stop_load_s
+
+    def reset(self) -> None:
+        super().reset()
+        if self.calls.count("reset") > 1:
+            self.release.wait()
+
+    def stop_load(self) -> None:
+        super().stop_load()
+        time.sleep(self._stop_load_s)
+
+
+def _stuck_runner(tmp_path: Path, gym: FakeGym, step_s: float, deadline_s: float) -> Any:
+    clock = Clock(gym.clock.now, gym.clock.sleep)
+    return ScenarioRunner(
+        gym, tmp_path, clock=clock, step_timeout_s=step_s, wrapup_deadline_s=deadline_s
+    )
+
+
+def test_a_wrap_up_step_that_never_returns_fails_the_run_naming_the_step(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    gym = StuckGym(FakeClock())
+    caplog.set_level(logging.INFO, logger="gym_control.runner")
+    started = time.monotonic()
+    try:
+        with pytest.raises(WrapUpError, match="'reset'") as failed:
+            _stuck_runner(tmp_path, gym, step_s=0.3, deadline_s=5.0).run(_scenario())
+    finally:
+        gym.release.set()
+    assert time.monotonic() - started < 2.0
+
+    # The failed run is still on record, unscored, so the eval can move on past it
+    assert failed.value.out_dir is not None
+    run = json.loads((failed.value.out_dir / "run.json").read_text())
+    assert run["outcome"] == "error"
+    assert run["scored"] is False
+    assert "reset" in run["error"]
+    assert set(run["wrapup_s"]) == {"stop_load"}
+    assert "wrap-up stop_load took" in caplog.text
+    # The lock is free again: a hung step doesn't keep the gym from the next scenario
+    _runner(tmp_path / "next", FakeGym(FakeClock())).run(_scenario())
+
+
+def test_the_whole_wrap_up_has_a_deadline(tmp_path: Path) -> None:
+    # Each step alone is well inside its own timeout; together they overrun the deadline
+    gym = StuckGym(FakeClock(), stop_load_s=0.4)
+    started = time.monotonic()
+    try:
+        with pytest.raises(WrapUpError, match=r"'reset'.*deadline"):
+            _stuck_runner(tmp_path, gym, step_s=5.0, deadline_s=0.6).run(_scenario())
+    finally:
+        gym.release.set()
+    assert time.monotonic() - started < 2.0
+
+
+def test_a_wrap_up_step_that_fails_is_named_too(tmp_path: Path) -> None:
+    class BrokenGym(FakeGym):
+        def stop_load(self) -> None:
+            raise subprocess.TimeoutExpired(["docker", "compose", "rm"], 180)
+
+    with pytest.raises(WrapUpError, match=r"'stop_load'.*timed out") as failed:
+        _runner(tmp_path, BrokenGym(FakeClock())).run(_scenario())
+    assert failed.value.out_dir is not None
+    assert json.loads((failed.value.out_dir / "run.json").read_text())["outcome"] == "error"
+
+
+def test_a_good_run_records_how_long_each_wrap_up_step_took(tmp_path: Path) -> None:
+    out = _runner(tmp_path, FakeGym(FakeClock())).run(_scenario())
+    run = json.loads((out / "run.json").read_text())
+    assert set(run["wrapup_s"]) == {"stop_load", "reset"}
+    assert "error" not in run
+
+
+def test_a_docker_call_that_hangs_is_killed() -> None:
+    hang = [sys.executable, "-c", "import time; time.sleep(30)"]
+    started = time.monotonic()
+    with pytest.raises(subprocess.TimeoutExpired):
+        run_docker(hang, dict(os.environ), timeout=0.5)
+    assert time.monotonic() - started < 10.0
 
 
 def test_only_the_telemetry_mcp_server_can_be_taken_down() -> None:

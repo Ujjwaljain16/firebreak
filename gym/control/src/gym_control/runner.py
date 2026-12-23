@@ -4,10 +4,14 @@ Pre-flight (gym clock drift) -> clean gym and telemetry -> start load -> play th
 evaluate the alert -> observe -> write alert.json, ground_truth.json, run.json -> reset.
 The gym is reset at the end, whether the scenario fired, timed out or crashed, unless a run
 that went to plan was asked to hold its incident for a remediation.
+
+That wrap-up can't hang a batch: each step has a timeout and all of it a deadline (D-138).
 """
 
 import json
+import logging
 import subprocess
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -21,6 +25,12 @@ from gym_control.lock import RunLock, mark_held
 from gym_control.scenarios import Fault, Scenario, TimelineEvent
 
 EVAL_INTERVAL_S = 5.0
+# A healthy reset, rolling a service back to baseline and waiting for it, takes under a minute
+STEP_TIMEOUT_S = 300.0
+WRAPUP_DEADLINE_S = 420.0
+GIT_TIMEOUT_S = 10.0
+
+log = logging.getLogger(__name__)
 
 
 class GymLike(Protocol):
@@ -35,6 +45,58 @@ class GymLike(Protocol):
 
 class PreflightError(RuntimeError):
     pass
+
+
+class WrapUpError(RuntimeError):
+    """A step after the scenario played (stopping load, resetting) failed or overran.
+
+    `out_dir` holds the run's records, marked as a failed, unscored run."""
+
+    def __init__(self, step: str, message: str, out_dir: Path | None = None) -> None:
+        super().__init__(message)
+        self.step = step
+        self.out_dir = out_dir
+
+
+class _WrapUp:
+    """Runs each wrap-up step on its own thread, so one that never returns is abandoned at
+    its timeout instead of holding the runner, and the gym lock, forever."""
+
+    def __init__(self, step_timeout_s: float, deadline_s: float) -> None:
+        self._step_timeout_s = step_timeout_s
+        self._deadline = time.monotonic() + deadline_s
+        self._deadline_s = deadline_s
+        self.durations: dict[str, float] = {}
+
+    def step(self, name: str, action: Callable[[], None]) -> None:
+        left = self._deadline - time.monotonic()
+        limit = min(self._step_timeout_s, max(left, 0.0))
+        failure: list[BaseException] = []
+
+        def target() -> None:
+            try:
+                action()
+            except BaseException as exc:  # handed to the runner's thread below
+                failure.append(exc)
+
+        started = time.monotonic()
+        worker = threading.Thread(target=target, name=f"wrap-up {name}", daemon=True)
+        worker.start()
+        worker.join(limit)
+        took = time.monotonic() - started
+        if worker.is_alive():
+            log.error("wrap-up %s still running after %.1f s, abandoned", name, took)
+            why = (
+                f"the {self._deadline_s:g} s wrap-up deadline"
+                if left < self._step_timeout_s
+                else f"its {self._step_timeout_s:g} s timeout"
+            )
+            raise WrapUpError(name, f"gym wrap-up step {name!r} hung: still running at {why}")
+        log.info("wrap-up %s took %.1f s", name, took)
+        if failure:
+            exc = failure[0]
+            raise WrapUpError(name, f"gym wrap-up step {name!r} failed: {exc}") from exc
+        self.durations[name] = round(took, 1)
 
 
 @dataclass
@@ -54,6 +116,8 @@ class RunRecord:
     alert_value: float | None = None
     finished_at: float = 0.0
     outcome: str = "running"
+    error: str | None = None
+    wrapup_s: dict[str, float] = field(default_factory=dict[str, float])
 
 
 def _iso(ts: float | None) -> str | None:
@@ -68,8 +132,9 @@ def _git_sha() -> str:
             capture_output=True,
             text=True,
             check=True,
+            timeout=GIT_TIMEOUT_S,
         )
-    except (OSError, subprocess.CalledProcessError):
+    except (OSError, subprocess.SubprocessError):
         return "unknown"
     return out.stdout.strip()
 
@@ -83,8 +148,12 @@ class ScenarioRunner:
         external_url: str = "http://127.0.0.1:9090",
         drift_seconds: float = 30.0,
         lock_root: Path | None = None,
+        step_timeout_s: float = STEP_TIMEOUT_S,
+        wrapup_deadline_s: float = WRAPUP_DEADLINE_S,
     ) -> None:
         self._gym = gym
+        self._step_timeout_s = step_timeout_s
+        self._wrapup_deadline_s = wrapup_deadline_s
         self._out_root = out_root
         self._lock_root = lock_root or out_root
         self._clock = clock or Clock()
@@ -129,10 +198,22 @@ class ScenarioRunner:
             raise
         finally:
             record.finished_at = self._clock.now()
-            if failed or not hold:
-                self._gym.stop_load()
-                self._gym.reset()
+            wrap_up = _WrapUp(self._step_timeout_s, self._wrapup_deadline_s)
+            stuck: WrapUpError | None = None
+            try:
+                if failed or not hold:
+                    wrap_up.step("stop_load", self._gym.stop_load)
+                    wrap_up.step("reset", self._gym.reset)
+            except WrapUpError as exc:
+                stuck = exc
+                record.outcome, record.scored, record.error = "error", False, str(exc)
+            record.wrapup_s = wrap_up.durations
+            started = time.monotonic()
             out_dir = self._write(scenario, record)
+            log.info("wrap-up write took %.1f s", time.monotonic() - started)
+            if stuck is not None:
+                stuck.out_dir = out_dir
+                raise stuck
             if (hold or keep) and not failed:
                 mark_held(self._lock_root, scenario.id, out_dir)
         return out_dir
@@ -215,7 +296,10 @@ class ScenarioRunner:
             "finished_at": _iso(record.finished_at),
             "window": window,
             "git_sha": _git_sha(),
+            "wrapup_s": record.wrapup_s,
         }
+        if record.error is not None:
+            run["error"] = record.error
         if scenario.outage_during_investigation is not None:
             run["outage_during_investigation"] = scenario.outage_during_investigation.model_dump()
         (out_dir / "run.json").write_text(json.dumps(run, indent=2), encoding="utf-8")

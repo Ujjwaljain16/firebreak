@@ -20,7 +20,7 @@ from mcp.types import ToolAnnotations
 
 from gym_control.gym import REPO_ROOT, STOPPABLE, Gym
 from gym_control.lock import GymBusy, clear_held, shared_root
-from gym_control.runner import GymLike, PreflightError, ScenarioRunner
+from gym_control.runner import GymLike, PreflightError, ScenarioRunner, WrapUpError
 from gym_control.scenarios import Scenario, find_scenario, load_scenario
 
 SCENARIOS = REPO_ROOT / "gym" / "scenarios"
@@ -143,7 +143,8 @@ def build_server(
     ) -> dict[str, Any]:
         """Run one scenario end to end (minutes): reset, load, faults, alert, observation.
 
-        Returns the run record and its `run_id`; the alert is in `<out_dir>/alert.json`. The
+        Returns the run record and its `run_id`; the alert is in `<out_dir>/alert.json`. A run
+        whose wrap-up hung or failed comes back with outcome `error`, unscored, and its `error`. The
         ground truth is not included: ask `ground_truth` for it after the agents are done.
         `hold` leaves the incident live for a remediation; call `end` afterwards.
         `keep_telemetry` resets the gym but keeps it reserved, with the run's telemetry, until
@@ -158,6 +159,11 @@ def build_server(
             )
         except (FileNotFoundError, PreflightError, GymBusy) as exc:
             raise ToolError(str(exc)) from exc
+        except WrapUpError as exc:
+            # The run is on record as failed and unscored, so a batch can count it and go on
+            if exc.out_dir is None:
+                raise ToolError(str(exc)) from exc
+            out = exc.out_dir
         record: dict[str, Any] = json.loads((out / "run.json").read_text(encoding="utf-8"))
         return record | {"run_id": out.name, "out_dir": str(out)}
 

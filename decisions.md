@@ -2169,6 +2169,21 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Evidence:** 3 browser tests (20 in all, 3 runs in a row green): a stream that closes after 2 events resumes with `Last-Event-ID: 2` and shows events 1–4 exactly once; a replay at 16× of a recorded team run ends with the same event count, the same board cards and the same lanes as the live view; a replay at 1× can be paused and jumped to its end.
 - **Revisit when:** the API sits behind a proxy (add heartbeats), or runs get long enough that holding their whole log in the page is a problem.
 
+## D-133: A finished run's report is drawn from what the page already holds, and flags any citation the store lacks
+- **Date:** 2026-12-23 · **Status:** Accepted (M10.7)
+- **Context:** report §16.1 screen 4 asks for the verified cause, an evidence checklist, actions and outcomes, a recovery chart, a postmortem draft and memory proposals.
+- **Decision:**
+  1. **A Report tab** (`#/runs/<id>/report`), drawn from the run, its evidence and its event log, which the page already holds: no new endpoint. Until the run ends it says the report comes then.
+  2. **What it shows:**
+     - the top hypothesis, the diagnosis's status and the Verifier's verdict on it (or "not checked by a Verifier");
+     - every evidence id the diagnosis cites, ✓ with its tool when it's in the store, ✗ "not in the evidence store" when it isn't;
+     - each action's diff and how it ended;
+     - the recovery checks from `recovery.sampled`, one point per check (up while the alert still fired), and the outcome from `recovery.checked`. The probe records firing or not, not a value, so that is what is drawn;
+     - what memory did (`memory.written`, `skipped` or `failed`).
+- **Deferred:** the editable postmortem draft (it needs a model to write and somewhere to keep edits), and memory proposals (Firebreak never writes procedural memory itself: `test_nothing_in_firebreak_writes_procedural_memory`).
+- **Evidence:** 3 browser tests (23 in all, 3 runs in a row green): a completed rollback shows its cause, the action `succeeded` with its diff, 3 recovery points (firing, clear, clear), "Recovered" and the written episode; a cited id missing from the store is flagged while the present one is ticked; a running run has no report yet.
+- **Revisit when:** a postmortem draft is generated (then the report holds it), or the probe records values.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

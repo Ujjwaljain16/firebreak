@@ -2092,6 +2092,22 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Evidence:** 5 browser tests in Edge: a replayed team run streams to `run.finished` with board and evidence; events written while the page is open arrive; a pending rollback is approved from the page and the decider and reason are logged; an `<img onerror>` in a run's text shows as text and runs nothing; an injected inline script is refused by the CSP. Unit tests cover the CSP header and the asset route refusing other files.
 - **Revisit when:** the page needs files other than scripts and styles (fonts, images).
 
+## D-126: The cockpit keeps what the Lead dropped, and draws metric evidence as ranges with their change
+- **Date:** 2026-12-23 · **Status:** Accepted (M10.3)
+- **Context:** the cockpit (report §16.1) shows the hypothesis board, the investigators' lanes, an evidence panel and a cost meter. Stored metric evidence is a summary, not a series: per series its min, max, last value and one change point (before, after, when).
+- **Decision:**
+  1. **Board:** a card's chip is the Verifier's latest verdict for it (`verified`, `refuted`, `insufficient`), else `active`. A hypothesis the Lead drops from a later board stays, marked `dropped`; refuted and dropped cards are struck through and sorted last. A team run's board shows how the Lead narrowed, not only where it ended.
+  2. **Lanes** come from investigator events (D-124): signal, start, finish and each finding with its cited evidence ids as buttons that open the evidence.
+  3. **Evidence panel:** the query (the tool's args), a trust badge on every item (`untrusted: from metrics|logs|traces|deploys`), and the stored summary drawn as:
+     - metrics: one row per series on a log axis, the range as a line and the change as a hollow dot (before) and a filled dot (after);
+     - logs: a template table (service, severity, count, new since the pivot, template);
+     - traces, a trace's slowest path, and deploys: tables.
+     The raw summary sits under a disclosure. A cited id missing from the store says so.
+  4. **Cost meter:** tokens by role as bars, by model as a line. USD isn't shown: recorded runs bill by subscription, with `cost_usd` empty.
+- **Alternatives considered:** a line chart per series. Rejected: the store doesn't keep the points, and drawing a line through three numbers would invent a shape.
+- **Evidence:** 5 new browser tests (10 in all), stable over 3 repeated runs: a lane per investigator task of a replayed team run; a cited id opens its evidence with the trust badge; every series row's max, before and after equal the stored values; a refuted hypothesis stays struck through while the Lead's next board leads; a missing citation is flagged. Two bugs found and fixed on the way, each caught by a test that failed first: empty panels printed `null`, and the open evidence closed when the stream reloaded the list. Checked by eye in the browser on a replayed team run.
+- **Revisit when:** evidence stores raw points (then draw them), or runs are billed per token (then show USD).
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

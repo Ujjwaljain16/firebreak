@@ -2357,6 +2357,26 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 
 ---
 
+## D-141: M10b: the next UI work extends the no-build cockpit; React and a hosted public mode wait
+- **Date:** 2026-12-23 · **Status:** Accepted (M10b; keeps D-123 and P-009)
+- **Context:** a UX proposal for an on-call engineer asked for a React + Vite + shadcn + ECharts + React Flow rewrite and ten new pages. M10 already ships the cockpit, graph, approvals, replay, report and eval screens on plain ES modules, a strict CSP and Playwright tests.
+- **Decision:**
+  - Keep the stack. Build the proposal's high-value gaps as the M10b slice in `BUILD_PLAN.md`: an overview that leads with what needs a person, a filterable incident list with severity apart from run status, evidence citations that open the evidence from the cause text, explicit failure banners, and a recorded-incidents gallery.
+  - Severity comes from the alert's own `severity` label and is shown only when present. Nothing is inferred.
+  - A banner says only what the run's own record shows: status, terminal reason, approval state, evidence ids missing from the store. "No remediation was executed" appears only when the action ledger is empty.
+- **Rejected:** the React rewrite. About ten merged tasks and their browser tests would be redone for no new capability, and M11 (staging, load, restore drill) would slip.
+- **Deferred, with reasons:**
+  - Hosted no-login public mode: it needs an anonymous read-only role and a security review, so it goes with M11's hosted stream and D-105's auth.
+  - Policies, integrations, services map, analytics (MTTA/MTTR), onboarding wizard: no backend for them yet.
+  - Memory search: the episodes endpoint stays deferred (D-123).
+  - Strategy comparison screen: wait for the G3 numbers, so it doesn't show a stale gym-v1 table.
+  - Draft postmortem: needs a model (M10.7).
+- **Limits:** the proposal's headline figures (25/25, 100/100, 8/9) were not checked against the committed reports; nothing here quotes them.
+- **Revisit when:** a hosted public demo is scheduled, or the page outgrows plain modules (a second developer, or state shared across more than three screens).
+
+
+---
+
 ## Pending decisions (decide at the named milestone, with data)
 
 ### P-001: Log template mining (M2) · Resolved by D-048

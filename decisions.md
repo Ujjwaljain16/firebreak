@@ -2469,6 +2469,18 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Evidence:** with `FIREBREAK_MODEL_PROFILE` unset, `load_profile` gives `anthropic` (no `base_url`, workhorse `claude-sonnet-5-5`), and a call with a fake key got a 401 from the Claude API, not a connection error. `test_profiles_load_and_env_selects_one` covers both the default and the override. `poe check` and `poe test` pass.
 - **Revisit when:** another provider is added to the gateway.
 
+## D-148: v1.1 connects Firebreak to someone else's stack, through settings rather than code
+- **Context:** v1.0 assumed the gym's conventions: unauthenticated Prometheus, Loki and Tempo on localhost, the `service_name` label, deploys only as Loki lines, and HMAC-signed alerts that Alertmanager can't send. An on-call engineer with their own stack had no way in short of editing code.
+- **Decision:** every difference is an environment setting, and `firebreak doctor` checks them.
+  1. **Logins** (#89): per-backend bearer or basic auth and an `X-Scope-OrgID` tenant header. A token and a user together are refused rather than one silently winning.
+  2. **The service label** (#89): `FIREBREAK_SERVICE_LABEL` reaches the summaries and the metrics tool's description. With the default the descriptions are byte-identical to v1.0 (diffed), and replay workers always use the default text, because a recording's request hashes include it.
+  3. **Alertmanager straight in** (#90): a configured bearer token is accepted in place of the signature, since Alertmanager's `http_config.authorization` can send one and nothing can sign. Without the setting nothing changes. The token has no replay window, so the README says to serve over HTTPS.
+  4. **Deploy sources** (#91): Loki lines (the default), Kubernetes rollouts and GitHub Deployments behind one protocol, combinable. In Kubernetes `rollout undo` relabels an old ReplicaSet without changing its creation time, so the newest revision is dated by the Deployment's last progress.
+  5. **`firebreak doctor`** (#92) asks through the same clients an investigation uses. Missing logs, traces or deploys are warnings (weaker answers), while unreachable backends, an unlabelled stack, placeholder secrets and a failing model are failures.
+- **Evidence:** offline tests for each piece. Against the running gym, doctor passed with traffic and failed the services check with `FIREBREAK_SERVICE_LABEL=app`. With nothing running it failed every backend with its fix, and a fake key got the API's real 401. One bug was found that way: sampling every 5 minutes counted 2 services of 5, so it samples every minute.
+- **Not checked live yet:** a real cluster for the Kubernetes source (minikube's images aren't downloaded), the GitHub API, a real Alertmanager container, and an investigation with a renamed label (needs a model).
+- **Revisit when:** v1.2 adds Kubernetes actions and needs the same cluster access.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

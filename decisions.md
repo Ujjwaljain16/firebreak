@@ -2080,6 +2080,18 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Evidence:** 12 tests in `tests/unit/test_cockpit_api.py`: topology equals the compiled graphs, a team log with a fan-out of 4, a refuted loop and a fan-out of 2 still open, failed and cut-off nodes, a task logged again on recovery, the inbox leaving out expired, decided and other tenants' approvals, usage sums, and findings on a replayed team run's events.
 - **Revisit when:** LangGraph tasks carry their step in the event, or a graph has two nodes that can run in parallel with each other.
 
+## D-125: The page is served as named modules under a strict CSP, and tested in a real browser
+- **Date:** 2026-12-23 · **Status:** Accepted (M10.2)
+- **Context:** D-123 keeps the cockpit build-free. The single-file page has to become modules that later tasks can grow, without changing what it does, and get browser tests.
+- **Decision:**
+  1. **Files:** `index.html` is a shell; `app.js` (routes by hash: `#/runs/<id>`), `api.js` (token, fetch, the SSE reader), `dom.js` (text-only element builders, SVG included) and `style.css`.
+  2. **Serving:** `GET /ui/{name}` serves only `.js` and `.css` files that sit in `api/ui/`, looked up by exact name, so no path can reach outside it. Not Starlette's `StaticFiles`: a lookup table is smaller to reason about than path normalisation.
+  3. **Headers** on the page and its files: `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`, plus `nosniff` and `no-referrer`. Inline styles set through the CSSOM still work; style attributes in markup don't, so `el()` sets `style` through `cssText`.
+  4. **Browser tests** (`tests/ui/`, marker `ui`, `poe test-ui`, CI job `ui`) run Chromium against a uvicorn server in a thread on the session's throwaway database. Recorded runs are replayed by the real executor (`seed.replayed`); approvals are written through the ledger. `FIREBREAK_UI_BROWSER=msedge` uses an installed Edge locally, since Playwright's Chromium download stalled on this machine.
+  5. **The threat model** gains its UI row (text only, CSP) and drops "sanitised markdown" from what isn't defended.
+- **Evidence:** 5 browser tests in Edge: a replayed team run streams to `run.finished` with board and evidence; events written while the page is open arrive; a pending rollback is approved from the page and the decider and reason are logged; an `<img onerror>` in a run's text shows as text and runs nothing; an injected inline script is refused by the CSP. Unit tests cover the CSP header and the asset route refusing other files.
+- **Revisit when:** the page needs files other than scripts and styles (fonts, images).
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

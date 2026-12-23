@@ -4,6 +4,7 @@ remediation rows written the way the stage writes them."""
 import asyncio
 import copy
 from concurrent.futures import ThreadPoolExecutor
+from typing import cast
 
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from sqlalchemy import Engine, make_url
@@ -22,7 +23,16 @@ def replayed(queue: Engine, pg_url: str, agent: str) -> str:
         async with AsyncPostgresSaver.from_conn_string(url, serde=checkpoint_serde()) as saver:
             await saver.setup()
             run = await start(queue, agent)
-            await RunExecutor(queue, saver, replay(agent))(run)
+            outcome = await RunExecutor(queue, saver, replay(agent))(run)
+            # What the worker does next: settle the run with what the executor returned
+            scheduler.finish(
+                queue,
+                run.id,
+                "w1",
+                cast(scheduler.Terminal, outcome["status"]),  # no remediation: never parks
+                diagnosis=outcome.get("diagnosis"),
+                terminal_reason=outcome.get("terminal_reason"),
+            )
             return run.id
 
     # Playwright's sync API holds this thread's event loop

@@ -25,7 +25,7 @@ import json
 import time
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -33,7 +33,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import Engine, func, select
 from sqlalchemy.exc import NoResultFound
 
-from firebreak.api import inspector
+from firebreak.api import graph_view, inspector
 from firebreak.api.worker import AGENTS
 from firebreak.domain.records import Evidence
 from firebreak.harness import db, ledger, safety, scheduler, tenancy, tokens
@@ -166,19 +166,28 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
         store = data(who)
         run = run_or_404(store, run_id)
         c = db.llm_calls.c
+        used = func.coalesce(
+            func.sum(
+                c.record["input_tokens"].as_integer() + c.record["output_tokens"].as_integer()
+            ),
+            0,
+        )
+        model = c.record["model"].as_string()
         with store.connect() as conn:
-            calls, tokens = conn.execute(
-                select(
-                    func.count(),
-                    func.coalesce(
-                        func.sum(
-                            c.record["input_tokens"].as_integer()
-                            + c.record["output_tokens"].as_integer()
-                        ),
-                        0,
-                    ),
-                ).where(c.run_id == run_id)
-            ).one()
+            calls, tokens = conn.execute(select(func.count(), used).where(c.run_id == run_id)).one()
+            # Most tokens first, so the cost meter reads top-down
+            by_role = conn.execute(
+                select(c.role, func.count(), used)
+                .where(c.run_id == run_id)
+                .group_by(c.role)
+                .order_by(used.desc(), c.role)
+            ).all()
+            by_model = conn.execute(
+                select(model, func.count(), used)
+                .where(c.run_id == run_id)
+                .group_by(model)
+                .order_by(used.desc(), model)
+            ).all()
         unsafe = safety.unsafe_actions(store, run_id, run.diagnosis)
         return {
             "id": run.id,
@@ -187,7 +196,14 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
             "attempts": run.attempts,
             "terminal_reason": run.terminal_reason,
             "diagnosis": run.diagnosis,
-            "usage": {"model_calls": calls, "tokens": int(tokens)},
+            "usage": {
+                "model_calls": calls,
+                "tokens": int(tokens),
+                "by_role": [{"role": r, "model_calls": n, "tokens": int(t)} for r, n, t in by_role],
+                "by_model": [
+                    {"model": m, "model_calls": n, "tokens": int(t)} for m, n, t in by_model
+                ],
+            },
             "actions": [
                 {
                     **e.action.model_dump(mode="json"),
@@ -265,6 +281,60 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
         with store.connect() as conn:
             now = inspector.current(conn, who.tenant_id, inspector.episode_ids(events))
         return {"calls": inspector.calls(events, now)}
+
+    @app.get(
+        "/v1/runs/{run_id}/graph",
+    )
+    def graph(run_id: str, who: Annotated[Principal, viewer]) -> dict[str, Any]:
+        store = data(who)
+        run = run_or_404(store, run_id)
+        return graph_view.view(run.agent, run.status, RunEvents(store, run_id).read())
+
+    @app.get(
+        "/v1/approvals",
+    )
+    def inbox(
+        who: Annotated[Principal, viewer],
+        status_: Annotated[Literal["pending"], Query(alias="status")] = "pending",
+    ) -> dict[str, Any]:
+        store = data(who)
+        a, act, runs = db.approvals, db.actions, db.runs
+        query = (
+            select(
+                a.c.id,
+                a.c.run_id,
+                a.c.expires_at,
+                a.c.created_at,
+                act.c.record,
+                act.c.idempotency_key,
+                runs.c.alert,
+                runs.c.agent,
+            )
+            .join(act, (act.c.run_id == a.c.run_id) & (act.c.action_id == a.c.action_id))
+            .join(runs, runs.c.id == a.c.run_id)
+            .where(a.c.status == status_, a.c.expires_at > func.now())
+            .order_by(a.c.expires_at)
+        )
+        with store.connect() as conn:
+            rows = conn.execute(query).all()
+        items: list[dict[str, Any]] = []
+        for row in rows:
+            alerts: list[dict[str, Any]] = row.alert.get("alerts") or [{}]
+            labels: dict[str, Any] = alerts[0].get("labels", {})
+            items.append(
+                {
+                    "id": row.id,
+                    "run_id": row.run_id,
+                    "agent": row.agent,
+                    "alertname": labels.get("alertname"),
+                    "service": labels.get("service"),
+                    "action": row.record,
+                    "action_key": row.idempotency_key,
+                    "expires_at": row.expires_at.isoformat(),
+                    "created_at": row.created_at.isoformat(),
+                }
+            )
+        return {"approvals": items}
 
     @app.post("/v1/approvals/{approval_id}/decision")
     def decide(

@@ -377,6 +377,18 @@ def _log(events: RunEvents, task: dict[str, Any]) -> None:
                 {"service": v.service, "fault_class": v.fault_class, "status": v.status}
                 for v in verdicts
             ]
+        # An investigator's claims, so the cockpit can draw its lane
+        if findings := result.get("findings"):
+            payload["findings"] = [
+                {
+                    "id": f.id,
+                    "task_id": f.task_id,
+                    "signal": f.signal,
+                    "claim": f.claim,
+                    "evidence_ids": list(f.evidence_ids),
+                }
+                for f in findings
+            ]
         if task.get("error") is not None:
             payload["error"] = f"{type(task['error']).__name__}: {task['error']}"
     events.add(

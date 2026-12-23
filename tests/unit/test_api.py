@@ -103,7 +103,7 @@ def test_a_run_shows_its_status_and_cancels(api: TestClient) -> None:
     assert (shown["status"], shown["agent"], shown["usage"]) == (
         "queued",
         "single-agent",
-        {"model_calls": 0, "tokens": 0},
+        {"model_calls": 0, "tokens": 0, "by_role": [], "by_model": []},
     )
     assert api.post(f"/v1/runs/{run_id}/cancel", headers=AUTH).status_code == 202
     assert api.get(f"/v1/runs/{run_id}", headers=AUTH).json()["status"] == "cancelled"

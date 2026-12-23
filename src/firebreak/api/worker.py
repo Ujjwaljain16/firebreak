@@ -369,12 +369,22 @@ def _log(events: RunEvents, task: dict[str, Any]) -> None:
         # The board and the verdicts, compactly, so a viewer can follow a run without its state
         if hypotheses := result.get("hypotheses"):
             payload["hypotheses"] = [
-                {"service": h.service, "fault_class": h.fault_class, "confidence": h.confidence}
+                {
+                    "service": h.service,
+                    "fault_class": h.fault_class,
+                    "confidence": h.confidence,
+                    "evidence_ids": list(h.evidence_ids),
+                }
                 for h in hypotheses
             ]
         if verdicts := result.get("verdicts"):
             payload["verdicts"] = [
-                {"service": v.service, "fault_class": v.fault_class, "status": v.status}
+                {
+                    "service": v.service,
+                    "fault_class": v.fault_class,
+                    "status": v.status,
+                    "reasons": list(v.reasons),
+                }
                 for v in verdicts
             ]
         # An investigator's claims, so the cockpit can draw its lane

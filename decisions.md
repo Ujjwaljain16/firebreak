@@ -2108,6 +2108,16 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Evidence:** 5 new browser tests (10 in all), stable over 3 repeated runs: a lane per investigator task of a replayed team run; a cited id opens its evidence with the trust badge; every series row's max, before and after equal the stored values; a refuted hypothesis stays struck through while the Lead's next board leads; a missing citation is flagged. Two bugs found and fixed on the way, each caught by a test that failed first: empty panels printed `null`, and the open evidence closed when the stream reloaded the list. Checked by eye in the browser on a replayed team run.
 - **Revisit when:** evidence stores raw points (then draw them), or runs are billed per token (then show USD).
 
+## D-127: The graph view is a fixed SVG layout per agent, redrawn from `/graph` on node events
+- **Date:** 2026-12-23 · **Status:** Accepted (M10.4)
+- **Context:** report §16.1 asks for the LangGraph topology with node states and loop counts. D-123 ruled out React Flow; D-124 gives `/graph`.
+- **Decision:**
+  1. **Layout:** each agent's nodes have fixed positions in `graph.js` (the single agent: start, the node, end; the team: start, Lead, investigator above, Verifier below, finalize, end). Two agents with at most six boxes don't need a layout engine; an agent without a layout says it has no graph.
+  2. **Drawing:** a node's box is styled by its state (dashed pending, blue running, green done, red failed) and says how many times it ran. Each edge is a curve bowed to the left of its direction, so A→B and B→A stay apart; a taken edge is blue with its count at its middle.
+  3. **Live:** the view sits in a tab (`#/runs/<id>/graph`) next to the cockpit. While it's open, every `node.*` or `run.finished` event redraws it from `/graph`, once per burst (150 ms), so a fan-out of investigators is one request.
+- **Evidence:** 3 browser tests: a replayed team run's Lead→investigator edge shows the number of dispatched tasks and every node is `done`; a single-agent node goes pending → running → done as events are written while the page is open; a baseline says it has no graph. Checked by eye on a replayed team run: the Lead ran 4 times (from start, 2 fan-ins, once back from the Verifier), 8 tasks dispatched.
+- **Revisit when:** an agent gets a topology that doesn't fit a hand-placed grid.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

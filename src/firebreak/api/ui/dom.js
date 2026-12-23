@@ -54,3 +54,8 @@ export function clock(iso) {
 export function chip(status) {
   return el("span", { class: `chip s-${status}` }, String(status).replace("_", " "));
 }
+
+// replaceChildren, skipping the parts a panel leaves out (null, undefined, false)
+export function fill(box, ...children) {
+  box.replaceChildren(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+}

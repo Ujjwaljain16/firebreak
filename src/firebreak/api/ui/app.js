@@ -1,10 +1,14 @@
 // The page: a runs list and one run's detail, routed by the URL's hash (`#/runs/<id>`).
 import { api, events, post, signIn, signedIn, whenSignedOut } from "./api.js";
+import { Run, drawBoard, drawCost, drawEvidence, drawLanes } from "./cockpit.js";
 import { ago, chip, clock, el, until } from "./dom.js";
 
 const app = document.getElementById("app");
 let selected = null;
 let stream = null;
+let current = new Run(); // the selected run, as its events have built it
+let evidence = [];
+let chosen = null; // the evidence id open in the panel
 
 function render() {
   app.replaceChildren();
@@ -60,18 +64,25 @@ async function refreshRuns() {
 async function selectRun(id) {
   selected = id;
   if (stream) stream.abort();
+  current = new Run();
+  evidence = [];
+  chosen = null;
   const detail = document.getElementById("detail");
   detail.replaceChildren(
     el("div", { id: "approval-slot" }),
-    el("section", { id: "summary" }, el("h2", {}, "Run")),
     el("div", { class: "grid" },
+      el("section", { id: "summary" }, el("h2", {}, "Run")),
+      el("section", { id: "cost" }, el("h2", {}, "Cost"))),
+    el("div", { class: "cockpit" },
       el("div", {},
         el("section", { id: "board" }, el("h2", {}, "Hypotheses"), el("p", { class: "muted" }, "Nothing yet.")),
         el("section", { id: "actions" }, el("h2", {}, "Remediation"), el("p", { class: "muted" }, "None proposed."))),
       el("div", {},
-        el("section", {}, el("h2", {}, "Timeline"), el("ul", { id: "timeline" })),
-        el("section", { id: "evidence" }, el("h2", {}, "Evidence"), el("p", { class: "muted" }, "Loading…")),
-        el("section", { id: "memory" }, el("h2", {}, "Memory"), el("p", { class: "muted" }, "Loading…")))),
+        el("section", { id: "lanes" }, el("h2", {}, "Investigations")),
+        el("section", {}, el("h2", {}, "Timeline"), el("ul", { id: "timeline" }))),
+      el("div", {},
+        el("section", { id: "evidence" }, el("h2", {}, "Evidence"), el("p", { class: "muted" }, "Loading…")))),
+    el("section", { id: "memory" }, el("h2", {}, "Memory"), el("p", { class: "muted" }, "Loading…")),
   );
   try {
     await refreshRun();
@@ -79,6 +90,7 @@ async function selectRun(id) {
     detail.replaceChildren(el("p", { class: "error" }, String(err.message)));
     return;
   }
+  drawLanes(document.getElementById("lanes"), current, openEvidence);
   follow(id);
   loadEvidence(id);
   loadMemory(id);
@@ -97,25 +109,13 @@ async function refreshRun() {
       run.terminal_reason ? [el("dt", {}, "reason"), el("dd", {}, run.terminal_reason)] : null,
       el("dt", {}, "run id"), el("dd", {}, el("code", {}, run.id))),
   );
+  drawCost(document.getElementById("cost"), run.usage);
   if (run.diagnosis && run.diagnosis.hypotheses && run.diagnosis.hypotheses.length) {
-    showBoard(run.diagnosis.hypotheses, null, `final diagnosis: ${run.diagnosis.status}`);
+    current.setBoard(run.diagnosis.hypotheses);
+    current.final = `final diagnosis: ${run.diagnosis.status}`;
   }
+  drawBoard(document.getElementById("board"), current, current.final);
   showActions(run);
-}
-
-function showBoard(hypotheses, verdicts, note) {
-  const board = document.getElementById("board");
-  if (!board) return;
-  board.replaceChildren(el("h2", {}, "Hypotheses"),
-    ...hypotheses.map((h) => el("div", { class: "hyp" },
-      el("div", { class: "label" },
-        el("span", {}, `${h.service} · ${h.fault_class}`),
-        el("span", { class: "muted" }, `${Math.round(h.confidence * 100)}%`)),
-      el("div", { class: "bar" }, el("div", { style: `width:${Math.round(h.confidence * 100)}%` })),
-      h.summary ? el("div", { class: "verdict" }, h.summary) : null)),
-    ...(verdicts || []).map((v) => el("div", { class: "verdict" },
-      `Verifier: ${v.service} / ${v.fault_class} → ${v.status}`)),
-    ...(note ? [el("p", { class: "muted" }, note)] : []));
 }
 
 // The exact change, per action type, so a person approves what the system will do
@@ -217,8 +217,14 @@ async function follow(id) {
         el("span", {}, el("span", { class: "k" }, data.node ? `${kind} · ${data.node}` : kind),
           " ", el("span", { class: "d" }, describe(kind, payload)))));
       timeline.scrollTop = timeline.scrollHeight;
-      if (payload.hypotheses) showBoard(payload.hypotheses, null, "the Lead's current board");
-      if (payload.verdicts) showBoard([], payload.verdicts, null);
+      current.apply(kind, data);
+      if (payload.hypotheses || payload.verdicts) {
+        drawBoard(document.getElementById("board"), current, current.final || "the Lead's current board");
+      }
+      if (data.node === "investigator") {
+        drawLanes(document.getElementById("lanes"), current, openEvidence);
+        if (kind === "node.finished") loadEvidence(id);
+      }
       if (kind.startsWith("run.") || kind.startsWith("approval.") || kind.startsWith("action.") || kind.startsWith("remediation.") || kind === "recovery.checked") {
         refreshRun(); refreshRuns();
       }
@@ -233,15 +239,15 @@ async function follow(id) {
 async function loadEvidence(id) {
   const box = document.getElementById("evidence");
   if (!box) return;
-  const { evidence } = await api(`/v1/runs/${encodeURIComponent(id)}/evidence`);
-  const viewer = el("pre", { hidden: "" });
-  box.replaceChildren(el("h2", {}, `Evidence (${evidence.length})`),
-    ...(evidence.length ? [] : [el("p", { class: "muted" }, "None recorded.")]),
-    ...evidence.map((e) => el("div", { class: "ev", onclick: () => {
-      viewer.hidden = false;
-      viewer.textContent = JSON.stringify({ tool: e.tool, args: e.args, summary: e.summary }, null, 2);
-    } }, el("code", {}, e.id), ` ${e.tool} `, el("span", { class: "muted" }, JSON.stringify(e.args)))),
-    viewer);
+  ({ evidence } = await api(`/v1/runs/${encodeURIComponent(id)}/evidence`));
+  if (id !== selected) return;
+  drawEvidence(box, evidence, chosen, openEvidence);
+}
+
+function openEvidence(evidenceId) {
+  chosen = evidenceId;
+  drawEvidence(document.getElementById("evidence"), evidence, chosen, openEvidence);
+  document.getElementById("evidence").scrollIntoView({ block: "nearest" });
 }
 
 function episodeNow(m) {

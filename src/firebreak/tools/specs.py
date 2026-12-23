@@ -11,13 +11,14 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from firebreak.tools.deploys import DeploySource, LokiDeploys
 from firebreak.tools.normalize import (
     summarize_deploys,
     summarize_logs,
     summarize_series,
     summarize_trace,
 )
-from firebreak.tools.telemetry import Logs, Metrics, Traces, Window, deploy_events
+from firebreak.tools.telemetry import Logs, Metrics, Traces, Window
 
 # Relative change is measured against at least these (D-048)
 LATENCY_FLOOR_S = 0.005
@@ -35,6 +36,7 @@ class ToolContext:
     window: Window
     pivot: float  # a little before the alert: logs after it count as new
     service_label: str = SERVICE_LABEL
+    deploys: DeploySource | None = None  # None: the deploy-pipeline lines in Loki
 
 
 type ToolRun = Callable[[ToolContext, Any], Awaitable[dict[str, Any]]]
@@ -144,7 +146,8 @@ class ListDeploys(_Args):
 
 
 async def list_deploys(ctx: ToolContext, _args: ListDeploys) -> dict[str, Any]:
-    return summarize_deploys(await deploy_events(ctx.loki, ctx.window))
+    source = ctx.deploys or LokiDeploys(ctx.loki, ctx.service_label)
+    return summarize_deploys(await source.events(ctx.window))
 
 
 def read_tools(service_label: str = SERVICE_LABEL) -> tuple[ToolSpec, ...]:

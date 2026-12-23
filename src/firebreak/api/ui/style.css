@@ -129,3 +129,10 @@ nav.tabs a.on { color: var(--ink); border-color: var(--accent); }
 .graph .count { font-size: 11px; font-weight: 600; fill: var(--accent); paint-order: stroke;
   stroke: var(--panel); stroke-width: 3px; }
 [hidden] { display: none !important; }
+/* Approvals (M10.5) */
+nav.top { margin-left: auto; display: flex; gap: 14px; }
+nav.top a { color: var(--muted); text-decoration: none; }
+nav.top a.waiting { color: var(--wait); font-weight: 600; }
+.generated { font-size: 13px; color: var(--muted); margin-top: 8px; overflow-wrap: anywhere; }
+.page-title { font-size: 15px; }
+#detail a { color: var(--accent); }

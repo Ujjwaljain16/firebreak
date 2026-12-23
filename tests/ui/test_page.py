@@ -44,7 +44,7 @@ def test_a_pending_fix_is_approved_from_the_page(page: Page, queue: Engine) -> N
     page.locator("a.run", has_text="needs you").click()
     panel = page.locator("section.approval")
     expect(panel).to_contain_text("checkout: 1.5.0 → 1.4.0")
-    panel.get_by_placeholder("reason (optional)").fill("checked the diff")
+    panel.get_by_placeholder("comment (optional)").fill("checked the diff")
     panel.get_by_role("button", name="Approve").click()
     expect(page.locator("#actions")).to_contain_text("approved")
     assert page.url.endswith(f"#/runs/{run_id}")

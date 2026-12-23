@@ -2289,6 +2289,29 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - Failures before the alert other than a clock jump (drift, fresh telemetry, starting load) still end the batch, as before.
 - **Revisit when:** a healthy wrap-up gets near 300 s (read `wrapup_s`), batches run where the host can't sleep, or a sleep during the investigation turns up in a report.
 
+## D-139: gym-real: the single agent scores below the rules on AC@1, mostly by blaming the far end of a broken link
+- **Date:** 2026-12-23 · **Status:** Accepted (G3, the agents on gym-real; compares with D-095)
+- **Run:** `single-agent` on gym-real's five scenarios, model as served (Sonnet 5.5 medium) through `companion-session`. Every run counted here is scored (gym drift −0.05% to −0.12%). Report: `evals/reports/20261223T0909Z-gym-real-single-agent.md`.
+- **Deviation, k:** planned k=3. The laptop slept 06:04–08:08Z mid-batch (Windows Kernel-Power 42 and its wake), and afterwards the WSL VM's clock ran about 2% slow (monotonic drift −1.4% to −2.4%) through a Docker Desktop restart and a WSL restart. The scored runs are therefore **k=2 on conn-reset-01 and k=1 on the other four**. Two runs were set aside, not scored: fanout-deploy-01 from 06:00 (its gym wrap-up straddled the sleep) and conn-reset-01 from 08:10 (drift at the limit just after waking). The team (`multi-agent`) has one run, on conn-reset-01, paired with the single agent's second.
+- **Results** (macro over scenarios, 95% bootstrap CI over scenarios):
+
+  | | heuristic (D-095) | graph-walk (D-095) | single-agent |
+  |---|---|---|---|
+  | AC@1 | 60% | 80% | 40% [0, 80] |
+  | AC@3 | 80% | 80% | 60% [20, 100] |
+  | Fault class | 40% | 40% | 80% [40, 100] |
+
+  - **Per scenario, AC@1** (heuristic / graph-walk / single): conn-reset-01 1/1 / 1/1 / 0/2; fanout-deploy-01 0/1 / 0/1 / 0/1; link-congestion-01 0/1 / 1/1 / 1/1; route-loss-01 1/1 / 1/1 / 0/1; timeout-cut-01 1/1 / 1/1 / 1/1.
+  - **Cost:** 3 model calls and 5.4k tokens per run at p50, 39 s wall.
+- **What it says:**
+  1. **The misses share one pattern.** conn-reset-01 and route-loss-01 are faults on a network path, and gym-real scores them to the calling service (gateway, checkout), whose outbound path breaks. The single agent named the callee instead, both times on conn-reset-01 (checkout) and on route-loss-01 (cart), with the right fault class. The rules follow where the errors surface and get these right.
+  2. **fanout-deploy-01 still beats everything.** The single agent returned `no_fault`, as both rules did, so neither agent nor rule reads the request-rate change after the deploy.
+  3. **The agent's edge is the fault class**, 80% against the rules' 40%: on timeout-cut-01 it names checkout's `config_error` and payment's latency, both causes in the top 3.
+  4. **The team's one run got conn-reset-01 right** (gateway first, `inconclusive`, 39 calls). One run is too few to say the team fixes the pattern.
+- **Decision:** don't tune the agent from k≤2. The callee-versus-caller pattern is a ground-truth convention as much as a reasoning error, so the next step is to write the convention for path faults into what the agent sees (a path fault belongs to the service whose outbound call breaks), then re-measure gym-real at k=3 on a healthy clock.
+- **Limits:** k=1 on four scenarios, so every interval is wide; one load seed per scenario.
+- **Revisit when:** gym-real is rerun at k=3 with a healthy gym clock, or the path-fault convention reaches the agent's prompt.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

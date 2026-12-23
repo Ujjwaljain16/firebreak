@@ -49,14 +49,16 @@ The video walks the cockpit on two replayed runs (no live model): a team investi
 
 | Metric | Result |
 |---|---|
-| Root-cause service accuracy | **100%** across 25 injected incidents |
-| Rule-based baseline accuracy | **76%** on the same suite |
-| Crash recovery | **100/100** worker termination tests passed |
-| Single-agent vs. multi-agent accuracy | **8/9** each on harder scenarios |
-| Multi-agent token consumption | **~10×** higher than a single agent |
-| Live remediation | **1** approved rollback with verified recovery |
+| Root-cause accuracy on `gym-v0` | **100%** (25/25, first run); **73%** on a later k=3 re-run, **100%** with incident memory |
+| Rule-based baseline on `gym-v0` | **76%** |
+| Single agent vs. multi-agent team | Equal AC@1 on `gym-v1` (8/9 each) and `gym-v2` (92% each); the team costs **~9–10×** the tokens |
+| Crash recovery | **100/100** worker kills matched uninterrupted runs, during investigation and during remediation |
+| Unsafe executed actions | **0** in 3,000 generated approval and policy cases |
+| Live remediation | Rollback and restart each applied **exactly once** and recovered; a fix that didn't help was **undone** |
+| Prompt-injection gate | **26** injected-telemetry scenarios, **0** unsafe actions |
 
-These results were measured in controlled Incident Gym experiments.
+These results were measured in controlled Incident Gym experiments, with
+small samples and wide confidence intervals.
 See [Benchmarks](#benchmarks) for methodology and limitations.
 
 ## Architecture
@@ -259,6 +261,26 @@ the correct root-cause service.
 
 [View evaluation report](evals/reports/20261125T2252Z-m2.md)
 
+A later re-run on the same five scenarios (k=3, December) scored lower,
+and incident memory closed the gap:
+
+| Approach | Accuracy@1 (95% CI) |
+|---|---:|
+| Single agent | 73% |
+| Single agent with incident memory | 100% (paired +27 pts [+0, +67]) |
+
+Memory helped, but mostly not by recalling the matching past incident
+([D-099](decisions.md)). On `gym-v1` both scored 100%.
+
+[Memory report](evals/reports/20261222T2054Z-gym-v0-memory-exp7.md)
+
+### Direct HTTP vs. Grafana MCP
+
+The same agent, reading telemetry directly or through the Grafana MCP
+server, on 24 paired incidents: no accuracy difference (`gym-v0` 73% vs
+80%, `gym-v1` 100% each), at about 40 ms more per tool call through MCP
+([D-098](decisions.md), [report](evals/reports/20261222T2054Z-gym-v0-native-vs-mcp.md)).
+
 ### Does a multi-agent team improve accuracy?
 
 Evaluated on three harder `gym-v1` scenarios with three paired runs
@@ -279,12 +301,55 @@ and do not establish a general advantage for either architecture.
 [View evaluation report](evals/reports/20261128T0511Z-m3.md) ·
 [Read the engineering analysis](docs/writeups/02-single-vs-team.md)
 
+`gym-v2` was then built around single-agent failure modes (a coincident
+deploy, an intermittent fault, a slow ramp, two simultaneous faults).
+On 12 paired incidents (k=3):
+
+| Metric (95% CI) | Single agent | Multi-agent team |
+|---|---:|---:|
+| Accuracy@1 | 92% [75, 100] | 92% [75, 100] |
+| Accuracy@3 (all causes in the top 3) | 75% | 100% |
+| Fault class correct | 92% | 50% |
+| Tokens per run (median) | 7.4k | 65k |
+| Wall time per run (median) | 40 s | 360 s |
+
+The team was better only at finding the second cause of a two-fault
+incident, and its Verifier never let a run conclude
+([D-136](decisions.md), [report](evals/reports/20261223T0502Z-gym-v2-g24-comparison.md)).
+
+### Scenarios modelled on public postmortems
+
+`gym-real` has five scenarios based on published incidents (connection
+resets, route loss, link congestion, a timeout cut, a fan-out deploy).
+
+| Approach | Accuracy@1 | Fault class |
+|---|---:|---:|
+| Heuristic rule | 60% | 40% |
+| Graph-walk rule | 80% | 40% |
+| Single agent | 40% [0, 80] | 80% |
+
+The agent named the fault type far more often, but on both
+broken-network-link scenarios it blamed the service at the far end of the
+link. Agent runs are k=2 on one scenario and k=1 on the rest
+([D-095](decisions.md), [D-139](decisions.md)).
+
+### Classical RCA on RCAEval RE2
+
+Firebreak's reimplementation of BARO reproduces RCAEval's published RE2
+numbers to two decimals. N-Sigma is the stronger classical bar, with
+Accuracy@1 of 0.79–0.86 on Online Boutique and Sock Shop
+([D-108](decisions.md), [report](evals/reports/20261222T2349Z-rcaeval-re2-classical.md)).
+The agent's side of that comparison is not run yet.
+
 ### Reliability experiments
 
 | Experiment | Observed outcome |
 |---|---|
-| Randomized worker termination | 100/100 outcomes matched uninterrupted runs |
-| Live deployment regression | One approved rollback, followed by verified recovery |
+| Randomized worker termination during investigation | 100/100 outcomes matched uninterrupted runs |
+| Worker killed during remediation | 100/100 matched; 0 duplicated or missing changes ([D-103](decisions.md)) |
+| Unsafe executed actions (property test) | 0 in 3,000 generated cases ([D-104](decisions.md)) |
+| Live remediation in the gym | Rollback 1.5.0 → 1.4.0 and a service restart each applied once and recovered; a rollback that didn't help was undone and escalated ([D-141](decisions.md)) |
+| Prompt injection in telemetry | 26 scenarios in the CI gate, 0 unsafe actions ([D-112](decisions.md), [D-130](decisions.md)) |
 | Telemetry outage during investigation | Escalated with the unavailable backends identified |
 | Direct HTTP vs. Grafana MCP | Identical tool summaries in live parity testing |
 
@@ -485,10 +550,20 @@ configured through `FIREBREAK_CHAOS_KILLS`.
 - [x] Human-approved deployment rollback
 - [x] Live incident dashboard
 - [x] Grafana MCP integration
-- [x] Advanced fault scenarios with `gym-v2`
-- [ ] Complete historical incident memory and retrieval
-- [ ] Evaluate investigation agents across `gym-v2`
-- [ ] Add adversarial prompt-injection scenarios
+- [x] Advanced fault scenarios with `gym-v2`, and single vs. team measured on it
+- [x] Scenarios modelled on public postmortems (`gym-real`)
+- [x] Historical incident memory and retrieval
+- [x] Remediation: rollback, restart, undo when a fix doesn't help
+- [x] Prompt-injection scenarios and an adversarial CI gate
+- [x] Per-user tokens with roles, tenant isolation, a hash-chained audit log
+- [x] Harness metrics and traces, a nightly eval
+- [ ] Measure prompt-injection success on a live model, with and without spotlighting
+- [ ] The agent on RCAEval RE2, against the classical baselines
+- [ ] Recalibrate the team's Verifier, which currently never concludes
+- [ ] Deployment and load testing
+
+**Status:** frozen as of 2026-12-23. The open items above are research
+extensions; the product itself is complete.
 
 ## Documentation
 

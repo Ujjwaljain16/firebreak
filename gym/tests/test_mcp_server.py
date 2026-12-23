@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from gym_control.drift import DriftResult
 from gym_control.mcp_server import build_server
-from gym_control.runner import PreflightError
+from gym_control.runner import PreflightError, WrapUpError
 from gym_control.scenarios import Fault, Scenario
 from mcp import Client
 
@@ -141,6 +141,19 @@ async def test_a_refused_run_says_why(tmp_path: Path) -> None:
         assert "no-such-01.yaml" in unknown
         odd = _error(await client.call_tool("run_scenario", {"scenario_id": "../gym-v0/x"}))
         assert "not a scenario id" in odd
+
+
+async def test_a_run_whose_wrap_up_hung_comes_back_as_a_failed_run(tmp_path: Path) -> None:
+    # The run is on record, so the eval can count it as failed and go on to the next scenario
+    out = tmp_path / RUN_ID
+    out.mkdir()
+    failed = {"scenario_id": "cache-down-01", "outcome": "error", "scored": False}
+    (out / "run.json").write_text(json.dumps(failed), encoding="utf-8")
+    hung = WrapUpError("reset", "gym wrap-up step 'reset' took over 300 s", out)
+    async with Client(_server(tmp_path, [], fail=hung)) as client:
+        record = _data(await client.call_tool("run_scenario", {"scenario_id": "cache-down-01"}))
+    assert record["outcome"] == "error"
+    assert record["run_id"] == RUN_ID
 
 
 async def test_the_actions_reach_the_gym_and_close_it(tmp_path: Path) -> None:

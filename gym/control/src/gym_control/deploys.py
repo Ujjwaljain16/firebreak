@@ -41,8 +41,15 @@ class Releases:
         return {f"{prefix}_VERSION": version} | {f"{prefix}_{k}": str(v) for k, v in config.items()}
 
 
-def run_docker(argv: list[str], env: dict[str, str]) -> str:
-    result = subprocess.run(argv, env=env, check=True, capture_output=True, text=True)  # noqa: S603
+# The slowest healthy call is a `compose up --wait` of a recreated service, well under this.
+# Past it the call is killed: a `--wait` on a service that never turns healthy waits forever
+DOCKER_TIMEOUT_S = 180.0
+
+
+def run_docker(argv: list[str], env: dict[str, str], timeout: float = DOCKER_TIMEOUT_S) -> str:
+    result = subprocess.run(  # noqa: S603
+        argv, env=env, check=True, capture_output=True, text=True, timeout=timeout
+    )
     return result.stdout
 
 

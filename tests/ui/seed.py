@@ -63,3 +63,80 @@ def waiting(queue: Engine, service: str = "checkout") -> tuple[str, str]:
     )
     ledger.propose(queue, run_id, action)
     return run_id, ledger.request_approval(queue, run_id, action.id)
+
+
+def completed_rollback(queue: Engine) -> str:
+    """A run that rolled checkout back, recovered and was remembered; its diagnosis cites one
+    piece of evidence that exists and one that doesn't."""
+    from datetime import UTC, datetime
+
+    from sqlalchemy import update
+
+    from firebreak.domain.records import Evidence
+    from firebreak.harness import db
+    from firebreak.harness.pg_records import PgEvidence
+    from firebreak.harness.run_events import RunEvents
+    from firebreak.tools.actions import Rollback
+
+    class Gym:
+        version = "1.5.0"
+
+        def running_version(self, service: str) -> str:
+            return self.version
+
+        def deploy(self, service: str, version: str) -> None:
+            self.version = version
+
+        def services(self) -> list[str]:
+            return ["checkout"]
+
+    run_id = queued(queue)
+    action = ProposedAction.create(
+        "rollback_deploy",
+        "checkout",
+        {"from_version": "1.5.0", "to_version": "1.4.0"},
+        "up > 0",
+        reason="rollback_deploy for checkout: deploy_regression after 1.5.0",
+    )
+    ledger.propose(queue, run_id, action)
+    ledger.approve_automatically(queue, run_id, action.id)
+    ledger.execute(queue, run_id, action.id, Rollback(Gym()))
+    PgEvidence(queue, run_id).append(
+        Evidence(
+            id="ev-present",
+            at=datetime.now(UTC),
+            tool="list_deploys",
+            args={},
+            fingerprint="f" * 64,
+            latency_ms=1,
+            tokens=10,
+            summary={"deploys": []},
+        )
+    )
+    events = RunEvents(queue, run_id)
+    for check, firing in enumerate([True, False, False]):
+        payload = {"action": action.id, "check": check, "firing": firing}
+        events.add("recovery.sampled", task=f"{action.id}#{check}", payload=payload)
+    events.add("recovery.checked", task=action.id, payload={"recovered": True})
+    events.add("memory.written", payload={"kind": "new", "episode_id": "ep-123"})
+    events.add("run.finished", payload={"status": "completed"})
+    diagnosis = {
+        "agent": "single-agent-v1",
+        "status": "diagnosed",
+        "hypotheses": [
+            {
+                "service": "checkout",
+                "fault_class": "deploy_regression",
+                "confidence": 0.8,
+                "summary": "errors began with 1.5.0",
+                "evidence_ids": ["ev-present", "ev-missing"],
+            }
+        ],
+    }
+    with queue.begin() as conn:
+        conn.execute(
+            update(db.runs)
+            .where(db.runs.c.id == run_id)
+            .values(status="completed", diagnosis=diagnosis, finished_at=datetime.now(UTC))
+        )
+    return run_id

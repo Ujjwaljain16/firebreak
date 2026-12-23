@@ -4,6 +4,7 @@ import { approvalCard, change, drawInbox } from "./approvals.js";
 import { Run, drawBoard, drawCost, drawEvidence, drawLanes } from "./cockpit.js";
 import { ago, chip, clock, el, until } from "./dom.js";
 import { drawGraph } from "./graph.js";
+import { drawReport } from "./report.js";
 
 const app = document.getElementById("app");
 let selected = null;
@@ -12,6 +13,7 @@ let current = new Run(); // the selected run, as its events have built it
 let evidence = [];
 let chosen = null; // the evidence id open in the panel
 let me = null; // who the token belongs to: /v1/me
+let lastRun = null; // the selected run, as GET /v1/runs/{id} last gave it
 
 function render() {
   app.replaceChildren();
@@ -49,10 +51,10 @@ function route() {
     if (stream) stream.abort();
     document.getElementById("detail").replaceChildren(el("p", { class: "empty" }, "Pick a run on the left."));
   }
-  const match = location.hash.match(/^#\/runs\/([^/]+)(\/graph)?$/);
+  const match = location.hash.match(/^#\/runs\/([^/]+)(\/graph|\/report)?$/);
   const id = match ? decodeURIComponent(match[1]) : null;
   if (id && id !== selected) selectRun(id);
-  showTab(match && match[2] ? "graph" : "cockpit");
+  showTab(match && match[2] ? match[2].slice(1) : "cockpit");
   refreshRuns();
 }
 
@@ -110,6 +112,7 @@ async function selectRun(id) {
   log = [];
   finalBoard = null;
   evidence = [];
+  lastRun = null;
   chosen = null;
   const detail = document.getElementById("detail");
   const link = `#/runs/${encodeURIComponent(id)}`;
@@ -117,8 +120,10 @@ async function selectRun(id) {
     el("div", { id: "approval-slot" }),
     el("nav", { class: "tabs" },
       el("a", { href: link, "data-tab": "cockpit" }, "Cockpit"),
-      el("a", { href: `${link}/graph`, "data-tab": "graph" }, "Graph")),
+      el("a", { href: `${link}/graph`, "data-tab": "graph" }, "Graph"),
+      el("a", { href: `${link}/report`, "data-tab": "report" }, "Report")),
     el("section", { id: "graph", hidden: "" }, el("h2", {}, "Graph")),
+    el("section", { id: "report", hidden: "" }, el("h2", {}, "Report")),
     el("div", { class: "grid" },
       el("section", { id: "summary" }, el("h2", {}, "Run")),
       el("section", { id: "cost" }, el("h2", {}, "Cost"))),
@@ -151,11 +156,19 @@ async function selectRun(id) {
 function showTab(name) {
   for (const tab of document.querySelectorAll("nav.tabs a")) tab.classList.toggle("on", tab.dataset.tab === name);
   const graph = document.getElementById("graph");
+  const report = document.getElementById("report");
   const cockpit = document.querySelector("#detail .cockpit");
-  if (!graph || !cockpit) return;
+  if (!graph || !cockpit || !report) return;
   graph.hidden = name !== "graph";
-  cockpit.hidden = name === "graph";
+  report.hidden = name !== "report";
+  cockpit.hidden = name !== "cockpit";
   if (name === "graph") refreshGraph();
+  if (name === "report") showReport();
+}
+
+function showReport() {
+  const box = document.getElementById("report");
+  if (box && !box.hidden) drawReport(box, lastRun, current.verdicts, evidence, log);
 }
 
 let graphTimer = null;
@@ -174,6 +187,7 @@ function refreshGraph() {
 async function refreshRun() {
   if (!selected) return;
   const run = await api(`/v1/runs/${encodeURIComponent(selected)}`);
+  lastRun = run;
   document.getElementById("summary").replaceChildren(
     el("h2", {}, "Run"),
     el("dl", { class: "kv" },
@@ -193,6 +207,7 @@ async function refreshRun() {
   }
   drawBoard(document.getElementById("board"), current, current.final);
   showActions(run);
+  showReport();
 }
 
 let pendingNotice = null; // a decision that wasn't recorded, shown once after the reload
@@ -384,6 +399,7 @@ async function loadEvidence(id) {
   ({ evidence } = await api(`/v1/runs/${encodeURIComponent(id)}/evidence`));
   if (id !== selected) return;
   drawEvidence(box, evidence, chosen, openEvidence);
+  showReport();
 }
 
 function openEvidence(evidenceId) {

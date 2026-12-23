@@ -140,3 +140,10 @@ nav.top a.waiting { color: var(--wait); font-weight: 600; }
 #player button { padding: 3px 10px; font-size: 12px; }
 #player button.on { border-color: var(--accent); color: var(--accent); }
 #stream-status:empty { display: none; }
+/* The report (M10.7) */
+#report h3 { font-size: 13px; margin: 16px 0 6px; }
+ul.checklist { list-style: none; padding: 0; margin: 0; font-size: 13px; }
+ul.checklist li { padding: 2px 0; overflow-wrap: anywhere; }
+ul.checklist li.ok { color: var(--ok); } ul.checklist li.missing { color: var(--bad); }
+.cause p { margin: 6px 0 0; }
+.v-none { color: var(--muted); }

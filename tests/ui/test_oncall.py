@@ -212,6 +212,17 @@ def test_a_resumed_run_says_so_and_a_clean_run_does_not(page: Page, queue: Engin
     expect(page.locator('[data-banner="resumed"]')).to_have_count(0)
 
 
+def test_a_run_resumed_after_it_parked_was_not_interrupted(page: Page, queue: Engine) -> None:
+    run_id = seed.queued(queue)
+    events = RunEvents(queue, run_id)
+    events.add("run.started", payload={"attempt": 1})
+    events.add("run.parked", payload={"status": "waiting_approval"})
+    events.add("run.resumed", payload={"attempt": 1})
+    page.goto(f"/#/runs/{run_id}")
+    expect(page.locator("#timeline li")).to_have_count(3)
+    expect(page.locator('[data-banner="resumed"]')).to_have_count(0)
+
+
 def test_an_evidence_request_that_fails_says_so_and_can_be_retried(
     page: Page, queue: Engine
 ) -> None:

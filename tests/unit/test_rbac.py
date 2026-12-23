@@ -84,6 +84,7 @@ ENDPOINTS: list[tuple[str, str, Role]] = [
     ("GET", "/v1/runs/{run}/graph", "viewer"),
     ("GET", "/v1/approvals", "viewer"),
     ("GET", "/v1/me", "viewer"),
+    ("GET", "/v1/evals/reports", "viewer"),
     ("POST", "/v1/runs/{run}/cancel", "responder"),
     ("POST", "/v1/approvals/apr-none/decision", "approver"),
 ]

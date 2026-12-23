@@ -3,6 +3,7 @@ import { api, events, signIn, signedIn, whenSignedOut } from "./api.js";
 import { approvalCard, change, drawInbox } from "./approvals.js";
 import { Run, drawBoard, drawCost, drawEvidence, drawLanes } from "./cockpit.js";
 import { ago, chip, clock, el, until } from "./dom.js";
+import { drawEvals } from "./evals.js";
 import { drawGraph } from "./graph.js";
 import { drawReport } from "./report.js";
 
@@ -39,6 +40,14 @@ function render() {
 
 function route() {
   if (!signedIn() || !document.getElementById("detail") || !me) return;
+  const evalsRoute = location.hash.match(/^#\/evals(?:\/([^/]+))?$/);
+  if (evalsRoute) {
+    selected = null;
+    if (stream) stream.abort();
+    showEvals(evalsRoute[1] ? decodeURIComponent(evalsRoute[1]) : null);
+    refreshRuns();
+    return;
+  }
   if (location.hash === "#/approvals") {
     selected = null;
     if (stream) stream.abort();
@@ -58,11 +67,35 @@ function route() {
   refreshRuns();
 }
 
+async function showEvals(suite) {
+  const detail = document.getElementById("detail");
+  try {
+    const { reports } = await api("/v1/evals/reports");
+    drawEvals(detail, reports, suite, async (name) => {
+      const found = await api(`/v1/evals/reports/${encodeURIComponent(name)}`);
+      const pre = document.getElementById("eval-markdown");
+      pre.hidden = false;
+      pre.textContent = found.markdown; // the report as written, shown as text
+      pre.scrollIntoView({ block: "nearest" });
+    });
+  } catch (err) {
+    detail.replaceChildren(el("p", { class: "error" }, String(err.message)));
+  }
+}
+
 async function showInbox(notice = null) {
   const detail = document.getElementById("detail");
   try {
     const { approvals } = await api("/v1/approvals?status=pending");
-    if (location.hash === "#/approvals") {
+    const evalsRoute = location.hash.match(/^#\/evals(?:\/([^/]+))?$/);
+  if (evalsRoute) {
+    selected = null;
+    if (stream) stream.abort();
+    showEvals(evalsRoute[1] ? decodeURIComponent(evalsRoute[1]) : null);
+    refreshRuns();
+    return;
+  }
+  if (location.hash === "#/approvals") {
       drawInbox(detail, approvals, me, (next) => { showInbox(next); refreshRuns(); }, notice);
     }
   } catch (err) {

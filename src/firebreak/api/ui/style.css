@@ -147,3 +147,21 @@ ul.checklist li { padding: 2px 0; overflow-wrap: anywhere; }
 ul.checklist li.ok { color: var(--ok); } ul.checklist li.missing { color: var(--bad); }
 .cause p { margin: 6px 0 0; }
 .v-none { color: var(--muted); }
+/* The eval dashboard (M10.8) */
+.scroll { overflow-x: auto; }
+table.matrix th, table.matrix td { white-space: nowrap; }
+table.matrix td.hit { color: var(--ok); } table.matrix td.miss { color: var(--bad); }
+table.matrix td.part { color: var(--warn); } table.matrix td.na { color: var(--muted); }
+button.linkish { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-align: left; }
+.chart .grid { stroke: var(--line); }
+.dot.g0, .key.g0::before { fill: var(--accent); background: var(--accent); }
+.dot.g1, .key.g1::before { fill: var(--ok); background: var(--ok); }
+.dot.g2, .key.g2::before { fill: var(--warn); background: var(--warn); }
+.dot.g3, .key.g3::before { fill: var(--wait); background: var(--wait); }
+.dot.g4, .key.g4::before { fill: var(--bad); background: var(--bad); }
+.dot.g5, .key.g5::before { fill: var(--muted); background: var(--muted); }
+.dot.g6, .key.g6::before { fill: #e879c6; background: #e879c6; }
+.dot.g7, .key.g7::before { fill: #5fd4d4; background: #5fd4d4; }
+.legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--muted); }
+.key::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 4px; margin-right: 4px; }
+#eval-markdown { max-height: 480px; }

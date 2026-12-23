@@ -15,7 +15,7 @@ import socket
 import sys
 import time
 import tomllib
-from collections.abc import AsyncGenerator, Callable, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,6 +26,7 @@ import uvicorn
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from sqlalchemy import Engine
 
+from firebreak.api import doctor
 from firebreak.api.app import create_app
 from firebreak.api.worker import (
     AGENTS,
@@ -48,6 +49,7 @@ from firebreak.harness.model_gateway import (
     Cassettes,
     ModelGateway,
     Prices,
+    Profile,
     load_profile,
 )
 from firebreak.harness.records import JsonlSink
@@ -400,6 +402,62 @@ def _token(args: argparse.Namespace) -> int:
         engine.dispose()
 
 
+class _Discard:
+    def append(self, record: LlmCall) -> None:
+        pass
+
+
+def _ping(profile: Profile) -> Callable[[], Awaitable[str]]:
+    async def ping() -> str:
+        gateway = ModelGateway(profile, _Discard(), Cassettes(REPO_ROOT, "live"))
+        try:
+            await gateway.create(
+                tier="cheap",
+                role="doctor",
+                system="Reply with the single word: ok",
+                messages=[{"role": "user", "content": "ping"}],
+                max_tokens=5,
+            )
+        finally:
+            await gateway.aclose()
+        return profile.model_for("cheap")
+
+    return ping
+
+
+async def _doctor(call_model: bool) -> int:
+    checks = doctor.config_checks(os.environ)
+    window = doctor.last_hour()
+    native = os.environ.get("FIREBREAK_TELEMETRY", "native") != "mcp"
+    where = {
+        name: (Backend.from_env(os.environ, name.upper(), url).url if native else "Grafana MCP")
+        for name, url in (
+            ("prometheus", PROMETHEUS_URL),
+            ("loki", "http://127.0.0.1:3100"),
+            ("tempo", "http://127.0.0.1:3200"),
+        )
+    }
+    try:
+        async with _telemetry(window, window.end) as ctx:
+            checks += await doctor.telemetry_checks(ctx, where)
+            deploys = ctx.deploys or LokiDeploys(ctx.loki, ctx.service_label)
+            checks.append(await doctor.deploy_check(deploys, window.end))
+    except ValueError as exc:
+        checks.append(doctor.Check("telemetry settings", "fail", str(exc), "fix the value in .env"))
+    try:
+        profile = load_profile(CONFIG / "model_routes.toml")
+    except (KeyError, ValueError) as exc:
+        checks.append(
+            doctor.Check("model route", "fail", str(exc), "check FIREBREAK_MODEL_PROFILE")
+        )
+    else:
+        checks.append(
+            await doctor.model_check(profile.name, _ping(profile) if call_model else None)
+        )
+    sys.stdout.write(doctor.render(checks))
+    return 1 if any(c.status == "fail" for c in checks) else 0
+
+
 def _send_alert(alert: Path, agent: str, url: str) -> int:
     body = alert.read_bytes()
     resp = httpx.post(
@@ -514,6 +572,8 @@ def main(argv: list[str] | None = None) -> int:
     tok_new.add_argument("--tenant", default="default")
     tok_old = tok_sub.add_parser("revoke", help="Stop a token working")
     tok_old.add_argument("id")
+    doc = sub.add_parser("doctor", help="Check this install can investigate your stack")
+    doc.add_argument("--no-model", action="store_true", help="skip the one tiny model call")
     snd = sub.add_parser("alert", help="Send a signed Alertmanager alert to the API")
     snd.add_argument("alert", type=Path, help="an Alertmanager webhook payload (JSON)")
     snd.add_argument("--agent", default="single-agent", choices=AGENTS)
@@ -526,6 +586,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "token":
         return _token(args)
+    if args.command == "doctor":
+        return asyncio.run(_doctor(not args.no_model))
     if args.command == "alert":
         return _send_alert(args.alert, args.agent, args.url)
     if args.command == "audit":

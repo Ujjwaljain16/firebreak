@@ -1956,6 +1956,39 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
     - the gym's scan finds none.
   - `actionlint` passes.
 
+## D-120: Firebreak's own stack is a second otel-lgtm on shifted ports, with one provisioned dashboard
+- **Date:** 2026-12-23 · **Status:** Accepted (M8.5)
+- **Context:** D-106 keeps Firebreak's telemetry off the gym's backend. Something has to scrape the metrics (D-109), take the spans (M8.4) and show them.
+- **Decision:**
+  1. **The compose profile `obs` runs `firebreak-obs`,** the gym's `grafana/otel-lgtm:0.41.1` image pinned by the same digest, on host ports shifted from the gym's so both stacks run together:
+     - Grafana on `127.0.0.1:13000`;
+     - OTLP/HTTP on `14318`;
+     - Prometheus on `19090`;
+     - Tempo on `13200`.
+
+     Started and stopped with `poe obs-up` and `poe obs-down`.
+  2. **Prometheus scrapes the host.** `deploy/obs/prometheus.yaml` is the image's own config, plus a 5-second scrape of `host.docker.internal:8780` (the API) and `8781` (a worker started with `--metrics-port 8781`). It's mounted over the image's file, and `extra_hosts` maps `host.docker.internal` on Linux too.
+  3. **One dashboard, `deploy/dashboards/firebreak.json`** (uid `firebreak`), provisioned from the repo. Its eleven panels:
+     - runs by outcome, queue depth, run duration p50 and p95, and lease takeovers;
+     - model tokens by role, model calls by outcome, tool calls, and tool latency p95;
+     - budgets exhausted, remediation actions, and approval wait.
+
+     A unit test fails if a panel queries a metric `telemetry.metrics` doesn't register.
+  4. **Checks against the live stack are marked `obs`** (`poe test-obs`). Neither `poe test` nor `poe test-int` runs them, so the gym's CI job doesn't need this stack.
+- **Alternatives considered:**
+  - **Separate Prometheus, Tempo and Grafana containers.** Rejected: three images and their configs, where the image already pulled for the gym does it.
+  - **Pushing metrics over OTLP instead of scraping.** Rejected for now (D-109).
+- **Evidence:** `poe test-obs` passed 3 of 3 on Docker Desktop:
+  - Prometheus scraped a host worker (`up{job="firebreak-worker"} == 1`) and had `firebreak_lease_takeovers_total`;
+  - Grafana served the dashboard by uid;
+  - Tempo found a span sent over OTLP by its `firebreak.run`.
+
+  The stack was stopped afterwards.
+- **Not checked:**
+  - **On Linux,** `host-gateway` reaches the host's bridge address, not its loopback. The API and worker bind to 127.0.0.1, so a Linux host needs them bound to the bridge, or the stack on host networking.
+  - **The dashboard in a browser.** Its JSON loads through Grafana's API.
+- **Revisit when:** staging exists (M11): there the scrape targets are service names, not the host.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

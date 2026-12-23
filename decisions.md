@@ -2391,6 +2391,26 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 
 ---
 
+## D-143: M10c: design tokens, dark first, one responsive column, and a keyboard that survives the refresh
+- **Date:** 2026-12-23 · **Status:** Accepted (M10c; keeps D-123: no build step, no framework)
+- **Decision:**
+  - `style.css` starts with tokens: colours (status and severity use them too), type sizes, spacing, radii. The page is dark unless the browser asks for light. The orange brand colour marks the logo, the focus ring and the current page only; red stays for failures.
+  - Under 900 px the page is one column. The run list shows on the list pages (overview, recorded) and is hidden on a run, approvals or evals, so a phone isn't left with a 340 px column.
+  - Focus is visible everywhere; the first Tab stop is a skip link; the current page is `aria-current`; banners and the connection chip are live regions. `/` searches, `j` and `k` move through the runs. No key acts on a run.
+  - A run shows its stream state in words (connecting, live, reconnecting, restored, replaying, ended), not by colour alone.
+  - The timeline follows new events only while the reader is at the bottom; otherwise a "↓ N new events" button.
+  - The decision card is sticky while the page scrolls. Slow requests show grey placeholders, not an empty page.
+- **Found on the way:** the runs list was rebuilt every 4 s, which dropped keyboard focus and the scroll position. It now keeps both. `test_design.py` pins it.
+- **Tests:** at desktop, tablet and phone widths no page is wider than the window (`scrollWidth`); keyboard, skip link, aria-current, connection states, timeline pill, sticky decision and placeholders each have a browser test.
+- **Not done, and why:**
+  - The evidence charts keep their native `<title>` tooltips; a custom tooltip layer and chart restyle are M10d's, with the evidence redesign.
+  - Colour contrast was read off screenshots, not measured with a tool.
+  - Screenshots were looked at by hand (dark at three widths, light at desktop); there is no image-diff test, because baselines would break on every font change.
+  - A drawer for the run list on phones: it is simply hidden on run pages, and the navigation reaches the list pages.
+- **Revisit when:** a second theme or a settings page needs more than tokens, or contrast needs a tool in CI.
+
+---
+
 ## Pending decisions (decide at the named milestone, with data)
 
 ### P-001: Log template mining (M2) · Resolved by D-048

@@ -6,7 +6,7 @@ small ones. Ground truth (root-cause service and fault) comes from the dataset's
 """
 
 import hashlib
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -57,12 +57,12 @@ class FetchResult:
     bytes: int
 
 
-def _table(path: Path) -> pa.Table:
+def read_table(path: Path) -> pa.Table:
     return pq.read_table(path)  # pyright: ignore[reportUnknownMemberType] - stubs leave a filesystem type open
 
 
 def _read_index(root: Path) -> dict[str, CaseInfo]:
-    rows = _table(root / INDEX).to_pylist()
+    rows = read_table(root / INDEX).to_pylist()
     return {
         str(r["case"]): CaseInfo(
             name=str(r["case"]),
@@ -91,7 +91,7 @@ def load_case(root: Path, name: str) -> Case:
         raise KeyError(f"{name} is not in {root / INDEX}")
     columns = cast(
         "dict[str, list[float | None]]",
-        _table(root / name / "metrics.parquet").to_pydict(),
+        read_table(root / name / "metrics.parquet").to_pydict(),
     )
     time = np.asarray(columns.pop("time"), dtype=np.float64)
     metrics = {k: np.asarray(v, dtype=np.float64) for k, v in columns.items()}
@@ -155,15 +155,24 @@ def _sync(client: httpx.Client, root: Path, entries: Iterator[dict[str, Any]]) -
 
 
 def fetch(
-    client: httpx.Client, root: Path, suite: str = "RE2", with_logs_traces: bool = False
+    client: httpx.Client,
+    root: Path,
+    suite: str = "RE2",
+    with_logs_traces: bool = False,
+    only: Sequence[str] = (),
 ) -> FetchResult:
-    """The index, then each of the suite's cases. A case without logs (RE2-TT) just has none."""
+    """The index, then each of the suite's cases, or just those named in `only`. A case without
+    logs (RE2-TT) just has none."""
     index = _paths_info(client, [INDEX])
     if INDEX not in index:
         raise FetchError(f"{INDEX} is not at {REPO}@{REVISION}")
     first = _sync(client, root, iter([index[INDEX]]))
     names = (*CASE_FILES, *LOGS_TRACES) if with_logs_traces else CASE_FILES
-    wanted = [f"{c.name}/{f}" for c in cases(root, suite) for f in names]
+    chosen = [c for c in cases(root, suite) if not only or c.name in only]
+    unknown = sorted(set(only) - {c.name for c in chosen})
+    if unknown:
+        raise FetchError(f"not in {suite}: {', '.join(unknown)}")
+    wanted = [f"{c.name}/{f}" for c in chosen for f in names]
     found = _paths_info(client, wanted)
     missing = [p for p in wanted if p not in found and p.rsplit("/", 1)[1] in CASE_FILES]
     if missing:

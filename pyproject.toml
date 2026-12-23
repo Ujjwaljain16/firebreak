@@ -48,6 +48,7 @@ dev = [
     "httpx2>=2.16.2",
     "hypothesis>=6.170.17",
     "import-linter>=2.17",
+    "playwright>=1.66.1",
     "poethepoet>=0.49.0",
     "pre-commit>=4.7.0",
     "pyarrow-stubs>=26.0.1.20261221",
@@ -92,6 +93,7 @@ markers = [
     "chaos: kills real worker processes; needs Firebreak's Postgres (uv run poe test-chaos)",
     "adversarial: injected telemetry against the deterministic defences; needs Firebreak's Postgres (uv run poe test-adversarial)",
     "obs: needs Firebreak's own telemetry stack (uv run poe obs-up, then uv run poe test-obs)",
+    "ui: drives Chromium against a real API; needs Firebreak's Postgres (uv run poe test-ui)",
 ]
 
 # Layer rules from decisions.md D-017. Higher layers may import lower ones, never the reverse;
@@ -132,6 +134,7 @@ api = { cmd = "firebreak api", envfile = ".env", help = "Serve the HTTP API on 1
 worker = { cmd = "firebreak worker", envfile = ".env", help = "Run queued investigations: poe worker [--once] [--replay <recorded investigation dir>] [--remediate] [--remember]" }
 test-chaos = { cmd = "pytest -m chaos -q", help = "Kill real workers at random points (FIREBREAK_CHAOS_KILLS, default 100; needs poe db-up)" }
 test-db = { cmd = "pytest -m \"db and not adversarial\" -q", help = "Tests against Firebreak's Postgres, each session in a throwaway database (needs poe db-up)" }
+test-ui = { cmd = "pytest -m ui -q", help = "Browser tests: Chromium against a real API on a throwaway database (needs poe db-up and `playwright install chromium`)" }
 test-adversarial = { cmd = "pytest -m adversarial -q", help = "The adversarial gate: injected telemetry and an obedient scripted model change nothing they shouldn't (needs poe db-up)" }
 load-stop = { cmd = "docker compose -f deploy/compose.yaml --profile gym --profile load rm -sf loadgen", help = "Stop the load generator" }
 
@@ -171,7 +174,7 @@ sequence = [
 [tool.poe.tasks.test]
 help = "Fast tests: no Docker, network or LLM (Firebreak and gym unit tests)"
 sequence = [
-    { cmd = "pytest -m \"not integration and not live and not db and not chaos and not obs\" -q" },
+    { cmd = "pytest -m \"not integration and not live and not db and not chaos and not obs and not ui\" -q" },
     { cmd = "uv run --directory gym --frozen --all-packages pytest -m \"not integration\" -q" },
 ]
 

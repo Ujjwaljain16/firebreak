@@ -34,8 +34,9 @@ function span(seconds) {
   return s < 90 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
 }
 
-// The end-to-end summary of a finished run: how long each stage took and the alert before and
-// after the fix. Every figure is a difference of two recorded event times.
+// The end-to-end summary of a finished run: how long each stage took, and the alert at the first
+// and last recovery checks (both after the fix: nothing samples it before). Every figure is a
+// difference of two recorded event times.
 export function resolution(log) {
   const at = (e) => new Date(e.data.at).getTime();
   const first = (kind) => log.find((e) => e.kind === kind);

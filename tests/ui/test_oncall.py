@@ -223,6 +223,18 @@ def test_a_run_resumed_after_it_parked_was_not_interrupted(page: Page, queue: En
     expect(page.locator('[data-banner="resumed"]')).to_have_count(0)
 
 
+def test_a_parked_run_says_what_it_waits_for(page: Page, queue: Engine) -> None:
+    run_id = seed.queued(queue)
+    events = RunEvents(queue, run_id)
+    events.add("run.parked", payload={"status": "waiting_approval"})
+    events.add("run.resumed", payload={"attempt": 1})
+    events.add("run.parked", payload={"status": "waiting_timer"})
+    page.goto(f"/#/runs/{run_id}")
+    timeline = page.locator("#timeline li")
+    expect(timeline.filter(has_text="waiting for a person")).to_have_count(1)
+    expect(timeline.filter(has_text="waiting for the next recovery check")).to_have_count(1)
+
+
 def test_an_evidence_request_that_fails_says_so_and_can_be_retried(
     page: Page, queue: Engine
 ) -> None:

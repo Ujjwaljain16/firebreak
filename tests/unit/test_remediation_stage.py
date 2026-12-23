@@ -260,7 +260,10 @@ async def test_a_run_that_parks_for_approval_logs_it_and_does_not_fail(
     outcome = await Parks(queue, checkpointer, replay("single-agent"))(run)
     assert outcome["status"] == "waiting_approval"
     last = RunEvents(queue, run.id).read()[-1]
-    assert (last.kind, last.payload) == ("run.parked", {"wake_at": wake.isoformat()})
+    assert (last.kind, last.payload) == (
+        "run.parked",
+        {"status": "waiting_approval", "wake_at": wake.isoformat()},
+    )
 
 
 class FakeRestarts:

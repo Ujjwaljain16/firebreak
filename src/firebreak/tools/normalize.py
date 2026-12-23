@@ -234,6 +234,7 @@ def summarize_deploys(events: Sequence[DeployEvent]) -> dict[str, Any]:
                 "service": redact(e.service),
                 "version": redact(e.version),
                 "previous_version": redact(e.previous_version),
+                **({"message": redact(e.message)[:200]} if e.message else {}),
             }
             for e in sorted(events, key=lambda e: e.at)
         ]

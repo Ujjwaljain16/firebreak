@@ -245,13 +245,18 @@ class DeployEvent:
     service: str
     version: str
     previous_version: str
+    message: str = ""
 
 
 async def deploy_events(loki: Logs, window: Window) -> list[DeployEvent]:
     """Change history, as the gym's CD pipeline reports it (D-037)."""
     events: list[DeployEvent] = []
     for line in await loki.query('{service_name="deploy-pipeline"}', window):
-        words = line.line.split()  # "deployed <service> <version> (previous <version>)"
+        # "deployed <service> <version> (previous <version>)", then ": <message>" if it had one
+        head, _, message = line.line.partition("): ")
+        words = (f"{head})" if message else line.line).split()
         if len(words) == 5 and words[0] == "deployed":
-            events.append(DeployEvent(line.at, words[1], words[2], words[4].rstrip(")")))
+            events.append(
+                DeployEvent(line.at, words[1], words[2], words[4].rstrip(")"), message.strip())
+            )
     return events

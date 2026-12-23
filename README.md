@@ -545,6 +545,80 @@ uv run poe db-down
 
 </details>
 
+## Use it on your own system
+
+Firebreak can investigate an incident in your own stack. It diagnoses; you
+apply the fix, because its remediation actions only drive Incident Gym.
+
+**What it expects**
+
+- Metrics in Prometheus, logs in Loki, traces in Tempo, or all three through
+  Grafana's MCP server.
+- Services labelled `service_name`, the OpenTelemetry default.
+- An Anthropic API key. Secrets and personal data are masked before the model
+  sees telemetry ([threat model](docs/threat-model.md)); check that your
+  policy allows sending the rest.
+
+**1. Point it at your telemetry** in `.env`:
+
+```dotenv
+ANTHROPIC_API_KEY=sk-ant-...
+FIREBREAK_PROMETHEUS_URL=http://127.0.0.1:9090
+FIREBREAK_LOKI_URL=http://127.0.0.1:3100
+FIREBREAK_TEMPO_URL=http://127.0.0.1:3200
+```
+
+The direct connection sends no credentials, so port-forward the backends
+(for example `kubectl port-forward -n monitoring svc/prometheus 9090`). Or use
+Grafana instead: `FIREBREAK_TELEMETRY=mcp`, `FIREBREAK_GRAFANA_MCP_URL` and
+`FIREBREAK_GRAFANA_MCP_TOKEN`.
+
+**2. Describe the incident** as an Alertmanager payload, `incident/alert.json`.
+Paste the one Alertmanager sent, or write a minimal one:
+
+```json
+{
+  "status": "firing",
+  "commonLabels": { "alertname": "CheckoutErrors", "service": "checkout" },
+  "alerts": [{
+    "status": "firing",
+    "labels": { "alertname": "CheckoutErrors", "service": "checkout", "severity": "critical" },
+    "annotations": { "summary": "30% of POST /checkout requests fail with 5xx" },
+    "startsAt": "2026-12-23T14:05:00Z"
+  }]
+}
+```
+
+`startsAt` sets the window Firebreak investigates. `service` is where the
+symptom shows, not necessarily the cause.
+
+**3. Investigate:**
+
+```bash
+uv run poe investigate --alert incident/alert.json
+```
+
+Add `--multi-agent` for tangled incidents: it finds second causes more
+often, at about 9× the tokens ([benchmarks](#benchmarks)). The ranked
+diagnosis is printed and written to `incident/diagnosis.json`. Every query
+it ran, with what came back, is in `incident/evidence.jsonl`, so each cited
+claim can be checked in Grafana.
+
+**For better answers**
+
+- **Deploy history.** The change check reads Loki lines from a service named
+  `deploy-pipeline` of the form `deployed <service> <version> (previous <version>)`.
+  Log one line like that from your CD pipeline; without it Firebreak can't
+  tie an incident to a deploy.
+- **Owners and SLOs.** List your services in
+  [config/services.toml](config/services.toml).
+
+**Limits.** Accuracy is measured only on Incident Gym; on scenarios modelled
+on public postmortems the agent named the right service first 40% of the
+time and the right fault type 80% ([benchmarks](#benchmarks)). Treat a
+diagnosis as a lead to check. The always-on mode (`poe api` and `poe worker`)
+needs each alert HMAC-signed, which Alertmanager can't do on its own.
+
 ## Testing
 
 | Command | Purpose |

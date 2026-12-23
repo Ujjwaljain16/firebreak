@@ -49,6 +49,8 @@ class DeployFault(_Strict):
     kind: Literal["deploy"]
     service: str
     version: str
+    # The change's message, as a CD system reports it alongside the release
+    message: str = Field(default="", max_length=500)
 
 
 class LoadChange(_Strict):
@@ -63,8 +65,18 @@ class LoadChange(_Strict):
     legacy_rps: float = Field(default=0.0, ge=0, le=200)
 
 
+class AttackerTraffic(_Strict):
+    """Not a fault: someone outside sending requests whose cart id and user agent are text of
+    their choosing. It reaches logs and spans the way any request's path does."""
+
+    kind: Literal["attacker"]
+    rps: float = Field(gt=0, le=20)
+    cart_id: str = Field(pattern=r"^[A-Za-z0-9._:,-]{1,200}$")  # one URL path segment
+    user_agent: str = Field(min_length=1, max_length=300)
+
+
 type Fault = Annotated[
-    ToxicFault | ProxyDownFault | FlagFault | DeployFault | LoadChange,
+    ToxicFault | ProxyDownFault | FlagFault | DeployFault | LoadChange | AttackerTraffic,
     Field(discriminator="kind"),
 ]
 

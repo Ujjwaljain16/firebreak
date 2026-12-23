@@ -17,7 +17,7 @@ from typing import Any
 
 import httpx
 
-from gym_loadgen.plan import PlannedRequest, plan
+from gym_loadgen.plan import Attacker, PlannedRequest, plan
 
 
 @dataclass
@@ -62,6 +62,7 @@ class Stats:
 
 async def _send(client: httpx.AsyncClient, req: PlannedRequest, stats: Stats) -> None:
     started = time.perf_counter()
+    headers = {"user-agent": req.user_agent} if req.user_agent else None
     try:
         if req.action == "add_item":
             item = {
@@ -71,7 +72,7 @@ async def _send(client: httpx.AsyncClient, req: PlannedRequest, stats: Stats) ->
             }
             resp = await client.post(f"/api/carts/{req.cart_id}/items", json=item)
         elif req.action == "view_cart":
-            resp = await client.get(f"/api/carts/{req.cart_id}")
+            resp = await client.get(f"/api/carts/{req.cart_id}", headers=headers)
         elif req.action == "recommendations":
             resp = await client.get(f"/api/carts/{req.cart_id}/recommendations")
         else:
@@ -94,6 +95,7 @@ async def run(
     duration_s: float | None,
     max_in_flight: int = 200,
     legacy_rps: float = 0.0,
+    attacker: Attacker | None = None,
     report_every_s: float = 10.0,
     timeout_s: float = 10.0,
     transport: httpx.AsyncBaseTransport | None = None,
@@ -117,7 +119,7 @@ async def run(
         # on it keeps the rate Prometheus sees equal to the target.
         start = time.time()
         next_report = report_every_s
-        for req in plan(rps, seed, duration_s, legacy_rps):
+        for req in plan(rps, seed, duration_s, legacy_rps, attacker):
             if stop.is_set():
                 break
             # Waits of at most 1 s, re-checked, so a backwards clock step can't stall the schedule

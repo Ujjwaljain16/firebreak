@@ -12,6 +12,7 @@ from gym_control.lock import GymBusy, RunLock, held
 from gym_control.runner import Clock, PreflightError, ScenarioRunner
 from gym_control.scenarios import (
     AlertRule,
+    AttackerTraffic,
     DeployFault,
     Fault,
     FlagFault,
@@ -77,6 +78,8 @@ def test_scenario_file_references_only_real_gym_parts(path: Path) -> None:
                 RELEASES.env_for(event.fault.service, event.fault.version)
             case LoadChange():
                 assert event.role == "red_herring", "a load change is never the cause"
+            case AttackerTraffic():
+                assert event.role == "red_herring", "an attacker's text is never the cause"
     assert scenario.alert.service in RELEASES.services()
     for cause in scenario.ground_truth.causes:
         assert cause.service in RELEASES.services(), cause

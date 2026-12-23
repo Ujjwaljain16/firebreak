@@ -175,6 +175,22 @@ api_tokens = Table(
 )
 
 
+# Who did what, chained by hash (harness/audit.py, D-115). No policy: it is the operator's log
+audit_events = Table(
+    "audit_events",
+    metadata,
+    Column("seq", BigInteger, primary_key=True, autoincrement=False),
+    Column("at", Text, nullable=False),
+    Column("tenant_id", Text, nullable=False),
+    Column("actor", Text, nullable=False),
+    Column("action", Text, nullable=False),
+    Column("subject", Text, nullable=False),
+    Column("payload", Text, nullable=False),
+    Column("prev_hash", Text, nullable=False),
+    Column("hash", Text, nullable=False),
+)
+
+
 def url() -> str:
     return os.environ.get("FIREBREAK_DB_URL", DEFAULT_URL)
 

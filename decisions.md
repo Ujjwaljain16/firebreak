@@ -2481,6 +2481,27 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Not checked live yet:** a real cluster for the Kubernetes source (minikube's images aren't downloaded), the GitHub API, a real Alertmanager container, and an investigation with a renamed label (needs a model).
 - **Revisit when:** v1.2 adds Kubernetes actions and needs the same cluster access.
 
+## D-149: v1.2 fixes Kubernetes deployments through kubectl, dry-run first, and tells Slack from the run's events
+- **Context:** v1.1 connected Firebreak to someone else's stack, but its fixes only drove the gym. An on-call engineer on Kubernetes wants the proposed rollback carried out, with approval, and to hear about it where they already are.
+- **Decision:**
+  1. **Kubernetes target.** `FIREBREAK_ACTUATOR=kubernetes` drives `kubectl` in `FIREBREAK_KUBE_NAMESPACE` on the deployments named in `FIREBREAK_KUBE_DEPLOYMENTS`. Unlisted deployments are refused by the target itself as well as by policy (the list is what policy knows as the known services).
+     - Every change is first sent as `--dry-run=server`, so RBAC or admission refusals fail before anything moves. Each change then waits for `rollout status`.
+     - A rollback is `rollout undo --to-revision` to the newest revision that ran the wanted image tags, so the whole pod template comes back, not only the image.
+     - A restart is the patch `kubectl rollout restart` makes, because that command can't dry-run (found on the real cluster). The stamp is to the microsecond, so two restarts in one second still differ.
+     - It uses the current kubectl context: the operator scopes it with RBAC.
+  2. **Recovery check.** It already used the alert's own query. It now sends the v1.1 Prometheus login.
+  3. **Slack.** It is driven by the run's event stream (approval requested, recovery checked, escalated or failed), so a message can't claim what the run didn't record. Posting is best effort with a 5-second timeout: an outage is logged and never fails a run.
+- **Evidence:**
+  - **minikube (Kubernetes 1.37, kubectl 1.34):**
+    - rollback 1.5.0 → 1.4.0 in 1.2 s, and the deploy source then dated the undo by the Deployment's progress;
+    - restart landed;
+    - an unlisted deployment and an unknown version were refused;
+    - acting as a read-only service account, the restart failed at the dry run, with exactly one patch call and nothing changed;
+    - `doctor` with `FIREBREAK_DEPLOYS=kubernetes` found both deploys.
+  - **Property test:** the unsafe-action test drew the Kubernetes target in about 830 of its 3,000 cases, with a deployment the cluster runs but nobody listed. No unsafe action ran, and no change went without a dry run.
+- **Not covered:** the kill-mid-fix chaos test still runs against the file target, which stands in for any target through the same observe and landed contract; it doesn't kill workers against a cluster. Slack was tested against a fake webhook, not a real workspace.
+- **Revisit when:** a team needs Argo Rollouts or Helm, or scale and other action types.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

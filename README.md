@@ -548,8 +548,8 @@ uv run poe db-down
 ## Use it on your own system
 
 Firebreak can investigate incidents in your own stack, on demand or as soon
-as Alertmanager fires. It diagnoses; you apply the fix, because its
-remediation actions only drive Incident Gym so far.
+as Alertmanager fires. On Kubernetes it can also roll back or restart a
+deployment, with a person's approval in production.
 
 **What it expects**
 
@@ -657,6 +657,37 @@ on the dashboard; a repeat of a group whose run is still open joins it. Serve
 the API over HTTPS anywhere but your own machine, since the token travels
 with every alert.
 
+### 4. Let it fix things on Kubernetes
+
+With `--remediate`, the worker proposes a fix for a diagnosed incident: a
+rollback to the version before a recent deploy, or a restart. After the fix
+it waits a minute, then runs the alert's own query three times, 20 seconds
+apart. If the alert still fires, it undoes the fix once and escalates. In
+`.env`:
+
+```dotenv
+FIREBREAK_ACTUATOR=kubernetes
+FIREBREAK_KUBE_NAMESPACE=shop
+# The only deployments it may change; anything else is refused
+FIREBREAK_KUBE_DEPLOYMENTS=checkout,cart
+FIREBREAK_ENVIRONMENT=production   # every fix waits for a person's approval
+# Optional: tell a Slack channel when a fix needs approval, recovers, or the run escalates
+FIREBREAK_SLACK_WEBHOOK_URL=https://hooks.slack.com/services/...
+FIREBREAK_PUBLIC_URL=https://firebreak.example.com
+```
+
+```bash
+uv run poe worker --remediate
+```
+
+It uses `kubectl` with the current context, so give that context only `get`
+on deployments and replica sets, plus `patch` on the listed deployments.
+Every change is sent as a server-side dry run first: if the cluster would
+refuse it (RBAC, an admission policy), nothing moves. A rollback goes back to
+the newest revision that ran the earlier image tags (`rollout undo
+--to-revision`), and a restart sets the same annotation `kubectl rollout
+restart` does. Approve or reject from the dashboard's inbox.
+
 **Limits.** Accuracy is measured only on Incident Gym; on scenarios modelled
 on public postmortems the agent named the right service first 40% of the
 time and the right fault type 80% ([benchmarks](#benchmarks)). Treat a
@@ -710,7 +741,7 @@ configured through `FIREBREAK_CHAOS_KILLS`.
 
 - [x] Use it on your own stack: logins, your service label, Kubernetes and
   GitHub deploy history, Alertmanager straight in, `firebreak doctor` (v1.1)
-- [ ] Real fixes in Kubernetes, behind approval, with Slack messages (v1.2)
+- [x] Kubernetes rollback and restart behind approval, with Slack messages (v1.2)
 - [ ] Escalate to the team only when unsure; re-investigate after a failed fix (v1.3)
 
 ## Documentation

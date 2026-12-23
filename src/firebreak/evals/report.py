@@ -75,6 +75,24 @@ def _causes_found(summaries: dict[str, SuiteSummary], scores: list[RunScore]) ->
     return lines
 
 
+def _replayed(scores: list[RunScore]) -> list[str]:
+    replayed = sum(s.telemetry_source == "capture" for s in scores)
+    if not replayed:
+        return []
+    return [
+        f"> **Replayed:** {replayed} of {len(scores)} runs replayed the captured telemetry of "
+        "the scenario's first run instead of running the gym again (D-137). Their repeats "
+        "measure model variance only, not load variance: don't compare pass^k with fresh gym "
+        "runs.",
+        "",
+    ]
+
+
+def _run_name(r: RunScore) -> str:
+    name = f"`{Path(r.run_dir).name}`"
+    return f"{name} (replay of `{r.captured_from}`)" if r.captured_from else name
+
+
 def render(
     suite: str, agent: str, k: int, summary: SuiteSummary, scores: list[RunScore], git: str
 ) -> str:
@@ -94,6 +112,7 @@ def render(
             "trustworthy; don't compare these numbers with scored runs.",
             "",
         ]
+    lines += _replayed(scores)
     lines += [
         "## Overall (macro over scenarios, 95% bootstrap CI over scenarios)",
         "",
@@ -138,7 +157,7 @@ def render(
         )
         predicted = ", ".join(r.predicted_services) or r.diagnosis_status
         lines.append(
-            f"| `{Path(r.run_dir).name}` | {'yes' if r.scored else 'no'} | "
+            f"| {_run_name(r)} | {'yes' if r.scored else 'no'} | "
             f"{expected} | {predicted} | {'yes' if r.ac1 else 'no'} |"
         )
     outage = [r for r in scores if r.escalated is not None]
@@ -203,6 +222,7 @@ def render_comparison(suite: str, k: int, agents: dict[str, list[RunScore]], git
             "drift above 1% (D-036). Compare these agents with each other, not with scored runs.",
             "",
         ]
+    lines += _replayed(agents[base])
     lines += [
         "## Overall (macro over scenarios, 95% bootstrap CI over scenarios)",
         "",

@@ -17,6 +17,8 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable
+from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -34,6 +36,7 @@ from firebreak.graph.investigator import InvestigationError
 from firebreak.graph.loop import OutOfSteps
 from firebreak.harness import db
 from firebreak.harness.context import Memory
+from firebreak.tools.telemetry_capture import Capture, CaptureTransport, Mode
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 GYM_DIR = REPO_ROOT / "gym"
@@ -41,12 +44,36 @@ SCENARIOS = GYM_DIR / "scenarios"
 REPORTS = REPO_ROOT / "evals" / "reports"
 PROMETHEUS_URL = os.environ.get("FIREBREAK_PROMETHEUS_URL", "http://127.0.0.1:9090")
 
+# Where a repeat's run keeps the telemetry answers its agents got, for the repeats after it
+CAPTURE = Path("capture") / "telemetry.jsonl"
+
 # An agent gets the alert and a directory of its own for its records
 type Agent = Callable[[dict[str, Any], Path], Diagnosis]
 
 
+@dataclass(frozen=True)
+class Telemetry:
+    """How the agent being run reaches its telemetry: the moment its window ends, and the
+    capture its HTTP requests go through, if any (D-137)."""
+
+    now: float | None = None
+    transport: CaptureTransport | None = None
+
+
+_current: ContextVar[Telemetry | None] = ContextVar("telemetry", default=None)
+
+
+def _telemetry() -> Telemetry:
+    return _current.get() or Telemetry()
+
+
+def _cli_options() -> dict[str, Any]:
+    t = _telemetry()
+    return {"transport": t.transport, "now": t.now}
+
+
 def _heuristic(alert: dict[str, Any], records: Path) -> Diagnosis:
-    prometheus = heuristic.Prometheus(PROMETHEUS_URL)
+    prometheus = heuristic.Prometheus(PROMETHEUS_URL, transport=_telemetry().transport)
     try:
         return heuristic.diagnose(alert, prometheus)
     finally:
@@ -56,7 +83,7 @@ def _heuristic(alert: dict[str, Any], records: Path) -> Diagnosis:
 def _single_agent(alert: dict[str, Any], records: Path) -> Diagnosis:
     run_dir = records.parent.parent
     metadata = {"run": run_dir.name, "git": git_describe()}
-    return asyncio.run(cli.run(alert, records, records / "cassettes", metadata))
+    return asyncio.run(cli.run(alert, records, records / "cassettes", metadata, **_cli_options()))
 
 
 @functools.cache
@@ -69,7 +96,10 @@ def _single_agent_memory(alert: dict[str, Any], records: Path) -> Diagnosis:
     # difference is what memory gave it
     run_dir = records.parent.parent
     metadata = {"run": run_dir.name, "git": git_describe(), "memory": True}
-    return asyncio.run(cli.run(alert, records, records / "cassettes", metadata, memory=_memory()))
+    run = cli.run(
+        alert, records, records / "cassettes", metadata, memory=_memory(), **_cli_options()
+    )
+    return asyncio.run(run)
 
 
 def _single_agent_mcp(alert: dict[str, Any], records: Path) -> Diagnosis:
@@ -81,7 +111,7 @@ def _single_agent_mcp(alert: dict[str, Any], records: Path) -> Diagnosis:
 
 
 def _graph_walk(alert: dict[str, Any], records: Path) -> Diagnosis:
-    prometheus = heuristic.Prometheus(PROMETHEUS_URL)
+    prometheus = heuristic.Prometheus(PROMETHEUS_URL, transport=_telemetry().transport)
     try:
         return graph_walk.diagnose(alert, prometheus)
     finally:
@@ -91,14 +121,23 @@ def _graph_walk(alert: dict[str, Any], records: Path) -> Diagnosis:
 def _multi_agent(alert: dict[str, Any], records: Path) -> Diagnosis:
     run_dir = records.parent.parent
     metadata = {"run": run_dir.name, "git": git_describe()}
-    return asyncio.run(cli.run(alert, records, records / "cassettes", metadata, multi_agent=True))
+    run = cli.run(
+        alert, records, records / "cassettes", metadata, multi_agent=True, **_cli_options()
+    )
+    return asyncio.run(run)
 
 
 def _multi_agent_memory(alert: dict[str, Any], records: Path) -> Diagnosis:
     run_dir = records.parent.parent
     metadata = {"run": run_dir.name, "git": git_describe(), "memory": True}
     run = cli.run(
-        alert, records, records / "cassettes", metadata, multi_agent=True, memory=_memory()
+        alert,
+        records,
+        records / "cassettes",
+        metadata,
+        multi_agent=True,
+        memory=_memory(),
+        **_cli_options(),
     )
     return asyncio.run(run)
 
@@ -199,10 +238,13 @@ def _run(argv: list[str], cwd: Path | None = None) -> str:
     return result.stdout
 
 
-def run_scenario(scenario_id: str, allow_drift: bool, hold: bool = False) -> Path:
-    record = gym.call(
-        "run_scenario", {"scenario_id": scenario_id, "allow_drift": allow_drift, "hold": hold}
-    )
+def run_scenario(
+    scenario_id: str, allow_drift: bool, hold: bool = False, keep_telemetry: bool = False
+) -> Path:
+    arguments = {"scenario_id": scenario_id, "allow_drift": allow_drift, "hold": hold}
+    if keep_telemetry:
+        arguments["keep_telemetry"] = True
+    record = gym.call("run_scenario", arguments)
     return Path(record["out_dir"])
 
 
@@ -281,7 +323,20 @@ def _outage(run_dir: Path) -> dict[str, Any] | None:
     return outage
 
 
-def diagnose_run(run_dir: Path, agent: Agent, out: Path) -> Diagnosis | None:
+def capture_transport(capture: Capture, mode: Mode) -> CaptureTransport:
+    return CaptureTransport(capture, mode)
+
+
+def diagnose_run(
+    run_dir: Path,
+    agent: Agent,
+    out: Path,
+    capture: Capture | None = None,
+    mode: Mode = "record",
+    now: float | None = None,
+) -> Diagnosis | None:
+    """`now` ends the incident window, which is when the agent starts unless a replay gives the
+    live run's; with a `capture`, the agent's telemetry goes through it in `mode`."""
     alert_file = run_dir / "alert.json"
     if not alert_file.exists():
         return None
@@ -289,21 +344,30 @@ def diagnose_run(run_dir: Path, agent: Agent, out: Path) -> Diagnosis | None:
     spec = _outage(run_dir)
     out.mkdir(parents=True, exist_ok=True)
     outage = Outage(spec, out / "evidence.jsonl") if spec else contextlib.nullcontext()
+    transport = capture_transport(capture, mode) if capture is not None else None
+    investigated_at = time.time() if now is None else now
+    token = _current.set(Telemetry(investigated_at, transport))
     started = time.perf_counter()
     diagnosis: Diagnosis | None = None
     error: str | None = None
     failure: str | None = None
-    with outage:
-        try:
-            diagnosis = agent(alert, out)
-        except InvestigationError as exc:
-            error = str(exc)  # no diagnosis: the scorer counts the run as a miss
-            failure = "out_of_steps" if isinstance(exc, OutOfSteps) else "no_submission"
+    try:
+        with outage:
+            try:
+                diagnosis = agent(alert, out)
+            except InvestigationError as exc:
+                error = str(exc)  # no diagnosis: the scorer counts the run as a miss
+                failure = "out_of_steps" if isinstance(exc, OutOfSteps) else "no_submission"
+    finally:
+        _current.reset(token)
     record: dict[str, Any] = {
         "seconds": round(time.perf_counter() - started, 1),
         "error": error,
         "failure": failure,
+        "investigated_at": investigated_at,
     }
+    if transport is not None:
+        record["telemetry"] = transport.counts()
     if isinstance(outage, Outage):
         record["outage"] = {**(spec or {}), "injected": outage.injected}
     (out / "agent.json").write_text(json.dumps(record) + "\n", encoding="utf-8", newline="\n")
@@ -357,6 +421,58 @@ def write_comparison(
     return path
 
 
+def _check_replayable(agents: list[str], via: str | None, hold: bool) -> None:
+    """Replays stand in for the gym only where the capture sees every telemetry request."""
+    if via is not None:
+        raise ValueError("--repeat-from-capture can't replay through --via-api: the worker asks")
+    if hold:
+        raise ValueError("--repeat-from-capture can't replay --hold: a remediation needs the gym")
+    if "single-agent-mcp" in agents or os.environ.get("FIREBREAK_TELEMETRY") == "mcp":
+        raise ValueError("--repeat-from-capture captures HTTP telemetry, not Grafana's MCP server")
+
+
+def replay_dir(source: Path, repeat: int) -> Path:
+    """Repeat `repeat` of the gym run in `source`: its alert, ground truth and run record,
+    marked as a replay of that run's captured telemetry."""
+    out = source.parent / f"{source.name}-r{repeat}"
+    out.mkdir()
+    for name in ("alert.json", "ground_truth.json"):
+        if (source / name).exists():
+            shutil.copyfile(source / name, out / name)
+    run = json.loads((source / "run.json").read_text(encoding="utf-8"))
+    run |= {"telemetry_source": "capture", "captured_from": source.name, "repeat": repeat}
+    (out / "run.json").write_text(json.dumps(run, indent=2), encoding="utf-8", newline="\n")
+    return out
+
+
+def _investigated_at(run_dir: Path, agent: str) -> float | None:
+    record = agent_dir(run_dir, agent) / "agent.json"
+    if not record.exists():
+        return None
+    return json.loads(record.read_text(encoding="utf-8")).get("investigated_at")
+
+
+def _captured_repeats(
+    scenario_id: str, agents: list[str], chosen: dict[str, Agent], k: int, allow_drift: bool
+) -> list[Path]:
+    """One gym run, kept until its repeats are done, and k - 1 replays of what it served."""
+    source = run_scenario(scenario_id, allow_drift, keep_telemetry=True)
+    try:
+        capture = Capture(source / CAPTURE)
+        for name in agents:
+            diagnose_run(source, chosen[name], agent_dir(source, name), capture, "record")
+        run_dirs = [source]
+        for repeat in range(2, k + 1):
+            replay = replay_dir(source, repeat)
+            for name in agents:
+                now = _investigated_at(source, name)
+                diagnose_run(replay, chosen[name], agent_dir(replay, name), capture, "replay", now)
+            run_dirs.append(replay)
+    finally:
+        gym.call("end", {})
+    return run_dirs
+
+
 def run_suite(
     suite: str,
     agents: list[str],
@@ -365,16 +481,26 @@ def run_suite(
     only: list[str] | None = None,
     via: str | None = None,
     hold: bool = False,
+    repeat_from_capture: bool = False,
 ) -> list[Path]:
     """Every agent diagnoses every run while its telemetry is live, so a comparison between
-    agents is paired: same incidents, same environment (D-044)."""
+    agents is paired: same incidents, same environment (D-044).
+
+    With `repeat_from_capture`, each scenario runs on the gym once, and repeats 2..k replay the
+    telemetry that run's agents got (D-137): what differs between repeats is the model, not
+    the load."""
     ids = scenario_ids(suite)
     unknown = sorted(set(only or []) - set(ids))
     if unknown:
         raise ValueError(f"not in {suite}: {unknown}")
+    if repeat_from_capture:
+        _check_replayable(agents, via, hold)
     chosen = AGENTS if via is None else api_agents(agents, via)
     run_dirs: list[Path] = []
     for scenario_id in [s for s in ids if not only or s in only]:
+        if repeat_from_capture and k > 1:
+            run_dirs += _captured_repeats(scenario_id, agents, chosen, k, allow_drift)
+            continue
         for _ in range(k):
             run_dir = run_scenario(scenario_id, allow_drift, hold)
             try:

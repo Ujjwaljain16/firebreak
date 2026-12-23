@@ -66,6 +66,12 @@ def main(argv: list[str] | None = None) -> int:
         metavar="URL",
         help="Hand each alert to Firebreak's API (signed, like Alertmanager) and score its run",
     )
+    sub.choices["run"].add_argument(
+        "--repeat-from-capture",
+        action="store_true",
+        help="Run the gym once per scenario; repeats 2..k replay that run's captured telemetry "
+        "(model variance only, D-137)",
+    )
     sub.choices["score"].add_argument("run_dirs", nargs="+", type=Path)
     sub.choices["compare"].add_argument(
         "--name", help="Report file name (default: <suite>-comparison)"
@@ -127,6 +133,7 @@ def main(argv: list[str] | None = None) -> int:
             args.scenario,
             via=args.via_api,
             hold=args.hold,
+            repeat_from_capture=args.repeat_from_capture,
         )
     elif args.command == "compare":
         if len(agents) < 2:

@@ -1852,6 +1852,36 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - **The team's roles.**
   - **A live model's susceptibility** (experiment 4).
 
+## D-113: Per-user API tokens with ranked roles; the decider comes from the token; webhooks expire
+- **Date:** 2026-12-23 · **Status:** Accepted (M9.7)
+- **Decision:**
+  1. **`api_tokens` holds one row per token**, with its SHA-256, user, role, tenant, and when it was made and revoked.
+     - A token is `secrets.token_urlsafe(32)`, printed once by `firebreak token create`. It is random, not chosen, so a slow hash adds nothing.
+     - Anything not shaped like a token is refused before any database lookup.
+  2. **Roles are ranked:** `viewer` < `responder` < `approver` < `admin`. Each may do what the ranks below it may.
+     - Reading runs, evidence, memory and events needs `viewer`.
+     - Cancelling needs `responder`.
+     - Deciding an approval needs `approver`.
+     - The report gives `admin` the tools, memory deletion and budgets. None of those endpoints exist yet, so `admin` gates nothing beyond the others today.
+  3. **The decider is the token's user.** `by` left the request body (sending it is a 422), so a client can no longer approve in someone else's name. The page dropped its "your name" box and shows who the API says decided.
+  4. **The dev token is a bootstrap.** `FIREBREAK_API_TOKEN` acts as the admin `local-dev` until the first real token is made, and then never again: revoking every token doesn't reopen it. A fresh install works with no extra steps, and a configured one has no shared secret left in it.
+  5. **Webhooks sign `<timestamp>.<body>`.** The timestamp goes in `X-Firebreak-Timestamp`, and one more than five minutes off is refused. That closes the replay of a captured request (report §17.3). The eval suite's relay and the demo script sign the new way.
+  6. **Not yet:**
+     - **Recent-auth for approvals:** comes with OIDC sessions in M11 (D-105).
+     - **Tenancy:** the token's tenant is carried but not yet used. Runs get a tenant in M9.8, and the API will scope by it then.
+- **Evidence:**
+  - `test_rbac.py`, 33 tests:
+    - tokens are stored only as their hash;
+    - revoked and unknown tokens are refused;
+    - the dev token stops working after the first real token;
+    - the endpoint × role matrix (6 endpoints × 4 roles), which admits each role down to its least and refuses the rest with a 403;
+    - a body naming the decider is a 422;
+    - a webhook signed an hour ago or an hour ahead is refused, and so is one signed without its timestamp;
+    - an unknown role can't be made;
+    - the CLI creates and revokes a token against a throwaway database.
+  - `test_api.py` was moved to the new signature and decider.
+  - **Gates:** `poe check` clean; `poe test` 494 + 87 gym; `poe test-db` 242 plus the new ones; `poe test-adversarial` 20.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

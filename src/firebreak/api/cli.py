@@ -59,7 +59,7 @@ from firebreak.harness.tool_gateway import EvidenceSink, ToolGateway
 from firebreak.memory import embeddings
 from firebreak.memory.topology import apply_manifest, edges_at
 from firebreak.telemetry import metrics
-from firebreak.tools.actions import FileTarget, GymDeployer, PrometheusProbe, Restart, Rollback
+from firebreak.tools.actions import Restart, Rollback, action_target
 from firebreak.tools.deploys import (
     AllDeploys,
     DeploySource,
@@ -341,15 +341,15 @@ async def serve(
         prometheus = os.environ.get("FIREBREAK_PROMETHEUS_URL", PROMETHEUS_URL)
         remediation = None
         if remediate:
-            target = FileTarget.from_env(os.environ)
-            gym: GymDeployer | FileTarget = target or GymDeployer(REPO_ROOT / "gym")
+            backend = Backend.from_env(os.environ, "PROMETHEUS", PROMETHEUS_URL)
+            target, probe = action_target(os.environ, REPO_ROOT / "gym", backend)
             remediation = Remediation(
-                deployer=gym,
-                probe=target or PrometheusProbe(prometheus),
+                deployer=target,
+                probe=probe,
                 environment=policy.environment(os.environ),
                 settle_s=settle_s,
                 interval_s=interval_s,
-                actuators={"rollback_deploy": Rollback(gym), "restart_service": Restart(gym)},
+                actuators={"rollback_deploy": Rollback(target), "restart_service": Restart(target)},
             )
         executor = RunExecutor(
             engine,

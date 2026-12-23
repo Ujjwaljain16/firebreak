@@ -43,7 +43,8 @@ def _seconds(stamp: str) -> float:
     return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
 
 
-def _version(pod_template: Mapping[str, Any]) -> str:
+def template_version(pod_template: Mapping[str, Any]) -> str:
+    """The image tags a pod template runs, as one version string."""
     images = [c["image"] for c in pod_template["spec"]["containers"]]
     tags = [i.rsplit(":", 1)[1] if ":" in i.rsplit("/", 1)[-1] else i for i in images]
     return ",".join(tags)
@@ -74,7 +75,7 @@ def rollouts(replica_sets: Mapping[str, Any], deployments: Mapping[str, Any]) ->
             (
                 int(notes["deployment.kubernetes.io/revision"]),
                 _seconds(meta["creationTimestamp"]),
-                _version(rs["spec"]["template"]),
+                template_version(rs["spec"]["template"]),
                 notes.get("kubernetes.io/change-cause", ""),
             )
         )

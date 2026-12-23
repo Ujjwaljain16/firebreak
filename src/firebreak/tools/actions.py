@@ -1,7 +1,7 @@
 """Adapters for the systems a remediation acts on. Only the action ledger calls these (D-014).
 
 The gym is driven through its own CLI (`gym_control`), as the eval suite does: Firebreak can't
-import gym code (D-037). A real deployment would put a CD system's rollback API here instead.
+import gym code (D-037). A Kubernetes cluster is driven through `kubectl`, with its own login.
 """
 
 import asyncio
@@ -17,6 +17,8 @@ from typing import Any, Protocol
 import httpx
 
 from firebreak.domain.remediation import ProposedAction
+from firebreak.tools.deploys import template_version
+from firebreak.tools.telemetry import Backend
 
 
 class ActionError(Exception):
@@ -133,15 +135,95 @@ class GymDeployer:
             raise ActionError(f"{service} is still started at {before} after a restart")
 
 
+class KubernetesTarget:
+    """Deployments in one namespace, and only the ones listed: anything else is refused here
+    as well as by policy. Every change is first sent as a server-side dry run, so a change the
+    cluster would refuse (RBAC, admission, a bad revision) fails before anything moves, and
+    each one waits for its rollout to finish.
+
+    A rollback goes back to the newest revision that ran the wanted image tags, with
+    `rollout undo --to-revision`: the whole pod template comes back, not only the image."""
+
+    RESTARTED = "kubectl.kubernetes.io/restartedAt"
+
+    def __init__(
+        self,
+        namespace: str,
+        deployments: Sequence[str],
+        runner: Runner = _run,
+        rollout_timeout_s: int = 300,
+    ) -> None:
+        if not deployments:
+            raise ValueError(
+                "name the deployments Firebreak may change (FIREBREAK_KUBE_DEPLOYMENTS)"
+            )
+        self._namespace = namespace
+        self._allowed = sorted(set(deployments))
+        self._runner = runner
+        self._timeout = rollout_timeout_s
+
+    def _kubectl(self, *args: str) -> str:
+        return self._runner(["kubectl", *args, "-n", self._namespace])
+
+    def _deployment(self, service: str) -> dict[str, Any]:
+        if service not in self._allowed:
+            raise ActionError(f"{service} is not in FIREBREAK_KUBE_DEPLOYMENTS")
+        found: dict[str, Any] = json.loads(
+            self._kubectl("get", "deployment", service, "-o", "json")
+        )
+        return found
+
+    def _change(self, service: str, *change: str) -> None:
+        self._kubectl(*change, "--dry-run=server")
+        self._kubectl(*change)
+        self._kubectl("rollout", "status", f"deployment/{service}", f"--timeout={self._timeout}s")
+
+    def services(self) -> list[str]:
+        return list(self._allowed)
+
+    def running_version(self, service: str) -> str:
+        return template_version(self._deployment(service)["spec"]["template"])
+
+    def deploy(self, service: str, version: str) -> None:
+        uid = self._deployment(service)["metadata"]["uid"]
+        listed = json.loads(self._kubectl("get", "replicasets", "-o", "json"))
+        revisions = [
+            int(rs["metadata"]["annotations"]["deployment.kubernetes.io/revision"])
+            for rs in listed["items"]
+            if any(o.get("uid") == uid for o in rs["metadata"].get("ownerReferences", []))
+            and template_version(rs["spec"]["template"]) == version
+        ]
+        if not revisions:
+            raise ActionError(f"{service} has no revision that ran {version}")
+        self._change(
+            service, "rollout", "undo", f"deployment/{service}", f"--to-revision={max(revisions)}"
+        )
+        now = self.running_version(service)
+        if now != version:
+            raise ActionError(f"{service} is on {now!r} after rolling back to {version}")
+
+    def started_at(self, service: str) -> str:
+        template: dict[str, Any] = self._deployment(service)["spec"]["template"]
+        notes: dict[str, str] = template["metadata"].get("annotations") or {}
+        return notes.get(self.RESTARTED, "never restarted")
+
+    def restart(self, service: str) -> None:
+        before = self.started_at(service)
+        self._change(service, "rollout", "restart", f"deployment/{service}")
+        if self.started_at(service) == before:
+            raise ActionError(f"{service} was not restarted")
+
+
 class PrometheusProbe:
     """Is an alert's condition true right now? An instant query returns a series while it is."""
 
-    def __init__(self, base_url: str) -> None:
-        self._base_url = base_url
+    def __init__(self, backend: Backend, transport: httpx.AsyncBaseTransport | None = None) -> None:
+        self._backend = backend
+        self._transport = transport
 
     async def firing(self, expr: str) -> bool:
-        async with httpx.AsyncClient(base_url=self._base_url, timeout=10.0) as client:
-            resp = await client.get("/api/v1/query", params={"query": expr})
+        async with self._backend.client(self._transport) as client:
+            resp = await client.get(f"{self._backend.url}/api/v1/query", params={"query": expr})
         if resp.status_code != 200:
             raise ActionError(f"recovery query failed ({resp.status_code}): {resp.text[:300]}")
         result: list[Any] = resp.json()["data"]["result"]
@@ -167,15 +249,6 @@ class FileTarget:
         started = dict.fromkeys(versions, "start-0")
         state: dict[str, Any] = {"versions": versions, "started_at": started, "changes": []}
         cls(path)._write({**state, "firing": firing, "latency_s": latency_s})
-
-    @classmethod
-    def from_env(cls, env: Mapping[str, str]) -> "FileTarget | None":
-        named = env.get("FIREBREAK_ACTUATOR")
-        if not named:
-            return None
-        if not named.startswith("file:"):
-            raise ValueError(f"FIREBREAK_ACTUATOR must be file:<path>, not {named!r}")
-        return cls(Path(named.removeprefix("file:")))
 
     def _read(self) -> dict[str, Any]:
         state: dict[str, Any] = json.loads(self.path.read_text(encoding="utf-8"))
@@ -234,3 +307,24 @@ class FileTarget:
         state = self._read()
         await asyncio.sleep(float(state.get("latency_s", 0.0)) / 2)  # as a query takes time
         return bool(state["firing"])
+
+
+type Target = GymDeployer | FileTarget | KubernetesTarget
+
+
+def action_target(
+    env: Mapping[str, str], gym_dir: Path, prometheus: Backend
+) -> tuple[Target, FileTarget | PrometheusProbe]:
+    """What FIREBREAK_ACTUATOR names (the gym by default), and how to check it recovered."""
+    named = env.get("FIREBREAK_ACTUATOR", "gym")
+    if named.startswith("file:"):
+        target = FileTarget(Path(named.removeprefix("file:")))
+        return target, target
+    probe = PrometheusProbe(prometheus)
+    if named == "gym":
+        return GymDeployer(gym_dir), probe
+    if named == "kubernetes":
+        listed = [d.strip() for d in env.get("FIREBREAK_KUBE_DEPLOYMENTS", "").split(",")]
+        namespace = env.get("FIREBREAK_KUBE_NAMESPACE", "default")
+        return KubernetesTarget(namespace, [d for d in listed if d]), probe
+    raise ValueError(f"FIREBREAK_ACTUATOR must be gym, kubernetes or file:<path>, not {named!r}")

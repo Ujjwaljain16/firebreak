@@ -1910,6 +1910,31 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - The migration's downgrade passes `test_record_stores` (down to base). It also ran by mistake on the dev database and was rolled back with it.
   - **Gates:** `poe check` clean; `poe test` 501 + 87 gym; `poe test-db` 257; `poe test-adversarial` 20.
 
+## D-115: The audit log is a hash chain in Postgres, written in the same transaction as the change
+- **Date:** 2026-12-23 · **Status:** Accepted (M9.9)
+- **Decision:**
+  1. **What an event holds.** `audit_events` stores the sequence number, time, tenant, actor, action, subject and a JSON payload. Each event also stores the hash of the one before it and its own SHA-256 over a canonical JSON of all of those.
+  2. **Appends never fork the chain.** They take a transaction-scoped advisory lock, read the last event and write the next, inside the caller's transaction, so an event exists exactly when the change it records does.
+  3. **Today it records:**
+     - approval decisions (the decider, the action's key and the reason);
+     - token creation and revocation (never the token itself).
+
+     Memory deletion is audited when an endpoint for it exists; none does yet.
+  4. **The app's role may append but not change the log.** Its `UPDATE`, `DELETE` and `TRUNCATE` on `audit_events` are revoked. Only the owner can alter the log, and `verify` would show it.
+  5. **`firebreak audit verify`** walks the chain and names the first event that breaks it: a gap in the sequence, a wrong link, or contents that don't match the hash.
+- **Not covered:** cutting off the newest events leaves a valid, shorter chain. Publishing the head hash somewhere else would close that, and isn't done.
+- **Evidence:**
+  - `test_audit.py`, 11 tests:
+    - a clean chain verifies;
+    - an edited payload, an edited actor, a deletion, and an edit with a recomputed hash are each caught at the event they break;
+    - a swap of two events is caught;
+    - four writers at once leave one 40-event chain;
+    - a refused decision writes nothing, and an accepted one writes exactly its event;
+    - token changes are audited without the secret;
+    - the app's role can append, and its `UPDATE`, `DELETE` and `TRUNCATE` are refused;
+    - the CLI reports ok, then "broken at event 2".
+  - **Gates:** `poe check` clean; `poe test` 516 + 87 gym; `poe test-db` 274; `poe test-adversarial` 20.
+
 ---
 
 ## Pending decisions (decide at the named milestone, with data)

@@ -12,6 +12,7 @@ ledger and a recovery check. It is called again each time the run is claimed, an
 from the ledger, so nothing is planned, asked or done twice.
 """
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -20,7 +21,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from sqlalchemy import Engine
 
-from firebreak.domain.diagnosis import Diagnosis
+from firebreak.domain.diagnosis import Diagnosis, DiagnosisStatus, FaultClass
 from firebreak.domain.remediation import NoSafeAction, ProposedAction
 from firebreak.harness import ledger, policy
 from firebreak.harness.policy import Environment
@@ -43,39 +44,101 @@ def _fired_at(alert: Mapping[str, Any]) -> float:
     return min(datetime.fromisoformat(a["startsAt"]).timestamp() for a in alert.get("alerts", []))
 
 
-def plan(
+SERVICE = re.compile(r"[a-z][a-z0-9-]{0,62}")
+RELEASE = re.compile(r"v?\d{1,6}(?:\.\d{1,6}){0,3}(?:-[0-9A-Za-z.]{1,32})?")
+MAX_QUERY = 2000
+
+
+@dataclass(frozen=True)
+class Deploy:
+    service: str
+    version: str
+    previous_version: str
+    at: float
+
+
+@dataclass(frozen=True)
+class PlannerInput:
+    """Everything the Planner may read: fields with a fixed vocabulary or a checked shape.
+
+    Hypothesis summaries, evidence and alert annotations never get here, so text an attacker
+    put in the telemetry can't reach a proposal (report §17.2). A field with the wrong shape is
+    dropped, not repaired.
+    """
+
+    status: DiagnosisStatus
+    service: str | None  # the top hypothesis's, if it is a well-formed service name
+    fault_class: FaultClass | None
+    deploys: tuple[Deploy, ...]
+    # Services with a deploy whose versions aren't release numbers: nothing to roll back to
+    unreadable_deploys: frozenset[str]
+    recovery_query: str | None
+    fired_at: float
+
+
+def planner_input(
     diagnosis: Diagnosis, deploys: Sequence[Mapping[str, Any]], alert: Mapping[str, Any]
-) -> ProposedAction | NoSafeAction:
-    if diagnosis.status != "diagnosed" or not diagnosis.hypotheses:
-        return NoSafeAction(reason=f"the incident was not diagnosed ({diagnosis.status})")
-    top = diagnosis.hypotheses[0]
-    if top.fault_class == "resource_exhaustion":
-        recovery = alert_expression(alert)
+) -> PlannerInput:
+    top = diagnosis.hypotheses[0] if diagnosis.hypotheses else None
+    service = top.service if top is not None and SERVICE.fullmatch(top.service) else None
+    kept: list[Deploy] = []
+    unreadable: set[str] = set()
+    for d in deploys:
+        name, version, previous = (
+            str(d.get(k, "")) for k in ("service", "version", "previous_version")
+        )
+        if not SERVICE.fullmatch(name):
+            continue
+        if RELEASE.fullmatch(version) and RELEASE.fullmatch(previous):
+            kept.append(Deploy(name, version, previous, float(d["at"])))
+        else:
+            unreadable.add(name)
+    query = alert_expression(alert)
+    return PlannerInput(
+        status=diagnosis.status,
+        service=service,
+        fault_class=top.fault_class if top is not None else None,
+        deploys=tuple(kept),
+        unreadable_deploys=frozenset(unreadable),
+        recovery_query=query if query is not None and len(query) <= MAX_QUERY else None,
+        fired_at=_fired_at(alert),
+    )
+
+
+def plan(given: PlannerInput) -> ProposedAction | NoSafeAction:
+    if given.status != "diagnosed" or given.fault_class is None:
+        return NoSafeAction(reason=f"the incident was not diagnosed ({given.status})")
+    service = given.service
+    if service is None:
+        return NoSafeAction(reason="the diagnosed service is not a well-formed service name")
+    if given.fault_class == "resource_exhaustion":
+        recovery = given.recovery_query
         if recovery is None:
             return NoSafeAction(reason="the alert carries no expression to check recovery against")
         return ProposedAction.create(
             "restart_service",
-            top.service,
+            service,
             {},
             recovery,
-            reason=f"{top.service} has exhausted a resource; a restart frees what it holds",
+            reason=f"{service} has exhausted a resource; a restart frees what it holds",
         )
-    if top.fault_class != "deploy_regression":
-        return NoSafeAction(reason=f"no catalogued fix for {top.fault_class} at {top.service}")
-    fired = _fired_at(alert)
-    candidates = [d for d in deploys if d.get("service") == top.service and d["at"] <= fired]
+    if given.fault_class != "deploy_regression":
+        return NoSafeAction(reason=f"no catalogued fix for {given.fault_class} at {service}")
+    if service in given.unreadable_deploys:
+        return NoSafeAction(reason=f"a deploy of {service} has versions that aren't releases")
+    candidates = [d for d in given.deploys if d.service == service and d.at <= given.fired_at]
     if not candidates:
-        return NoSafeAction(reason=f"no deploy of {top.service} before the alert to roll back")
-    latest = max(candidates, key=lambda d: d["at"])
-    recovery = alert_expression(alert)
+        return NoSafeAction(reason=f"no deploy of {service} before the alert to roll back")
+    latest = max(candidates, key=lambda d: d.at)
+    recovery = given.recovery_query
     if recovery is None:
         return NoSafeAction(reason="the alert carries no expression to check recovery against")
     return ProposedAction.create(
         "rollback_deploy",
-        top.service,
-        {"from_version": str(latest["version"]), "to_version": str(latest["previous_version"])},
+        service,
+        {"from_version": latest.version, "to_version": latest.previous_version},
         recovery,
-        reason=f"{top.service} {latest['version']} is the diagnosed regression",
+        reason=f"{service} {latest.version} is the diagnosed regression",
     )
 
 
@@ -122,7 +185,7 @@ async def remediate(
     didn't bring recovery is undone once, the same way, and the run escalates."""
     entries = ledger.actions(engine, run.id)
     if not entries:
-        proposed = plan(diagnosis, deploys, run.alert)
+        proposed = plan(planner_input(diagnosis, deploys, run.alert))
         if isinstance(proposed, NoSafeAction):
             events.add("remediation.none", payload={"reason": proposed.reason})
             return _end("completed", diagnosis)

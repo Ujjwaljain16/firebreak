@@ -708,8 +708,10 @@ configured through `FIREBREAK_CHAOS_KILLS`.
 - [ ] Recalibrate the team's Verifier, which currently never concludes
 - [ ] Deployment and load testing
 
-**Status:** frozen as of 2026-12-23. The open items above are research
-extensions; the product itself is complete.
+- [x] Use it on your own stack: logins, your service label, Kubernetes and
+  GitHub deploy history, Alertmanager straight in, `firebreak doctor` (v1.1)
+- [ ] Real fixes in Kubernetes, behind approval, with Slack messages (v1.2)
+- [ ] Escalate to the team only when unsure; re-investigate after a failed fix (v1.3)
 
 ## Documentation
 

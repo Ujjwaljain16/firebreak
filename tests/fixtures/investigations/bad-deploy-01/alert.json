@@ -1,0 +1,38 @@
+{
+  "version": "4",
+  "groupKey": "{}:{alertname=\"GatewayCheckoutErrors\"}",
+  "truncatedAlerts": 0,
+  "status": "firing",
+  "receiver": "firebreak",
+  "groupLabels": {
+    "alertname": "GatewayCheckoutErrors"
+  },
+  "commonLabels": {
+    "alertname": "GatewayCheckoutErrors",
+    "service": "gateway",
+    "severity": "critical"
+  },
+  "commonAnnotations": {
+    "summary": "More than 20% of POST /api/checkout requests at the gateway are failing with 5xx",
+    "value": "0.848"
+  },
+  "externalURL": "http://127.0.0.1:9090",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "GatewayCheckoutErrors",
+        "service": "gateway",
+        "severity": "critical"
+      },
+      "annotations": {
+        "summary": "More than 20% of POST /api/checkout requests at the gateway are failing with 5xx",
+        "value": "0.848"
+      },
+      "startsAt": "2026-12-23T08:53:43.709305Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "generatorURL": "http://127.0.0.1:9090/graph?g0.expr=sum%28rate%28http_server_request_duration_seconds_count%7Bservice_name%3D%22gateway%22%2Chttp_route%3D%22%2Fapi%2Fcheckout%22%2Chttp_response_status_code%3D~%225..%22%7D%5B1m%5D%29%29+%2F+sum%28rate%28http_server_request_duration_seconds_count%7Bservice_name%3D%22gateway%22%2Chttp_route%3D%22%2Fapi%2Fcheckout%22%7D%5B1m%5D%29%29+%3E+0.2",
+      "fingerprint": "f2920b67b4cddd01"
+    }
+  ]
+}

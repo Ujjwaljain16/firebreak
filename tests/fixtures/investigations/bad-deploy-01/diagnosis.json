@@ -1,0 +1,29 @@
+{
+  "agent": "single-agent-v1",
+  "status": "diagnosed",
+  "hypotheses": [
+    {
+      "service": "checkout",
+      "fault_class": "deploy_regression",
+      "confidence": 0.85,
+      "summary": "Checkout 1.5.0 deployed at 1798015983; checkout then returned 502 on POST /orders. In the failing trace checkout's call to payment-svc /charges gets a 422, which checkout turns into a 502 the gateway passes on. Cart calls succeed. Error log templates are new in the incident. Rolled back to 1.4.0 at 1798016094, after the last error log.",
+      "evidence_ids": [
+        "ev-1bc48e1f",
+        "ev-fef8fabf",
+        "ev-0eb12d4b",
+        "ev-a5b971e4"
+      ]
+    },
+    {
+      "service": "payment",
+      "fault_class": "config_error",
+      "confidence": 0.1,
+      "summary": "Less likely: payment-svc may have begun rejecting charges (422) due to a validation change on its side. No payment deploy appears in the window, so the checkout regression fits better.",
+      "evidence_ids": [
+        "ev-fef8fabf",
+        "ev-0eb12d4b"
+      ]
+    }
+  ],
+  "unavailable": []
+}

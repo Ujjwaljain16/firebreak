@@ -302,6 +302,16 @@ def create_app(engine: Engine, *, webhook_secret: str, api_token: str) -> FastAP
             now = inspector.current(conn, who.tenant_id, inspector.episode_ids(events))
         return {"calls": inspector.calls(events, now)}
 
+    @app.get("/v1/me")
+    def me(who: Annotated[Principal, viewer]) -> dict[str, Any]:
+        """Who the token belongs to, so the page shows only what they may do."""
+        return {
+            "user": who.user,
+            "role": who.role,
+            "tenant_id": who.tenant_id,
+            "may_decide": who.may("approver"),
+        }
+
     @app.get(
         "/v1/runs/{run_id}/graph",
     )

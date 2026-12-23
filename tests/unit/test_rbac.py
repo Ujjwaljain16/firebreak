@@ -81,6 +81,9 @@ ENDPOINTS: list[tuple[str, str, Role]] = [
     ("GET", "/v1/runs/{run}", "viewer"),
     ("GET", "/v1/runs/{run}/evidence", "viewer"),
     ("GET", "/v1/runs/{run}/memory", "viewer"),
+    ("GET", "/v1/runs/{run}/graph", "viewer"),
+    ("GET", "/v1/approvals", "viewer"),
+    ("GET", "/v1/me", "viewer"),
     ("POST", "/v1/runs/{run}/cancel", "responder"),
     ("POST", "/v1/approvals/apr-none/decision", "approver"),
 ]
@@ -154,3 +157,13 @@ def test_the_cli_makes_a_token_shown_once_and_revokes_it(
     assert main(["token", "revoke", token_id]) == 0
     assert tokens.lookup(queue, secret) is None
     assert main(["token", "revoke", token_id]) == 1
+
+
+def test_the_caller_can_see_who_they_are_and_what_they_may_do(
+    api: TestClient, queue: Engine
+) -> None:
+    made = tokens.create(queue, user="val", role="responder", tenant_id="t2")
+    me = api.get("/v1/me", headers=_bearer(made.secret)).json()
+    assert me == {"user": "val", "role": "responder", "tenant_id": "t2", "may_decide": False}
+    boss = tokens.create(queue, user="ann", role="approver")
+    assert api.get("/v1/me", headers=_bearer(boss.secret)).json()["may_decide"] is True

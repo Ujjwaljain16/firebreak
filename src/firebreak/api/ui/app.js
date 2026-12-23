@@ -1,5 +1,6 @@
 // The page: a runs list and one run's detail, routed by the URL's hash (`#/runs/<id>`).
-import { api, events, post, signIn, signedIn, whenSignedOut } from "./api.js";
+import { api, events, signIn, signedIn, whenSignedOut } from "./api.js";
+import { approvalCard, change, drawInbox } from "./approvals.js";
 import { Run, drawBoard, drawCost, drawEvidence, drawLanes } from "./cockpit.js";
 import { ago, chip, clock, el, until } from "./dom.js";
 import { drawGraph } from "./graph.js";
@@ -10,6 +11,7 @@ let stream = null;
 let current = new Run(); // the selected run, as its events have built it
 let evidence = [];
 let chosen = null; // the evidence id open in the panel
+let me = null; // who the token belongs to: /v1/me
 
 function render() {
   app.replaceChildren();
@@ -28,11 +30,25 @@ function render() {
   }
   app.append(el("main", {}, el("div", { id: "runs" }), el("div", { id: "detail" },
     el("p", { class: "empty" }, "Pick a run on the left."))));
-  route();
+  // Without knowing the role, the page still reads; it just offers no decisions
+  api("/v1/me").catch(() => ({ role: "unknown", may_decide: false }))
+    .then((found) => { me = found; route(); });
 }
 
 function route() {
-  if (!signedIn() || !document.getElementById("detail")) return;
+  if (!signedIn() || !document.getElementById("detail") || !me) return;
+  if (location.hash === "#/approvals") {
+    selected = null;
+    if (stream) stream.abort();
+    showInbox();
+    refreshRuns();
+    return;
+  }
+  if (!location.hash || location.hash === "#/") {
+    selected = null;
+    if (stream) stream.abort();
+    document.getElementById("detail").replaceChildren(el("p", { class: "empty" }, "Pick a run on the left."));
+  }
   const match = location.hash.match(/^#\/runs\/([^/]+)(\/graph)?$/);
   const id = match ? decodeURIComponent(match[1]) : null;
   if (id && id !== selected) selectRun(id);
@@ -40,8 +56,28 @@ function route() {
   refreshRuns();
 }
 
+async function showInbox() {
+  const detail = document.getElementById("detail");
+  try {
+    const { approvals } = await api("/v1/approvals?status=pending");
+    if (location.hash === "#/approvals") drawInbox(detail, approvals, me, () => { showInbox(); refreshRuns(); });
+  } catch (err) {
+    detail.replaceChildren(el("p", { class: "error" }, String(err.message)));
+  }
+}
+
+async function refreshCount() {
+  const link = document.getElementById("inbox-link");
+  try {
+    const { approvals } = await api("/v1/approvals?status=pending");
+    link.textContent = `Approvals (${approvals.length})`;
+    link.classList.toggle("waiting", approvals.length > 0);
+  } catch { /* the runs list shows the error */ }
+}
+
 async function refreshRuns() {
   if (!signedIn()) return;
+  refreshCount();
   const list = document.getElementById("runs");
   if (!list) return;
   try {
@@ -148,26 +184,6 @@ async function refreshRun() {
   showActions(run);
 }
 
-// The exact change, per action type, so a person approves what the system will do
-export function change(a) {
-  if (a.action_type === "rollback_deploy") return `${a.target_service}: ${a.params.from_version} → ${a.params.to_version}`;
-  if (a.action_type === "restart_service") return `${a.target_service}: restart on its current release`;
-  return `${a.action_type}: ${a.target_service}`;
-}
-
-function plainly(a) {
-  if (a.action_type === "rollback_deploy") return `Roll ${a.target_service} back one release.`;
-  if (a.action_type === "restart_service") return `Restart ${a.target_service} in place.`;
-  return `Run ${a.action_type} on ${a.target_service}.`;
-}
-
-// What happens if the fix doesn't bring recovery (D-100)
-function ifItFails(a) {
-  if (a.undoes) return "This is the undo of a fix that didn't help. Afterwards the run escalates.";
-  if (a.action_type === "rollback_deploy") return `If ${a.target_service} doesn't recover, Firebreak deploys ${a.params.from_version} again (asking first where needed) and escalates.`;
-  return "If the service doesn't recover, there is nothing to undo: the run escalates.";
-}
-
 function showActions(run) {
   const slot = document.getElementById("approval-slot");
   const box = document.getElementById("actions");
@@ -191,30 +207,8 @@ function showActions(run) {
   const approval = run.approval;
   if (approval && approval.status === "pending") {
     const action = run.actions.find((a) => a.id === approval.action_id) || run.actions[0];
-    const why = el("input", { type: "text", placeholder: "reason (optional)", maxlength: "2000" });
-    const message = el("span", { class: "muted" });
-    const decide = async (approve) => {
-      buttons.forEach((b) => { b.disabled = true; });
-      try {
-        const result = await post(`/v1/approvals/${encodeURIComponent(approval.id)}/decision`,
-          { approve, action_key: action.key, reason: why.value.trim() });
-        message.textContent = `${result.status} by ${result.by}`;
-        refreshRun(); refreshRuns();
-      } catch (err) {
-        message.textContent = String(err.message);
-        buttons.forEach((b) => { b.disabled = false; });
-      }
-    };
-    const buttons = [
-      el("button", { class: "primary", onclick: () => decide(true) }, "Approve"),
-      el("button", { class: "danger", onclick: () => decide(false) }, "Reject"),
-    ];
-    slot.append(el("section", { class: "approval" },
-      el("h2", {}, "Waiting for your decision"),
-      el("div", { class: "change" }, change(action)),
-      el("p", { class: "muted" }, ifItFails(action)),
-      el("p", { class: "muted" }, `${plainly(action)} This request ${until(approval.expires_at)}; if nobody decides, the run escalates and nothing changes.`),
-      el("div", { class: "actions-row" }, why, ...buttons, message)));
+    slot.append(approvalCard({ approval, action, key: action.key, me,
+      onDecided: () => { refreshRun(); refreshRuns(); } }));
   }
 }
 

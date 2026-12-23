@@ -52,6 +52,7 @@ from firebreak.harness.model_gateway import (
     Profile,
     load_profile,
 )
+from firebreak.harness.notify import events_from_env
 from firebreak.harness.records import JsonlSink
 from firebreak.harness.remediation import Remediation
 from firebreak.harness.scheduler import LEASE_S, Run, Worker
@@ -359,6 +360,7 @@ async def serve(
             remediation=remediation,
             remember=writer,
             memory=briefed,
+            events=events_from_env(os.environ),
         )
         worker = Worker(engine, name, executor, lease_s=lease_s, heartbeat_s=lease_s / 3)
         await worker.run(until_empty=once)

@@ -91,6 +91,7 @@ markers = [
     "db: needs Firebreak's Postgres (uv run poe db-up, then uv run poe test-db)",
     "chaos: kills real worker processes; needs Firebreak's Postgres (uv run poe test-chaos)",
     "adversarial: injected telemetry against the deterministic defences; needs Firebreak's Postgres (uv run poe test-adversarial)",
+    "obs: needs Firebreak's own telemetry stack (uv run poe obs-up, then uv run poe test-obs)",
 ]
 
 # Layer rules from decisions.md D-017. Higher layers may import lower ones, never the reverse;
@@ -122,6 +123,9 @@ scenario = { cmd = "uv run --directory gym --frozen --all-packages python -m gym
 gym-drift = { cmd = "uv run --directory gym --frozen --all-packages python -m gym_control drift", help = "Measure gym container clock drift vs the host" }
 gym-reset = { cmd = "uv run --directory gym --frozen --all-packages python -m gym_control reset", help = "Clear every fault and redeploy baselines" }
 db-up = { cmd = "docker compose -f deploy/compose.yaml --profile core up -d --wait", help = "Start Firebreak's Postgres on 127.0.0.1:5433 (data kept across restarts)" }
+obs-up = { cmd = "docker compose -f deploy/compose.yaml --profile obs up -d --wait", help = "Start Firebreak's own telemetry stack: Grafana on 127.0.0.1:13000, OTLP on 14318 (D-106)" }
+obs-down = { cmd = "docker compose -f deploy/compose.yaml --profile obs down", help = "Stop Firebreak's own telemetry stack" }
+test-obs = { cmd = "pytest -m obs -q", help = "Checks against Firebreak's own telemetry stack (needs poe obs-up)" }
 db-down = { cmd = "docker compose -f deploy/compose.yaml --profile core down", help = "Stop Firebreak's Postgres (volume kept)" }
 migrate = { cmd = "alembic upgrade head", help = "Bring Firebreak's database to the latest schema" }
 api = { cmd = "firebreak api", envfile = ".env", help = "Serve the HTTP API on 127.0.0.1:8780 (needs poe db-up, and the secrets in .env)" }
@@ -167,7 +171,7 @@ sequence = [
 [tool.poe.tasks.test]
 help = "Fast tests: no Docker, network or LLM (Firebreak and gym unit tests)"
 sequence = [
-    { cmd = "pytest -m \"not integration and not live and not db and not chaos\" -q" },
+    { cmd = "pytest -m \"not integration and not live and not db and not chaos and not obs\" -q" },
     { cmd = "uv run --directory gym --frozen --all-packages pytest -m \"not integration\" -q" },
 ]
 

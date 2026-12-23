@@ -31,12 +31,22 @@ _OPERATION: dict[RunType, str] = {"chain": "invoke_agent", "llm": "chat", "tool"
 _COPIED = ("run", "git", "prompt_version", "tier", "suite", "scenario")
 
 
+_providers: list[TracerProvider] = []
+
+
 def tracer_for(exporter: SpanExporter, *, batch: bool = False) -> trace.Tracer:
     """Firebreak's own provider, not the global one, so nothing else's spans mix in."""
     provider = TracerProvider(resource=Resource.create({"service.name": "firebreak"}))
     processor = BatchSpanProcessor(exporter) if batch else SimpleSpanProcessor(exporter)
     provider.add_span_processor(processor)
+    _providers.append(provider)
     return provider.get_tracer("firebreak")
+
+
+def flush() -> None:
+    """Send what's batched now. A provider also flushes when the process exits."""
+    for provider in _providers:
+        provider.force_flush()
 
 
 def otel_from_env() -> trace.Tracer:

@@ -1,0 +1,9 @@
+# Grafana provisioning for Firebreak's own dashboards (the `obs` profile)
+apiVersion: 1
+
+providers:
+  - name: "Firebreak"
+    type: file
+    options:
+      path: /var/lib/firebreak-dashboards
+      foldersFromFilesStructure: false

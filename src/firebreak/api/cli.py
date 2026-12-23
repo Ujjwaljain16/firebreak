@@ -28,12 +28,14 @@ from sqlalchemy import Engine
 
 from firebreak.api.app import create_app
 from firebreak.api.worker import (
+    AGENTS,
     EpisodeWriter,
     Gateways,
     RunExecutor,
     checkpoint_serde,
     graph_tag,
 )
+from firebreak.domain import webhook
 from firebreak.domain.diagnosis import Diagnosis
 from firebreak.domain.records import Evidence, LlmCall
 from firebreak.graph import team
@@ -329,6 +331,24 @@ def _token(args: argparse.Namespace) -> int:
         engine.dispose()
 
 
+def _send_alert(alert: Path, agent: str, url: str) -> int:
+    body = alert.read_bytes()
+    resp = httpx.post(
+        f"{url.rstrip('/')}/v1/alerts/alertmanager",
+        params={"agent": agent},
+        content=body,
+        headers=webhook.signed_headers(os.environ["FIREBREAK_WEBHOOK_SECRET"], body),
+        timeout=10,
+    )
+    if resp.is_error:
+        sys.stdout.write(f"refused ({resp.status_code}): {resp.text}\n")
+        return 1
+    queued = resp.json()
+    note = " (a duplicate of a run already open)" if queued["duplicate"] else ""
+    sys.stdout.write(f"queued run {queued['run_id']}{note}\n")
+    return 0
+
+
 def _audit_verify() -> int:
     engine = db.connect(db.url())
     try:
@@ -420,6 +440,10 @@ def main(argv: list[str] | None = None) -> int:
     tok_new.add_argument("--tenant", default="default")
     tok_old = tok_sub.add_parser("revoke", help="Stop a token working")
     tok_old.add_argument("id")
+    snd = sub.add_parser("alert", help="Send a signed Alertmanager alert to the API")
+    snd.add_argument("alert", type=Path, help="an Alertmanager webhook payload (JSON)")
+    snd.add_argument("--agent", default="single-agent", choices=AGENTS)
+    snd.add_argument("--url", default="http://127.0.0.1:8780")
     aud = sub.add_parser("audit", help="Check the audit log's hash chain")
     aud.add_argument("check", choices=["verify"])
     topo = sub.add_parser("topology-sync", help="Update the service map from Tempo's service graph")
@@ -428,6 +452,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "token":
         return _token(args)
+    if args.command == "alert":
+        return _send_alert(args.alert, args.agent, args.url)
     if args.command == "audit":
         return _audit_verify()
     if args.command == "topology-sync":

@@ -518,6 +518,19 @@ def _serve_api(port: int) -> int:
     return 0
 
 
+def _demo_site(run_ids: list[str], out: Path, url: str) -> int:
+    from firebreak.api import static_site
+
+    token = os.environ.get("FIREBREAK_API_TOKEN", "")
+    if not token:
+        sys.stderr.write("demo-site needs FIREBREAK_API_TOKEN to read the runs\n")
+        return 2
+    with httpx.Client(base_url=url, timeout=30.0) as client:
+        static_site.build(client, token, out, run_ids)
+    sys.stdout.write(f"wrote {out} with {len(run_ids)} runs\n")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="firebreak")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -588,6 +601,10 @@ def main(argv: list[str] | None = None) -> int:
     snd.add_argument("alert", type=Path, help="an Alertmanager webhook payload (JSON)")
     snd.add_argument("--agent", default="single-agent", choices=AGENTS)
     snd.add_argument("--url", default="http://127.0.0.1:8780")
+    site = sub.add_parser("demo-site", help="Write a static, read-only copy of recorded runs")
+    site.add_argument("runs", nargs="+", help="the run ids to include")
+    site.add_argument("--out", type=Path, default=Path("site"))
+    site.add_argument("--url", default="http://127.0.0.1:8780")
     aud = sub.add_parser("audit", help="Check the audit log's hash chain")
     aud.add_argument("check", choices=["verify"])
     topo = sub.add_parser("topology-sync", help="Update the service map from Tempo's service graph")
@@ -600,6 +617,8 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(_doctor(not args.no_model))
     if args.command == "alert":
         return _send_alert(args.alert, args.agent, args.url)
+    if args.command == "demo-site":
+        return _demo_site(args.runs, args.out, args.url)
     if args.command == "audit":
         return _audit_verify()
     if args.command == "topology-sync":

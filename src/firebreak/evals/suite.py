@@ -179,6 +179,31 @@ def via_api(
     """An agent that hands the alert to Firebreak's API, as Alertmanager would, and waits for
     the queued run to end. Scoring is unchanged: the run's diagnosis is written as usual."""
 
+    auth = {"Authorization": f"Bearer {token}"}
+
+    def wait(run_id: str) -> dict[str, Any]:
+        deadline = time.monotonic() + timeout_s
+        while True:
+            run = client.get(f"/v1/runs/{run_id}", headers=auth)
+            run.raise_for_status()
+            shown = run.json()
+            if shown["status"] in TERMINAL:
+                return shown
+            if time.monotonic() > deadline:
+                status = shown["status"]
+                raise InvestigationError(f"run {run_id} still {status} after {timeout_s:.0f} s")
+            time.sleep(poll_s)
+
+    def second_look(run_id: str) -> str | None:
+        # The run's event log is complete once it has ended, so the stream closes by itself
+        log = client.get(f"/v1/runs/{run_id}/events", headers=auth)
+        log.raise_for_status()
+        for block in log.text.split("\n\n"):
+            fields = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
+            if fields.get("event") == "run.reinvestigating":
+                return json.loads(fields["data"])["payload"]["run_id"]
+        return None
+
     def agent(alert: dict[str, Any], records: Path) -> Diagnosis:
         body = json.dumps(alert).encode()
         posted = client.post(
@@ -189,18 +214,18 @@ def via_api(
         )
         posted.raise_for_status()
         run_id = posted.json()["run_id"]
-        (records / "api_run.json").write_text(json.dumps({"run_id": run_id}) + "\n", "utf-8")
-        deadline = time.monotonic() + timeout_s
-        while True:
-            run = client.get(f"/v1/runs/{run_id}", headers={"Authorization": f"Bearer {token}"})
-            run.raise_for_status()
-            shown = run.json()
-            if shown["status"] in TERMINAL:
-                break
-            if time.monotonic() > deadline:
-                status = shown["status"]
-                raise InvestigationError(f"run {run_id} still {status} after {timeout_s:.0f} s")
-            time.sleep(poll_s)
+        recorded: dict[str, Any] = {"run_id": run_id}
+        (records / "api_run.json").write_text(json.dumps(recorded) + "\n", "utf-8")
+        shown = wait(run_id)
+        # After a fix that didn't help, Firebreak investigates once more: its answer then is
+        # the one that counts, and the first is kept beside it
+        if shown["status"] == "escalated" and (follow_up := second_look(run_id)) is not None:
+            if shown.get("diagnosis") is not None:
+                first = json.dumps(shown["diagnosis"], indent=2) + "\n"
+                (records / "first_diagnosis.json").write_text(first, "utf-8")
+            recorded["second_look"] = follow_up
+            (records / "api_run.json").write_text(json.dumps(recorded) + "\n", "utf-8")
+            run_id, shown = follow_up, wait(follow_up)
         if shown.get("diagnosis") is None:
             reason = shown.get("terminal_reason")
             raise InvestigationError(f"run {run_id} {shown['status']}: {reason}")

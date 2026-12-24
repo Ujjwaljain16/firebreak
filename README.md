@@ -758,14 +758,21 @@ configured through `FIREBREAK_CHAOS_KILLS`.
 - [x] Harness metrics and traces, a nightly eval
 - [ ] Measure prompt-injection success on a live model, with and without spotlighting
 - [ ] The agent on RCAEval RE2, against the classical baselines
-- [ ] Recalibrate the team's Verifier, which currently never concludes
+- [ ] Recalibrate the team's Verifier, which currently never concludes. A fix (a veto must
+  cite new evidence; unconfirmed answers stand, marked) is drafted and needs its recorded
+  team fixtures re-recorded on a live model
 - [ ] Deployment and load testing
+- [ ] Measure the second look (a re-investigation after a fix that didn't help) on live incidents
+- [ ] Measure memory on new instances of known incidents (`--seed-offset` exists for this)
+- [ ] Re-check a "no fault" answer before accepting it, so the adaptive agent can hand it to the team
+- [ ] More held-out runs for the adaptive threshold (it was tested on 4 incidents)
 
 - [x] Use it on your own stack: logins, your service label, Kubernetes and
   GitHub deploy history, Alertmanager straight in, `firebreak doctor` (v1.1)
 - [x] Kubernetes rollback and restart behind approval, with Slack messages (v1.2)
 - [x] Escalate to the team only when unsure, re-investigate after a failed fix, memory on
-  by default, postmortem drafts (v1.3; the escalation threshold isn't tuned yet)
+  by default, postmortem drafts (v1.3; the escalation threshold was tuned to 0.50 on
+  recorded runs, [D-153](decisions.md))
 
 ## Documentation
 

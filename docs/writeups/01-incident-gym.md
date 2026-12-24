@@ -1,6 +1,6 @@
 # Building an incident gym: fault injection with ground truth on a laptop
 
-*Draft, write-up #1 of the Firebreak build. Commit, config and eval reports are linked at the end.*
+*Write-up #1 of the Firebreak build. Commit, config and eval reports are linked at the end.*
 
 You can't tell whether an incident-investigation agent is any good by watching a few demos. You need incidents where you already know the answer, lots of them, reproducible, and you need a dumb baseline to beat. So before writing any agent, I built the gym.
 

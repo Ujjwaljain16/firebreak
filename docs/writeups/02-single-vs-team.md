@@ -1,6 +1,6 @@
 # Single agent vs parallel investigators: what multi-agent actually bought, and what it cost
 
-*Draft, write-up #2 of the Firebreak build. The numbers come from `evals/reports/20261128T0511Z-m3.md`; the decisions are D-055 to D-060.*
+*Write-up #2 of the Firebreak build. The numbers come from `evals/reports/20261128T0511Z-m3.md`; the decisions are D-055 to D-060.*
 
 The obvious next step after a working incident agent is a team of them: a Lead who plans, investigators who each dig into one signal in parallel, and a Verifier who tries to prove the answer wrong before anyone sees it. It's the architecture most agent frameworks demo. I built it, then measured it against the single agent on incidents chosen so that simple rules fail. The team didn't win.
 

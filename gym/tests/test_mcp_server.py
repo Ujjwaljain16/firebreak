@@ -106,7 +106,13 @@ async def test_the_tools_and_their_arguments(tmp_path: Path) -> None:
     }
     run = tools["run_scenario"].input_schema
     assert run["required"] == ["scenario_id"]
-    assert set(run["properties"]) == {"scenario_id", "allow_drift", "hold", "keep_telemetry"}
+    assert set(run["properties"]) == {
+        "scenario_id",
+        "allow_drift",
+        "hold",
+        "keep_telemetry",
+        "seed_offset",
+    }
     assert tools["deploy"].input_schema["required"] == ["service", "version"]
     assert tools["ground_truth"].input_schema["required"] == ["run_id"]
     for name in ("status", "reset", "end"):

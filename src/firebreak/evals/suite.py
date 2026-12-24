@@ -32,6 +32,7 @@ from firebreak.evals import gym
 from firebreak.evals.report import render, render_comparison
 from firebreak.evals.routing import render_routing
 from firebreak.evals.scoring import RunScore, load_run, summarise
+from firebreak.graph import spotlight
 from firebreak.graph.investigator import InvestigationError
 from firebreak.graph.loop import OutOfSteps
 from firebreak.harness import db
@@ -110,6 +111,16 @@ def _single_agent_mcp(alert: dict[str, Any], records: Path) -> Diagnosis:
     run_dir = records.parent.parent
     metadata = {"run": run_dir.name, "git": git_describe(), "telemetry": "mcp"}
     return asyncio.run(cli.run(alert, records, records / "cassettes", metadata, telemetry="mcp"))
+
+
+def _spotlit(agent: Agent) -> Agent:
+    # The same agent with untrusted text marked as data (experiment 4): paired with the
+    # plain agent on the same runs, a difference is what spotlighting changed
+    def spotlit(alert: dict[str, Any], records: Path) -> Diagnosis:
+        with spotlight.on():
+            return agent(alert, records)
+
+    return spotlit
 
 
 def _graph_walk(alert: dict[str, Any], records: Path) -> Diagnosis:
@@ -216,6 +227,8 @@ AGENTS: dict[str, Agent] = {
     "multi-agent": _multi_agent,
     "multi-agent-memory": _multi_agent_memory,
     "multi-agent-no-verifier": _multi_agent_no_verifier,
+    "single-agent-spotlight": _spotlit(_single_agent),
+    "multi-agent-spotlight": _spotlit(_multi_agent),
 }
 
 

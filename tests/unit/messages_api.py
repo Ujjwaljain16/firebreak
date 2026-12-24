@@ -57,10 +57,17 @@ def tool_results(body: dict[str, Any]) -> list[dict[str, Any]]:
     return [b for b in content if isinstance(b, dict) and b.get("type") == "tool_result"]
 
 
+def _unmarked(content: str) -> str:
+    # A tool result marked as untrusted data still carries the same JSON inside
+    from firebreak.graph.spotlight import CLOSE, OPEN
+
+    return content.removeprefix(OPEN).removesuffix(CLOSE).strip()
+
+
 def evidence_ids(body: dict[str, Any]) -> list[str]:
     """Every evidence id the model has been given so far, in order."""
     return [
-        json.loads(block["content"])["evidence_id"]
+        json.loads(_unmarked(block["content"]))["evidence_id"]
         for m in body["messages"]
         if m["role"] == "user" and isinstance(m["content"], list)
         for block in m["content"]

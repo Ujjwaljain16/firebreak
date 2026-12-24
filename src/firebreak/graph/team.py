@@ -26,6 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from firebreak.domain.diagnosis import Diagnosis, Hypothesis
 from firebreak.domain.investigation import Finding, InvestigationTask, Signal, Verdict
+from firebreak.graph import spotlight
 from firebreak.graph.investigator import brief_alert
 from firebreak.graph.loop import user
 from firebreak.graph.outage import escalate_if_blind
@@ -166,7 +167,9 @@ def _lead_brief(state: TeamState, budget: Budget) -> tuple[str, tuple[Fitted, ..
         return out
 
     brief: dict[str, Any] = {
-        "alert": brief_alert(state["alert"]),
+        "alert": spotlight.data(json.dumps(brief_alert(state["alert"]), indent=1))
+        if spotlight.enabled()
+        else brief_alert(state["alert"]),
         "round": state.get("round", 0) + 1,
         "max_rounds": MAX_ROUNDS,
         "budget": budget.status(),
@@ -239,7 +242,7 @@ def build(
             decision = await model.structured(
                 tier="reasoning",
                 role="lead",
-                system=system,
+                system=spotlight.system(system),
                 messages=[user(brief)],
                 output=LeadDecision,
                 tool_name="decide",
@@ -285,7 +288,9 @@ def build(
     def after_lead(state: TeamState) -> list[Send] | str:
         match state.get("next"):
             case "investigate":
-                context = "Alert:\n" + json.dumps(brief_alert(state["alert"]), indent=1)
+                context = "Alert:\n" + spotlight.data(
+                    json.dumps(brief_alert(state["alert"]), indent=1)
+                )
                 return [
                     Send("investigator", InvestigatorInput(task=t, context=context))
                     for t in state.get("tasks", [])

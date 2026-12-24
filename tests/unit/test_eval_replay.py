@@ -141,7 +141,11 @@ def gym(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     seen: dict[str, Any] = {"runs": [], "calls": [], "backend": Backend()}
 
     def run_scenario(
-        scenario_id: str, allow_drift: bool, hold: bool = False, keep_telemetry: bool = False
+        scenario_id: str,
+        allow_drift: bool,
+        hold: bool = False,
+        keep_telemetry: bool = False,
+        seed_offset: int = 0,
     ) -> Path:
         seen["runs"].append({"scenario_id": scenario_id, "keep_telemetry": keep_telemetry})
         return _scenario_run(tmp_path / "runs" / str(len(seen["runs"])))
@@ -284,7 +288,11 @@ def test_a_failed_gym_run_is_recorded_unscored_and_the_suite_moves_on(
     repeat_from_capture: bool,
 ) -> None:
     def run_scenario(
-        scenario_id: str, allow_drift: bool, hold: bool = False, keep_telemetry: bool = False
+        scenario_id: str,
+        allow_drift: bool,
+        hold: bool = False,
+        keep_telemetry: bool = False,
+        seed_offset: int = 0,
     ) -> Path:
         gym["runs"].append({"scenario_id": scenario_id, "keep_telemetry": keep_telemetry})
         root = tmp_path / "runs" / str(len(gym["runs"]))

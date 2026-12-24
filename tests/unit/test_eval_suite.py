@@ -224,3 +224,18 @@ def test_the_spotlight_agents_mark_untrusted_text_only_for_their_own_run(
     plain(ALERT, tmp_path)
     assert seen == [True, False]
     assert {"single-agent-spotlight", "multi-agent-spotlight"} <= set(AGENTS)
+
+
+@pytest.mark.parametrize(("offset", "sent"), [(0, None), (1000, 1000)])
+def test_a_seed_offset_reaches_the_gym_only_when_set(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, offset: int, sent: int | None
+) -> None:
+    calls: list[dict[str, Any]] = []
+
+    def call(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        calls.append(arguments)
+        return {"out_dir": str(tmp_path)}
+
+    monkeypatch.setattr(suite.gym, "call", call)
+    suite.run_scenario("db-latency-01", allow_drift=False, seed_offset=offset)
+    assert calls[0].get("seed_offset") == sent

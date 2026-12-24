@@ -209,3 +209,21 @@ def find_scenario(root: Path, scenario_id: str) -> Path:
     if len(matches) != 1:
         raise FileNotFoundError(f"expected one {scenario_id}.yaml under {root}, found {matches}")
     return matches[0]
+
+
+def with_seed_offset(scenario: Scenario, offset: int) -> Scenario:
+    """The same incident under different shoppers: every load seed moved by `offset`.
+
+    Nothing else changes, so a run is a new instance of a known fault rather than a replay of
+    one that memory may already hold.
+    """
+    if offset == 0:
+        return scenario
+    timeline = [
+        e.model_copy(update={"fault": e.fault.model_copy(update={"seed": e.fault.seed + offset})})
+        if isinstance(e.fault, LoadChange)
+        else e
+        for e in scenario.timeline
+    ]
+    load = scenario.load.model_copy(update={"seed": scenario.load.seed + offset})
+    return scenario.model_copy(update={"load": load, "timeline": timeline})

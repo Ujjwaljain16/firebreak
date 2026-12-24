@@ -2578,3 +2578,12 @@ The M0 compatibility probe (2026-11-24) found that `langchain-mcp-adapters` 0.3.
   - 7 tests: off changes nothing; on marks the system prompt, the alert and tool results for the single agent and for every team role; a marker inside the text can't close its own block.
   - With it off, all 632 fast tests pass unchanged, every replay included.
 - **Revisit when:** experiment 4 (M9.6) has results.
+
+## D-152: the eval runner can move load seeds, for new instances of known incidents
+- **Context:** experiment 7 (D-099) reran the very incidents memory had been seeded from, because each scenario always uses its own load seed. That measured an upper bound on recall, not whether memory helps on a new instance of a fault it has seen. D-099 named a runner flag as the fix.
+- **Decision:** `poe eval --seed-offset N` moves every load seed in the scenario by `N`: the base load, and any load change on the timeline. The faults, timeline, alert and ground truth stay as written.
+  - The offset goes to the gym's `run_scenario` tool as `seed_offset` (0 to 1,000,000), and the shifted seed is what `run.json` records under `load`.
+  - With no offset, the tool is called exactly as before.
+  - The tool's pinned schema hash in `config/eval.manifest.toml` is updated for the new parameter. The pin check caught the change before the update, as it should.
+- **Evidence:** a gym test that every load seed moves and nothing else changes; an eval test that the offset reaches the gym only when it's set. All 638 fast tests pass.
+- **Revisit when:** experiment 7 is rerun with an offset.

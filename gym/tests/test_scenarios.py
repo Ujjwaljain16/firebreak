@@ -542,3 +542,21 @@ def test_only_the_telemetry_mcp_server_can_be_taken_down() -> None:
         _scenario(outage_during_investigation={"service": "gateway", "after_evidence": 2})
     with pytest.raises(ValidationError):
         _scenario(outage_during_investigation={"service": "mcp-grafana", "after_evidence": 0})
+
+
+def test_a_seed_offset_shifts_every_load_seed_and_nothing_else() -> None:
+    from gym_control.scenarios import load_scenario, with_seed_offset
+
+    root = Path(__file__).resolve().parents[1] / "scenarios"
+    original = load_scenario(next(root.rglob("false-alarm-01.yaml")))
+    loads = [e.fault for e in original.timeline if isinstance(e.fault, LoadChange)]
+    assert loads, "false-alarm-01 should change load mid-run"
+
+    shifted = with_seed_offset(original, 1000)
+    assert shifted.load.seed == original.load.seed + 1000
+    moved = [e.fault for e in shifted.timeline if isinstance(e.fault, LoadChange)]
+    assert [f.seed for f in moved] == [f.seed + 1000 for f in loads]
+    assert shifted.model_dump(exclude={"load", "timeline"}) == original.model_dump(
+        exclude={"load", "timeline"}
+    )
+    assert with_seed_offset(original, 0) is original

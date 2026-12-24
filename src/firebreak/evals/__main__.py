@@ -72,6 +72,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Run the gym once per scenario; repeats 2..k replay that run's captured telemetry "
         "(model variance only, D-137)",
     )
+    sub.choices["run"].add_argument(
+        "--seed-offset",
+        type=int,
+        default=0,
+        help="Move every load seed by this much: new instances of the same incidents",
+    )
     sub.choices["score"].add_argument("run_dirs", nargs="+", type=Path)
     sub.choices["compare"].add_argument(
         "--name", help="Report file name (default: <suite>-comparison)"
@@ -134,6 +140,7 @@ def main(argv: list[str] | None = None) -> int:
             via=args.via_api,
             hold=args.hold,
             repeat_from_capture=args.repeat_from_capture,
+            seed_offset=args.seed_offset,
         )
     elif args.command == "compare":
         if len(agents) < 2:

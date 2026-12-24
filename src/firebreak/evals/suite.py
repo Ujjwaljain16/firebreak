@@ -272,9 +272,19 @@ def _run(argv: list[str], cwd: Path | None = None) -> str:
 
 
 def run_scenario(
-    scenario_id: str, allow_drift: bool, hold: bool = False, keep_telemetry: bool = False
+    scenario_id: str,
+    allow_drift: bool,
+    hold: bool = False,
+    keep_telemetry: bool = False,
+    seed_offset: int = 0,
 ) -> Path:
-    arguments = {"scenario_id": scenario_id, "allow_drift": allow_drift, "hold": hold}
+    arguments: dict[str, Any] = {
+        "scenario_id": scenario_id,
+        "allow_drift": allow_drift,
+        "hold": hold,
+    }
+    if seed_offset:
+        arguments["seed_offset"] = seed_offset
     if keep_telemetry:
         arguments["keep_telemetry"] = True
     record = gym.call("run_scenario", arguments)
@@ -503,10 +513,15 @@ def _investigated_at(run_dir: Path, agent: str) -> float | None:
 
 
 def _captured_repeats(
-    scenario_id: str, agents: list[str], chosen: dict[str, Agent], k: int, allow_drift: bool
+    scenario_id: str,
+    agents: list[str],
+    chosen: dict[str, Agent],
+    k: int,
+    allow_drift: bool,
+    seed_offset: int = 0,
 ) -> list[Path]:
     """One gym run, kept until its repeats are done, and k - 1 replays of what it served."""
-    source = run_scenario(scenario_id, allow_drift, keep_telemetry=True)
+    source = run_scenario(scenario_id, allow_drift, keep_telemetry=True, seed_offset=seed_offset)
     try:
         if _skip_failed(source):
             return [source]
@@ -534,6 +549,7 @@ def run_suite(
     via: str | None = None,
     hold: bool = False,
     repeat_from_capture: bool = False,
+    seed_offset: int = 0,
 ) -> list[Path]:
     """Every agent diagnoses every run while its telemetry is live, so a comparison between
     agents is paired: same incidents, same environment (D-044).
@@ -551,10 +567,10 @@ def run_suite(
     run_dirs: list[Path] = []
     for scenario_id in [s for s in ids if not only or s in only]:
         if repeat_from_capture and k > 1:
-            run_dirs += _captured_repeats(scenario_id, agents, chosen, k, allow_drift)
+            run_dirs += _captured_repeats(scenario_id, agents, chosen, k, allow_drift, seed_offset)
             continue
         for _ in range(k):
-            run_dir = run_scenario(scenario_id, allow_drift, hold)
+            run_dir = run_scenario(scenario_id, allow_drift, hold, seed_offset=seed_offset)
             try:
                 for name in agents if not _skip_failed(run_dir) else []:
                     diagnose_run(run_dir, chosen[name], agent_dir(run_dir, name))

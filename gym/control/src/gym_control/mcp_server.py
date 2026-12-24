@@ -21,7 +21,7 @@ from mcp.types import ToolAnnotations
 from gym_control.gym import REPO_ROOT, STOPPABLE, Gym
 from gym_control.lock import GymBusy, clear_held, shared_root
 from gym_control.runner import GymLike, PreflightError, RunFailed, ScenarioRunner
-from gym_control.scenarios import Scenario, find_scenario, load_scenario
+from gym_control.scenarios import Scenario, find_scenario, load_scenario, with_seed_offset
 
 SCENARIOS = REPO_ROOT / "gym" / "scenarios"
 RUNS = REPO_ROOT / "evals" / "runs"
@@ -140,6 +140,7 @@ def build_server(
         allow_drift: bool = False,
         hold: bool = False,
         keep_telemetry: bool = False,
+        seed_offset: int = 0,
     ) -> dict[str, Any]:
         """Run one scenario end to end (minutes): reset, load, faults, alert, observation.
 
@@ -150,11 +151,15 @@ def build_server(
         `hold` leaves the incident live for a remediation; call `end` afterwards.
         `keep_telemetry` resets the gym but keeps it reserved, with the run's telemetry, until
         `end`, so the agents can investigate the same incident again.
+        `seed_offset` moves every load seed, for a new instance of the same incident.
         """
         if not SCENARIO_ID.fullmatch(scenario_id):
             raise ToolError(f"not a scenario id: {scenario_id!r}")
         try:
-            scenario = load_scenario(find_scenario(scenarios, scenario_id))
+            if not 0 <= seed_offset <= 1_000_000:
+                raise ToolError(f"seed_offset out of range: {seed_offset}")
+            found = load_scenario(find_scenario(scenarios, scenario_id))
+            scenario = with_seed_offset(found, seed_offset)
             out = await with_gym(
                 lambda gym: run(gym, runs, scenario, allow_drift, hold, keep_telemetry)
             )

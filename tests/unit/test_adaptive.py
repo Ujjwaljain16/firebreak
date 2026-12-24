@@ -37,6 +37,7 @@ def _diagnosis(status: str, *ranked: tuple[str, float]) -> Diagnosis:
         (_diagnosis("diagnosed", ("checkout", 0.6), ("checkout", 0.55)), False),  # one service
         (_diagnosis("no_fault"), False),
         (_diagnosis("diagnosed", ("checkout", 0.5), ("payment", 0.4)), True),
+        (_diagnosis("diagnosed", ("checkout", 0.6), ("payment", 0.3)), True),  # 0.3 apart
         (_diagnosis("inconclusive", ("checkout", 0.3)), True),
         (None, True),
     ],

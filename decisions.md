@@ -2587,3 +2587,32 @@ The M0 compatibility probe (2026-11-24) found that `langchain-mcp-adapters` 0.3.
   - The tool's pinned schema hash in `config/eval.manifest.toml` is updated for the new parameter. The pin check caught the change before the update, as it should.
 - **Evidence:** a gym test that every load seed moves and nothing else changes; an eval test that the offset reaches the gym only when it's set. All 638 fast tests pass.
 - **Revisit when:** experiment 7 is rerun with an offset.
+
+## D-153: the adaptive agent hands over within a 0.50 margin, chosen on old runs and held out on gym-real
+- **Context:** D-150 shipped the adaptive agent with an untuned `MARGIN = 0.15`. `poe evals derive --agent adaptive [--margin m]` now works out what it would have answered on any run that has both a single-agent and a team diagnosis. It counts the single agent's tokens and time, plus the team's whenever it hands over, so tuning needs no new model calls.
+- **Choosing (24 runs, gym-v0 to gym-v2, recorded 2026-12-22/23):**
+
+  | Rule | Handed over | AC@1 | Tokens vs single | Random hand-over at the same rate |
+  |---|---|---|---|---|
+  | single agent | none | 21/24 | 1.0× | |
+  | margin 0.15 | 0 | 21/24 | 1.0× | 21.0 |
+  | margin 0.46–0.60 | 7 | **23/24** | 3.1× | 21.3 |
+  | team always | 24 | 22/24 | 8.7× | |
+
+  The single agent's three misses had margins of 0.35, 0.40 and 0.45, while the narrowest margin of all (0.20) was a correct answer. So 0.15 never handed over. 0.50 was picked from this table and fixed **before** the held-out runs.
+- **Held out (gym-real, 2026-12-24, k=1, Sonnet 5.5 medium through `companion-session`, gym drift ≈0%):**
+
+  | Rule | AC@1 (4 clean incidents) | Tokens |
+  |---|---|---|
+  | single agent | 1/4 | 1× |
+  | margin 0.15 | 1/4 | 1× |
+  | **margin 0.50** | **3/4** (handed over conn-reset-01 and link-congestion-01) | ~4× |
+  | team | 4/4 | ~8.5× |
+
+  The fifth incident, route-loss-01, is set aside: the gym's integration tests were run against the live gym while its team investigated. It is being rerun.
+- **Decision:** `MARGIN = 0.50`.
+- **What it says:**
+  - On gym-real the team is clearly better than the single agent (4/4 against 1/4), and adaptive at 0.50 recovers two of its three extra wins at about half its tokens.
+  - **A gap in the rule:** on fanout-deploy-01 the single agent answered `no_fault` and missed the incident entirely. The rule never hands a `no_fault` answer over, which made sense for false alarms but loses this one.
+  - The samples are small (24 choosing, 4 held out), so 0.50 is a better default, not a measured optimum.
+- **Revisit when:** more held-out runs exist (k≥3 on gym-real), or a `no_fault` answer is checked before it is accepted.

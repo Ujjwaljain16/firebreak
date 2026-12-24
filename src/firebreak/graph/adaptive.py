@@ -2,13 +2,16 @@
 
 Only signals that need no calibration (no answer, an inconclusive one), plus the top-two
 margin between different services. Stated confidence isn't used on its own: models state
-much the same confidence whether they're right or wrong. MARGIN is a starting point, not a
-fitted value; choosing it needs model runs.
+much the same confidence whether they're right or wrong.
+
+MARGIN was chosen on 24 recorded runs of gym-v0 to gym-v2, then held out on gym-real
+(decisions.md D-153). Wrong single-agent answers had margins of 0.35 to 0.45, so a smaller
+margin never hands over.
 """
 
 from firebreak.domain.diagnosis import Diagnosis
 
-MARGIN = 0.15
+MARGIN = 0.50
 
 
 def weak(diagnosis: Diagnosis | None, margin: float = MARGIN) -> str | None:

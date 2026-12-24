@@ -2616,3 +2616,26 @@ The M0 compatibility probe (2026-11-24) found that `langchain-mcp-adapters` 0.3.
   - **A gap in the rule:** on fanout-deploy-01 the single agent answered `no_fault` and missed the incident entirely. The rule never hands a `no_fault` answer over, which made sense for false alarms but loses this one.
   - The samples are small (24 choosing, 4 held out), so 0.50 is a better default, not a measured optimum.
 - **Revisit when:** more held-out runs exist (k≥3 on gym-real), or a `no_fault` answer is checked before it is accepted.
+
+## D-154: experiment 2 rerun, the Verifier no longer hurts the team but doesn't help it yet
+- **Context:** D-060 found the Verifier cost the team 11 points of AC@1. It refuted a correct answer by misreading aggregate timing, and the team never concluded. The fix on this branch:
+  - a veto must cite evidence the investigators didn't already have;
+  - an answer the Verifier can't confirm stands, marked `verification: insufficient`, instead of turning inconclusive.
+- **Evidence** (`evals/reports/20261224T1023Z-gym-v1-comparison.md`; gym-v1, k=3 with repeats replayed from capture, Sonnet 5.5 medium through `companion-session`, gym drift ≈0%; every agent on the same runs):
+
+  | | single agent | team | team without Verifier |
+  |---|---|---|---|
+  | AC@1 | 89% | 89% | 89% |
+  | Fault class | 44% | 67% | 67% |
+  | pass^k | 67% | 67% | 67% |
+  | Calls / tokens per run (p50) | 4 / 6.5k | 40 / 67k | n/a (same runs) |
+
+  - **Over 9 runs the Verifier:**
+    - never overturned an answer, and the team's final top-2 matched the no-Verifier answer in every run;
+    - marked 1 answer verified and 6 insufficient;
+    - wasn't reached in the 2 runs where the Lead itself stayed inconclusive.
+  - **It costs 1–2 extra calls per run.**
+- **Decision:** keep the fix. The Verifier is now harmless, which it wasn't (−11 pts to 0).
+- **What it doesn't do yet:** it doesn't add accuracy, and its label doesn't separate right answers from wrong ones. Six of seven firm answers were marked insufficient, and nearly all of them were right. So `verification` is shown to people as a note, not used as a gate.
+- **Report quirk:** the "Citations all real 0/9" for the no-Verifier column is an artefact. That agent is derived from the team's run and has no evidence file of its own.
+- **Revisit when:** the Verifier can query telemetry itself instead of only re-reading the investigators' evidence.

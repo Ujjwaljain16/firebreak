@@ -239,3 +239,55 @@ def test_a_seed_offset_reaches_the_gym_only_when_set(
     monkeypatch.setattr(suite.gym, "call", call)
     suite.run_scenario("db-latency-01", allow_drift=False, seed_offset=offset)
     assert calls[0].get("seed_offset") == sent
+
+
+def _stage(run: Path, agent: str, top: float, rival: float, tokens: int, seconds: float) -> None:
+    out = agent_dir(run, agent)
+    out.mkdir(parents=True)
+    hypotheses = (
+        Hypothesis(service="payment", fault_class="dependency_latency", confidence=top),
+        Hypothesis(service="gateway", fault_class="dependency_latency", confidence=rival),
+    )
+    diagnosis = Diagnosis(agent=agent, status="diagnosed", hypotheses=hypotheses)
+    (out / "diagnosis.json").write_text(diagnosis.model_dump_json(), encoding="utf-8")
+    (out / "agent.json").write_text(json.dumps({"seconds": seconds}), encoding="utf-8")
+    call = {"input_tokens": tokens, "output_tokens": 0}
+    (out / "llm_calls.jsonl").write_text(json.dumps(call) + "\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("margin", "handed_over", "tokens", "seconds"),
+    [(0.15, False, 100, 10.0), (0.5, True, 1100, 70.0)],
+)
+def test_the_adaptive_agent_is_worked_out_from_the_single_agent_and_the_team(
+    tmp_path: Path, margin: float, handed_over: bool, tokens: int, seconds: float
+) -> None:
+    run = _run_dir(tmp_path)
+    _stage(run, "single-agent", top=0.6, rival=0.3, tokens=100, seconds=10.0)
+    _stage(run, "multi-agent", top=0.9, rival=0.1, tokens=1000, seconds=60.0)
+
+    token = suite.MARGIN_OVERRIDE.set(margin)
+    try:
+        assert suite.derive("adaptive", [run]) == 1
+    finally:
+        suite.MARGIN_OVERRIDE.reset(token)
+
+    out = agent_dir(run, "adaptive")
+    answer = json.loads((out / "diagnosis.json").read_text("utf-8"))
+    assert answer["agent"] == ("multi-agent" if handed_over else "single-agent")
+    calls = [json.loads(x) for x in (out / "llm_calls.jsonl").read_text("utf-8").splitlines()]
+    assert sum(c["input_tokens"] for c in calls) == tokens
+    assert json.loads((out / "agent.json").read_text("utf-8"))["seconds"] == seconds
+
+
+def test_the_adaptive_agent_needs_the_team_run_only_when_it_hands_over(tmp_path: Path) -> None:
+    run = _run_dir(tmp_path)
+    _stage(run, "single-agent", top=0.5, rival=0.45, tokens=100, seconds=10.0)
+    assert suite.derive("adaptive", [run]) == 0
+    record = json.loads((agent_dir(run, "adaptive") / "agent.json").read_text("utf-8"))
+    assert "multi-agent" in record["error"]
+
+
+def test_only_derived_agents_can_be_derived(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="derived"):
+        suite.derive("single-agent", [tmp_path])

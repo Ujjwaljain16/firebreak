@@ -170,15 +170,7 @@ async function showInbox(notice = null) {
   const detail = document.getElementById("detail");
   try {
     const { approvals } = await api("/v1/approvals?status=pending");
-    const evalsRoute = location.hash.match(/^#\/evals(?:\/([^/]+))?$/);
-  if (evalsRoute) {
-    selected = null;
-    if (stream) stream.abort();
-    showEvals(evalsRoute[1] ? decodeURIComponent(evalsRoute[1]) : null);
-    refreshRuns();
-    return;
-  }
-  if (location.hash === "#/approvals") {
+    if (location.hash === "#/approvals") {
       drawInbox(detail, approvals, me, (next) => { showInbox(next); refreshRuns(); }, notice);
     }
   } catch (err) {

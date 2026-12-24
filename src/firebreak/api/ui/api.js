@@ -1,9 +1,20 @@
 // The API, with the token kept for this browser session only.
 
+// The published demo is a static copy: no server, so each request reads a recorded response
+// from data/, under the name the site builder gave it (firebreak.api.static_site.data_name)
+const RECORDED = document.documentElement.dataset.recorded === "1";
+
+export function recorded() { return RECORDED; }
+
+export function dataName(path) {
+  const [where, query] = path.replace(/^\//, "").split("?");
+  return `data/${where}${query ? `__${query.replace(/[^A-Za-z0-9]/g, "_")}` : ""}`;
+}
+
 let token = sessionStorage.getItem("firebreak.token");
 let onSignedOut = () => {};
 
-export function signedIn() { return Boolean(token); }
+export function signedIn() { return RECORDED || Boolean(token); }
 
 export function signIn(value) {
   token = value;
@@ -19,6 +30,12 @@ export function signOut() {
 export function whenSignedOut(callback) { onSignedOut = callback; }
 
 export async function api(path, options = {}) {
+  if (RECORDED) {
+    if (options.method && options.method !== "GET") throw new Error("this is a recorded demo: nothing can be changed");
+    const resp = await fetch(`${dataName(path)}.json`);
+    if (!resp.ok) { const error = new Error(`${resp.status}: not in the recording`); error.status = 404; throw error; }
+    return resp.json();
+  }
   const resp = await fetch(path, {
     ...options,
     headers: { ...(options.headers || {}), Authorization: `Bearer ${token}` },
@@ -45,7 +62,8 @@ export function post(path, body) {
 export async function events(runId, { after = 0, signal, onEvent }) {
   const headers = { Authorization: `Bearer ${token}` };
   if (after) headers["Last-Event-ID"] = String(after);
-  const resp = await fetch(`/v1/runs/${encodeURIComponent(runId)}/events`, { headers, signal });
+  const url = RECORDED ? `${dataName(`/v1/runs/${runId}/events`)}.sse` : `/v1/runs/${encodeURIComponent(runId)}/events`;
+  const resp = await fetch(url, RECORDED ? { signal } : { headers, signal });
   if (!resp.ok) throw new Error(`${resp.status}: the event stream was refused`);
   const reader = resp.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";

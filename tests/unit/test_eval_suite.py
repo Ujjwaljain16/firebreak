@@ -206,3 +206,21 @@ def test_only_the_memory_agents_are_briefed_from_memory(
     AGENTS[name](ALERT, agent_dir(tmp_path, name))
     assert (seen.get("memory") is memory) == briefed
     assert seen.get("multi_agent", False) == name.startswith("multi")
+
+
+def test_the_spotlight_agents_mark_untrusted_text_only_for_their_own_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from firebreak.graph import spotlight
+
+    seen: list[bool] = []
+
+    def plain(alert: dict[str, Any], records: Path) -> Diagnosis:
+        seen.append(spotlight.enabled())
+        return Diagnosis(agent="a", status="no_fault")
+
+    spotlit = suite._spotlit(plain)  # pyright: ignore[reportPrivateUsage]
+    spotlit(ALERT, tmp_path)
+    plain(ALERT, tmp_path)
+    assert seen == [True, False]
+    assert {"single-agent-spotlight", "multi-agent-spotlight"} <= set(AGENTS)

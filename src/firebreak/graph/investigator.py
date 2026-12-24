@@ -16,6 +16,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from firebreak.domain.diagnosis import Diagnosis, DiagnosisStatus, Hypothesis
+from firebreak.graph import spotlight
 from firebreak.graph.loop import InvestigationError as InvestigationError
 from firebreak.graph.loop import Submit, tool_loop
 from firebreak.graph.outage import escalate_if_blind
@@ -148,7 +149,9 @@ async def _investigate(
         tools=tools,
         role=role,
         system=SYSTEM if briefing is None else briefing.system(role, SYSTEM),
-        opening=f"Alert received:\n{json.dumps(brief_alert(alert), indent=1)}\nInvestigate it.",
+        opening="Alert received:\n"
+        + spotlight.data(json.dumps(brief_alert(alert), indent=1))
+        + "\nInvestigate it.",
         submit=Submit(SUBMIT_TOOL, lambda payload: _accept(payload, tools)),
         max_steps=max_steps,
     )

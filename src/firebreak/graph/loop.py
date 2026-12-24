@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from firebreak.domain.records import Tier
+from firebreak.graph import spotlight
 from firebreak.harness.model_gateway import BudgetExceeded, MessageParam, ModelGateway, ToolParam
 from firebreak.harness.tool_gateway import ToolGateway
 
@@ -69,7 +70,7 @@ async def tool_loop[T](
             reply = await model.create(
                 tier=tier,
                 role=role,
-                system=system,
+                system=spotlight.system(system),
                 messages=messages,
                 tools=tool_params,
                 max_tokens=4000,
@@ -118,7 +119,7 @@ async def tool_loop[T](
             body = {"evidence_id": outcome.evidence.id, "summary": outcome.evidence.summary}
             if outcome.duplicate:
                 body["note"] = "same call as before; this is the evidence already gathered"
-            results.append(_result(use_id, json.dumps(body, separators=(",", ":"))))
+            results.append(_result(use_id, spotlight.data(json.dumps(body, separators=(",", ":")))))
 
         if step == max_steps - 2:
             results.append(

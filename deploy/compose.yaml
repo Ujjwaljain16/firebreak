@@ -101,7 +101,7 @@ services:
       otel-lgtm: { condition: service_healthy }
 
   # Firebreak's own database (runs, evidence, model calls). 5433 on the host, because 5432 is
-  # the owner's local Postgres (D-019). A named volume, so runs survive `down`.
+  # often a local Postgres already (D-019). A named volume, so runs survive `down`.
   # Firebreak's own telemetry, apart from the gym's so an investigation never sees the harness's
   # traffic (decisions.md D-106). Prometheus scrapes the API (8780) and a worker started with
   # --metrics-port 8781 on the host; spans arrive over OTLP when FIREBREAK_OTEL_ENDPOINT points
@@ -145,7 +145,7 @@ services:
       timeout: 3s
       retries: 20
 
-  # Gym stores. Internal network only: no host ports (5432 and 6379 belong to the owner's services).
+  # Gym stores. Internal network only: no host ports (5432 and 6379 are often taken by local services).
   gym-postgres:
     profiles: [gym]
     image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73

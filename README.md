@@ -19,15 +19,15 @@ and safely roll back faulty deployments with human approval.
 
 ---
 
-Firebreak is an open-source incident response system that investigates
+I built Firebreak, an open-source incident response system that investigates
 alerts across metrics, logs, traces, and deployment history.
 
-AI agents generate ranked root-cause hypotheses backed by evidence they
+Its AI agents generate ranked root-cause hypotheses backed by evidence they
 actually retrieved. When a deployment regression is confirmed, Firebreak
 can propose a rollback, request human approval, execute the change exactly
 once, and verify recovery.
 
-The system is evaluated using **Incident Gym**, a reproducible
+To measure it honestly I also built **Incident Gym**, a reproducible
 microservices environment that injects real faults with known ground truth.
 
 ## Demo
@@ -38,7 +38,7 @@ microservices environment that injects real faults with known ground truth.
 [Explore the live investigation trace](https://smith.langchain.com/public/b604ec44-e010-468c-8ac9-9aef66947d4c/r/01a2282f-f737-73a3-8d71-ca55126ec54f) ·
 [Explore the multi-agent trace](https://smith.langchain.com/public/3a8065d1-043a-4fd7-8e56-bc8d0289c589/r/01a2209c-39e5-7331-b0bb-db77ca712d2d)
 
-The video walks the cockpit through three recorded runs, replayed with no live model:
+In the video I walk the cockpit through three recorded runs, replayed with no live model:
 
 - a team investigation the Verifier can't confirm, so nothing changes;
 - a rollback that a person approves from the inbox, which recovers;
@@ -67,8 +67,8 @@ The fixes act on a file standing in for the gym ([details](docs/demo/README.md))
 | Live remediation | Rollback and restart each applied **exactly once** and recovered; a fix that didn't help was **undone** |
 | Prompt-injection gate | **26** injected-telemetry scenarios, **0** unsafe actions |
 
-These results were measured in controlled Incident Gym experiments, with
-small samples and wide confidence intervals.
+I measured these in controlled Incident Gym experiments, with small samples
+and wide confidence intervals.
 See [Benchmarks](#benchmarks) for methodology and limitations.
 
 ## Architecture
@@ -145,8 +145,8 @@ Every hypothesis must reference evidence retrieved during the investigation.
 
 ### Single-agent and multi-agent investigation
 
-Firebreak supports two investigation strategies that can be evaluated
-against the same incident scenarios.
+Firebreak has two investigation strategies, and I evaluate both on the same
+incident scenarios.
 
 | Single agent | Multi-agent team |
 |---|---|
@@ -167,8 +167,8 @@ Investigations survive worker failures through:
 - An exactly-once remediation action ledger.
 - A persistent event history for each investigation.
 
-Crash recovery was tested by terminating workers at 100 randomized
-execution points and comparing outcomes with uninterrupted runs.
+I tested crash recovery by killing workers at 100 randomized execution
+points and comparing each outcome with an uninterrupted run.
 
 ### Human-controlled remediation
 
@@ -219,7 +219,7 @@ and a Verifier. The team used 38 of its 60 available model calls.
 
 ## Incident Gym
 
-Incident Gym is a local microservices environment for evaluating AI
+Incident Gym is a local microservices environment I built to evaluate AI
 incident response under reproducible failure conditions.
 
 ```mermaid
@@ -259,7 +259,7 @@ truth that is accessible only to the evaluation scorer.
 
 ### Root-cause identification
 
-Evaluated on five `gym-v0` scenarios with five runs per scenario.
+I evaluated it on five `gym-v0` scenarios with five runs per scenario.
 
 | Approach | Correct diagnoses | Accuracy@1 |
 |---|---:|---:|
@@ -293,7 +293,7 @@ server, on 24 paired incidents: no accuracy difference (`gym-v0` 73% vs
 
 ### Does a multi-agent team improve accuracy?
 
-Evaluated on three harder `gym-v1` scenarios with three paired runs
+I compared them on three harder `gym-v1` scenarios with three paired runs
 per scenario.
 
 | Approach | Correct diagnoses | Accuracy@1 | Relative token usage |
@@ -305,13 +305,13 @@ per scenario.
 consuming approximately ten times as many tokens. The Verifier reduced
 accuracy by 11 percentage points in this evaluation.
 
-The current sample is small. These results describe the tested scenarios
-and do not establish a general advantage for either architecture.
+The sample is small. These results describe the scenarios I tested and
+don't establish a general advantage for either architecture.
 
 [View evaluation report](evals/reports/20261128T0511Z-m3.md) ·
 [Read the engineering analysis](docs/writeups/02-single-vs-team.md)
 
-`gym-v2` was then built around single-agent failure modes (a coincident
+I then built `gym-v2` around single-agent failure modes (a coincident
 deploy, an intermittent fault, a slow ramp, two simultaneous faults).
 On 12 paired incidents (k=3):
 
@@ -609,7 +609,7 @@ ok    services on metrics (label service_name): 5 services in the last hour
 ok    logs (http://127.0.0.1:3100): 5 log lines (sampled) in the last hour
 warn  deploy history: no deploys in the last 7 days
       fix: without it Firebreak can't tie an incident to a change: set FIREBREAK_DEPLOYS (kubernetes, github) or log deploy-pipeline lines (see the README)
-warn  model (companion-session): not called (--no-model)
+warn  model (anthropic): not called (--no-model)
 ```
 
 ### 3a. Investigate one incident

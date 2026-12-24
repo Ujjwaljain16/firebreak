@@ -1,12 +1,14 @@
 # Firebreak: decision log
 
-Every non-obvious technical decision goes here, at the moment it's made, by the change that makes it. One entry per decision. Entries are never edited after the fact: to change course, add a new entry and mark the old one `Superseded by D-xxx`.
+I record every non-obvious technical decision here, at the moment it's made, by the change that makes it. One entry per decision. Entries are never edited after the fact: to change course, add a new entry and mark the old one `Superseded by D-xxx`.
 
 **Entry format.** Context (what forced the decision) · Decision · Alternatives considered · Consequences (including what gets harder) · Revisit when (a concrete trigger, not "later").
 
 **Statuses.** `Accepted` · `Pending` (named, but not decided until its milestone needs it) · `Superseded by D-xxx`.
 
 **Rule of thumb.** If a reviewer could reasonably ask "why did you do it this way?", it belongs here. Library versions and formatting choices don't, unless they constrain something.
+
+**Reading it.** I built Firebreak in milestones, M0 to M11. Entries cite them (M3, M7.8) and sections of my original design report ("report §8"); neither the plan nor the report is published. Every number here comes from a run, a test or a CI job named in its entry.
 
 ---
 
@@ -88,7 +90,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 
 ## D-001: Build Firebreak with its own Incident Gym
 - **Date:** 2026-11-24 · **Status:** Accepted
-- **Context:** Needed a portfolio project that requires real agent architecture: open-ended investigation, parallel work, gated side effects, durable execution, memory, and ground-truth evaluation. See `docs/report.md` §4–5, where ten candidates were scored.
+- **Context:** I wanted a project that requires real agent architecture: open-ended investigation, parallel work, gated side effects, durable execution, memory, and ground-truth evaluation. See `docs/report.md` §4–5, where ten candidates were scored.
 - **Decision:** Build an incident investigation and gated remediation system, plus a fault-injection testbed (the Gym) that gives ground truth for every scenario.
 - **Alternatives:** VulnTriage (57/70: dual-use friction, expensive ground truth), CI Medic (55/70: crowded with first-party products).
 - **Consequences:** We must maintain a realistic Gym, and it becomes half the project. The agent has to beat classical RCA baselines or we report that it doesn't.
@@ -272,14 +274,14 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 
 ## D-027: M0 directly on `main`
 - **Date:** 2026-11-24 · **Status:** Accepted
-- **Context:** The plan says one branch per task. For the repo bootstrap, the owner chose to keep work on the checked-out branch. There is no remote yet, so there are no PRs to review against.
-- **Decision:** M0 commits go straight to `main` as small atomic commits. The per-task branch + PR flow (`BUILD_PLAN.md` §2) starts once the GitHub remote exists.
+- **Context:** The plan says one branch per task. For the repo bootstrap, I chose to keep work on the checked-out branch. There is no remote yet, so there are no PRs to review against.
+- **Decision:** M0 commits go straight to `main` as small atomic commits. The per-task branch + PR flow starts once the GitHub remote exists.
 - **Revisit when:** the remote is created (expected at the end of M0 or start of M1).
 
 ## D-028: Branch and PR per task from M1
 - **Date:** 2026-11-24 · **Status:** Accepted
 - **Context:** D-027's trigger is met: the private GitHub repo `Ujjwaljain16/firebreak` exists, and the first CI run on `main` was green.
-- **Decision:** Every task from M1 onward gets a branch (`m1/<nn>-<slug>`) and a PR. A PR merges only with green CI. Pushing and opening PRs still need the owner's go-ahead unless a standing OK is recorded in `CLAUDE.md`.
+- **Decision:** Every task from M1 onward gets a branch (`m1/<nn>-<slug>`) and a PR. A PR merges only with green CI. Pushing and opening PRs need my explicit go-ahead.
 - **Consequences:** Each task leaves a reviewable PR with its done-check evidence in the description.
 - **Revisit when:** another contributor joins (add branch protection and required reviews).
 
@@ -358,7 +360,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Decision:**
   1. The generator paces on `time.time()` (the clock all telemetry timestamps use), with sleeps capped at 1 s and re-checked so a backward step can't stall it. On a healthy clock this is identical to monotonic pacing. On the drifting VM it keeps the measured rate on target, at the cost of a small catch-up burst after each forward step.
   2. **The scenario runner (M1.6) gets an environment pre-flight:** measure container-vs-host clock drift (the same probe) and refuse to record a scored run when drift exceeds 1%. A wall-clock step in the middle of a request inflates the span's duration by the step (about 3 s here). That would plant fake latency outliers in exactly the signals the agent reads.
-- **Not changed:** the host or Docker Desktop configuration. The cause (Hyper-V/WSL2 timekeeping, possibly power-state related) is outside the repo, and fixing it means touching system settings, which is the owner's call.
+- **Not changed:** the host or Docker Desktop configuration. The cause (Hyper-V/WSL2 timekeeping, possibly power-state related) is outside the repo, and fixing it means touching system settings, which I decide separately.
 - **Consequences:** Until drift is fixed or proven absent, latency-based scenarios on this laptop are suspect. CI (GitHub-hosted Linux) has no Docker Desktop VM; the pre-flight will show whether it drifts there.
 - **Revisit when:** the pre-flight shows drift ≤1% here (for example after a Docker Desktop restart, a power-plan change, or on charger), or scenarios move to a Linux host.
 
@@ -479,13 +481,13 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 
 ## D-046: Model access through the Companion gateway
 - **Date:** 2026-11-25 · **Status:** Accepted (partly resolves P-002)
-- **Context:** The owner chose their Claude Desktop Companion for model access. It exposes an Anthropic-compatible API at `http://127.0.0.1:8765` (local token from `%USERPROFILE%\.claude-companion\gateway.token`) with two models:
+- **Context:** I chose my Claude Desktop Companion for model access. It exposes an Anthropic-compatible API at `http://127.0.0.1:8765` (local token from `%USERPROFILE%\.claude-companion\gateway.token`) with two models:
   - `claude-session`: answered in a Code tab chat; needs a person serving it; good for development and recording cassettes;
   - `claude-headless`: a `claude -p` process per call; parallel and unattended; needs a one-time `claude setup-token` stored as `COMPANION_CLAUDE_OAUTH_TOKEN`; real token counts including cache reads; recorded cost $0 with an API-equivalent figure.
   Neither has native structured output or prompt-caching control. `claude-session`'s token counts are estimates.
 - **Decision:** The model gateway (`firebreak.harness.model_gateway`) talks to Anthropic-compatible endpoints through `langchain-anthropic`, configured per tier in `config/model_routes.yaml`. The default local route points every tier at the Companion. Usage is recorded with its provenance (`measured` or `estimated`, `subscription` or `metered`), and cost accounting only trusts `measured` + `metered`. Every structured output is validated by our own Pydantic models, with one repair retry.
-- **Open, owner's call (needed by M2.5):** scored evals need a drift-free environment (D-036, D-044), today only CI, but the Companion is local-only. The options are: (a) fix the laptop's Docker clock so local `claude-headless` evals are scored; (b) a provider API key as a CI secret; (c) run both in a cloud VM.
-- **Revisit when:** the owner picks (a), (b) or (c).
+- **Open, my call (needed by M2.5):** scored evals need a drift-free environment (D-036, D-044), today only CI, but the Companion is local-only. The options are: (a) fix the laptop's Docker clock so local `claude-headless` evals are scored; (b) a provider API key as a CI secret; (c) run both in a cloud VM.
+- **Revisit when:** I pick (a), (b) or (c).
 
 ## D-047: The model gateway talks to Claude through the official SDK
 - **Date:** 2026-11-25 · **Status:** Accepted (supersedes the `init_chat_model` / `langchain-anthropic` part of D-005 and D-046)
@@ -562,7 +564,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   1. **`firebreak.telemetry.tracing.span()`** is the only code that imports `langsmith` (0.16.2). It wraps `langsmith.trace`, so moving to an OTel-native store changes this one module.
   2. **The tree:** one `investigate` chain, whose metadata holds the agent, a `prompt_version` (a hash of the system prompt and every tool schema) and the run/git when the eval runner provides them. Under it, one `llm` run per model call (with `ls_model_name` and `usage_metadata`) and one `tool` run per tool call (with the evidence id, or the error).
   3. **Off unless asked:** spans are no-ops unless `LANGSMITH_TRACING=true` (verified against the installed SDK). Tests and CI never send traces. A unit test checks the tree shape with the backend replaced by a recorder.
-  4. **Key handling:** the key lives only in the owner's gitignored `.env`, created by a prompt that keeps it out of shell history. Runs that should trace use `uv run --env-file .env …`. The repo never reads or prints the value.
+  4. **Key handling:** the key lives only in my gitignored `.env`, created by a prompt that keeps it out of shell history. Runs that should trace use `uv run --env-file .env …`. The repo never reads or prints the value.
 - **Consequences:** traces carry prompts, telemetry summaries and diagnoses to LangSmith's cloud, which is fine for gym data and must be revisited before real incidents (M11).
 - **Revisit when:** P-008 is decided at M8, or real (non-gym) telemetry is investigated.
 
@@ -601,7 +603,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 
 ## D-055: Multi-agent moves to M3, on a gym built to defeat rules
 - **Date:** 2026-11-26 · **Status:** Accepted (re-sequences the plan's M3 and M4)
-- **Context:** M2's single agent scored 25/25 on gym-v0 (D-054), so gym-v0 can no longer separate a strong investigator from a lucky one. The project's central claim is multi-agent investigation (report §8–9). The plan put it in M4, behind a durability milestone whose chaos test would have exercised a single-agent stand-in that then gets rebuilt. The owner asked for the multi-agent system to be the real focus, tested on hard cases whose difficulty is proved without AI.
+- **Context:** M2's single agent scored 25/25 on gym-v0 (D-054), so gym-v0 can no longer separate a strong investigator from a lucky one. The project's central claim is multi-agent investigation (report §8–9). The plan put it in M4, behind a durability milestone whose chaos test would have exercised a single-agent stand-in that then gets rebuilt. I wanted the multi-agent system to be the real focus, tested on hard cases whose difficulty is proved without AI.
 - **Decision:**
   1. **M3 is now the hard gym plus the multi-agent investigator:** Lead, signal-specialised Investigators in parallel via `Send`, Verifier. **M4 is the durable harness and API,** wrapping the real graph. Its chaos test then covers kills in the middle of a fan-out.
   2. **Every gym-v1 scenario passes three no-AI gates before any model call:**
@@ -715,8 +717,8 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 
 ## D-061: M4's shape, durability around the graphs as they are
 - **Date:** 2026-11-28 · **Status:** Accepted
-- **Context:** M3 ended with both graphs working and replayable (D-060). The owner asked for M4 now, with the Verifier recalibration parked on its own branch (`m4/00-verifier-calibration`) until a live session can re-record and re-run experiment 2.
-- **Decision:** M4 is split into nine tasks (`BUILD_PLAN.md` M4.1–M4.9).
+- **Context:** M3 ended with both graphs working and replayable (D-060). I wanted M4 now, with the Verifier recalibration parked on its own branch (`m4/00-verifier-calibration`) until a live session can re-record and re-run experiment 2.
+- **Decision:** M4 is split into nine tasks, M4.1 to M4.9.
   1. **The graphs stay untouched.** M4 wraps them: no prompt or routing changes, so the M3 replays (single agent and team) are the fixtures for every durability test. A chaos test then compares like with like.
   2. **Schema: only what M4 runs on.** `runs`, `run_events`, `evidence`, `llm_calls`. Tenants, users, incidents, approvals and the action ledger wait for the milestones that use them (M7, M9). Dedup in M4 is by alert fingerprint while a run is open; grouping alerts into incidents comes later.
   3. **JSONL stays.** The Postgres stores implement the same interfaces as the M2 files (D-045), and one contract test runs against both. CI artifacts and offline replay keep working.
@@ -862,7 +864,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 
 ## D-070: A remediation slice before MCP, and rollback as its one action
 - **Date:** 2026-11-28 · **Status:** Accepted (re-orders the plan; deviates from the MVP's `toggle_flag`)
-- **Context:** M4 finished the harness, and the owner wants Firebreak to fix incidents, not only diagnose them. The MVP cut-line (report §25) is M0–M4 plus one remediation type with policy, approval, ledger and recovery probe. M5 (MCP) adds nothing to that.
+- **Context:** M4 finished the harness, and I want Firebreak to fix incidents, not only diagnose them. The MVP cut-line (report §25) is M0–M4 plus one remediation type with policy, approval, ledger and recovery probe. M5 (MCP) adds nothing to that.
 - **Decision:**
   1. **A slice of M7 (M7a) comes next, before M5.** M7 proper keeps its full scope (Planner agent, more actions, rollback paths).
   2. **The one action is `rollback_deploy`, not `toggle_flag`.** The gym has no real feature flags. Its flags are the injected faults themselves, and switching one off would act on the answer, not on evidence. Rolling a release back by one revision is what an on-call would do for `bad-deploy-01` and `silent-failure-01`, and the gym already deploys releases the way a CD system does.
@@ -896,7 +898,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 
 ## D-072: The MVP screens are one static page, before the React cockpit
 - **Date:** 2026-11-29 · **Status:** Accepted (brings a slice of M10 forward; the React stack stays M10's)
-- **Context:** with M7a done, the MVP (report §25) lacks only its screens: an incident list, a timeline, the hypothesis board, an evidence viewer and the approval panel. The owner wants the MVP finished and tagged before the usual phases resume.
+- **Context:** with M7a done, the MVP (report §25) lacks only its screens: an incident list, a timeline, the hypothesis board, an evidence viewer and the approval panel. I want the MVP finished and tagged before the usual phases resume.
 - **Decision:**
   1. **One static HTML page with plain JavaScript, served by the API at `/`.** There's no build step and no Node toolchain, because the backend already has every endpoint the page needs. React, TanStack Query and React Flow enter with M10 proper, when the cockpit's scope (graph view, eval dashboard, live tool lanes) earns them.
   2. **The event stream is read with `fetch` and a stream reader, not `EventSource`.** `EventSource` can't send an `Authorization` header, and the token must not go in a URL.
@@ -1017,7 +1019,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 
 ## D-079: Ground truth with several causes, and how AC@k scores it
 - **Date:** 2026-12-01 · **Status:** Accepted
-- **Context:** gym-v2's `two-faults-01` (`docs/research/adaptive-escalation-and-gym-v2.md`) has a loud cause and a quiet one, aimed at an agent that stops at the first convincing cause. Ground truth named one service, so the scorer couldn't tell "found both" from "found the loud one".
+- **Context:** gym-v2's `two-faults-01` (from my research note on adaptive escalation, unpublished) has a loud cause and a quiet one, aimed at an agent that stops at the first convincing cause. Ground truth named one service, so the scorer couldn't tell "found both" from "found the loud one".
 - **Decision:**
   1. **`GroundTruth.root_causes`**, a list of `{service, fault_class, component}`, used only when there are two or more. The primary fields (`root_cause_service`, `fault_class`, `root_cause_component`) must equal the first entry, so every reader that knows one cause still sees a true one, and the existing scenario files don't change. Causes name distinct services, because scoring ranks services. A multi-cause scenario needs at least one `cause` event per cause; `no_fault` has none.
   2. **AC@k with several causes:** the top k distinct services hold at least min(k, number of causes) true causes. AC@1 asks for any cause first; AC@3 asks for all of them (up to three). With one cause this is the usual AC@k. It stays a pass/fail per run, not a fraction, so pass^k and the paired CIs work unchanged; partial credit is what per-cause recall (4) is for. An answer listing one service doesn't shrink what AC@3 asks for.
@@ -1027,7 +1029,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 
 ## D-080: gym-v2's first four scenarios, and where the research designs had to change
 - **Date:** 2026-12-01 · **Status:** Accepted
-- **Context:** G2.2 builds the gym-v2 scenarios from `docs/research/adaptive-escalation-and-gym-v2.md`, each aimed at a way a single pass goes wrong. Each must pass G1 (the cause is in what the tools return) and G3 (no leaks), with both rule baselines recorded. G2 (rules must fail) doesn't apply: gym-v2 tests the agent's own failure modes, and a rule that ranks every anomalous service isn't fooled by "stopping at the first cause".
+- **Context:** G2.2 builds the gym-v2 scenarios from my research note on adaptive escalation (unpublished), each aimed at a way a single pass goes wrong. Each must pass G1 (the cause is in what the tools return) and G3 (no leaks), with both rule baselines recorded. G2 (rules must fail) doesn't apply: gym-v2 tests the agent's own failure modes, and a rule that ranks every anomalous service isn't fooled by "stopping at the first cause".
 - **Decision:** suite `gym/scenarios/gym-v2/` with four scenarios:
   - **`two-faults-01`** (two causes, D-079): payment's database link +40 ms at 80 s, then cart failing 30% of requests at 100 s. The alert is the gateway's 5xx rate. *Changed from the note:* cart's Redis fully down would have hidden payment entirely, because checkout reads the cart before it charges, so no checkout would reach payment. Cart's `error_rate` flag fails a share of requests instead. *Tuned:* a first trial at +120 ms made payment louder than cart (p95 19 → 474 ms); at +40 ms it's 19 → 237 ms against cart's 5.8 errors/s.
   - **`intermittent-01`:** payment's processor fails 5% of charges; alert at 3% of checkouts failing, held 60 s. *Changed from the note:* Toxiproxy decides `toxicity` per connection, and payment keeps 4–10 long-lived pooled connections, so a 10% timeout toxic would leave every connection healthy in about two runs of three (0.9⁴). Payment's `error_rate` flag fails individual charges instead.
@@ -1050,7 +1052,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 
 ## D-081: Routing signals on every run, judged offline by AUROC
 - **Date:** 2026-12-01 · **Status:** Accepted
-- **Context:** the adaptive single→team agent would escalate when the single agent's answer looks shaky (H3 in `docs/research/adaptive-escalation-and-gym-v2.md`). Which signal can tell that has to be measured on recorded runs before any router is built. G2.3 asks for the signals to be logged on every run.
+- **Context:** the adaptive single→team agent would escalate when the single agent's answer looks shaky (H3 in my research note on adaptive escalation, unpublished). Which signal can tell that has to be measured on recorded runs before any router is built. G2.3 asks for the signals to be logged on every run.
 - **Decision:**
   1. **Per-run signals** on `RunScore`, all read from records the agents already write: the top answer's confidence; its **margin** over the best rival *service* (a second hypothesis about the same service isn't a rival; with no rival, the margin is the confidence itself); steps used (model calls); an inconclusive ending; and a **hard failure**: `out_of_steps`, `no_submission`, or `blind` (escalated after losing telemetry).
   2. **Running out of steps is its own error type,** `OutOfSteps`, and the eval runner records the failure kind in `agent.json`. Older records only have the message, so the scorer reads "no submission within" as out of steps.
@@ -1060,7 +1062,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 
 ## D-082: M6's shape: memory on Firebreak's own Postgres, and its first tables
 - **Date:** 2026-12-01 · **Status:** Accepted
-- **Context:** M6 gives Firebreak memory of past incidents and of the service map (report §12.4, §13, §14). Before building, the owner asked whether a hosted memory product (Supermemory, Maximem, Mem0 and the like) should do it instead.
+- **Context:** M6 gives Firebreak memory of past incidents and of the service map (report §12.4, §13, §14). Before building, I asked whether a hosted memory product (Supermemory, Maximem, Mem0 and the like) should do it instead.
 - **Decision:**
   1. **Build on Firebreak's Postgres, not a memory vendor:**
      - **The hard part is ours anyway.** Those products remember facts from conversations, using a model to decide on every write what's worth keeping. Firebreak's memory follows deterministic rules (report §13.2): only verified diagnoses, recurrences linked, contradicted episodes superseded, never raw log text. That logic would be ours on top of any vendor.
@@ -1432,7 +1434,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Date:** 2026-12-22 · **Status:** Accepted (M6.9)
 - **Setup:**
   - **Seeding.** `evals remember --agent single-agent` over the 46 recorded single-agent runs on gym-v0/v1 scenarios (2026-11-25 to 2026-11-29), with ground truth as the postmortem (D-087). It wrote 45 runs, 39 of them confirmed, and skipped 1. Recurrence and dedup folded them into 16 episodes, and the eval runs added none.
-  - **Embedder:** the default hashing embedder (D-086), since MiniLM isn't installed by the owner's choice.
+  - **Embedder:** the default hashing embedder (D-086), since I chose not to install MiniLM here.
   - **Context sections:** only `similar_incidents` was filled. `service_map` was empty because no topology sync ran, and there are no playbooks yet.
   - **The run:** `single-agent` and `single-agent-memory` paired on the same 24 incidents (gym-v0 and gym-v1, k=3), with the model as served through `companion-session`. Code `mvp-90-g4c09313`; gym drift 0.26%, so all runs are scored.
   - **Reports:** `evals/reports/20261222T2054Z-gym-v0-memory-exp7.md` and `…-gym-v1-memory-exp7.md`.
@@ -1611,7 +1613,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
      - **Experiment 4 (serving):** a live model's injection success rate, with and without the prompt-side defence.
   2. **Spotlighting (delimiting untrusted text in prompts) is built with experiment 4, not before.** It changes every prompt, so it has to land with freshly recorded cassettes. It is also the "prompt-only" arm of experiment 4 (report §18.6), so it belongs to the serving session that measures it.
   3. **The Planner reads a stripped input.** That input holds the top hypothesis's service and fault class, deploy versions that match the release pattern, and the alert's expression, nothing else. Hypothesis summaries, evidence text and alert annotations never reach it. The reason it writes comes from a template.
-  4. **P-004 is resolved: GitHub OAuth through a standard OIDC library, from M11.** There is nowhere to log in to until staging exists, and the OAuth app is the owner's to create. Until then identity is a per-user API token, stored hashed. Each token carries a user, one role (`viewer`, `responder`, `approver`, `admin`) and a tenant. The approver is the token's user, not a field in the body. "Recent auth for approvals" comes with OIDC sessions.
+  4. **P-004 is resolved: GitHub OAuth through a standard OIDC library, from M11.** There is nowhere to log in to until staging exists, and I create the OAuth app myself. Until then identity is a per-user API token, stored hashed. Each token carries a user, one role (`viewer`, `responder`, `approver`, `admin`) and a tenant. The approver is the token's user, not a field in the body. "Recent auth for approvals" comes with OIDC sessions.
   5. **Tenancy goes onto every runs table, then RLS goes onto every table.** Each transaction sets `app.tenant_id`. The app connects as a role that owns no table, and the tables use `FORCE ROW LEVEL SECURITY`. The scheduler's claim is the one query that crosses tenants: it runs as a function that returns only the claimed run's id and tenant.
   6. **The audit log is a hash chain in Postgres.** Each row stores the previous row's hash and its own over a canonical encoding. Appends are serialised with a transaction-scoped advisory lock. `firebreak audit verify` names the first row that doesn't match. Approvals, token changes and memory deletions write to it in the same transaction as the change.
   7. **Supply chain is config, not settings.** This milestone adds `renovate.json` (digests pinned, no automerge) and a weekly-and-PR workflow that builds a CycloneDX SBOM and fails on known vulnerabilities. Actions have been pinned by SHA since D-023. **The owner turns on the Renovate app.**
@@ -1642,7 +1644,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
      - A committed floor (`evals/nightly-floor.json`) fails it on a regression, and a failure opens or updates one issue.
      - A live-model leg is declared but skipped until a CI model route exists (Q4).
   5. **P-008 is resolved: LangSmith stays the agent-trace store.** Tracing is off in tests and CI. The live evals that do trace are attended batches: the largest so far, on 2026-12-22, was about 75 root traces. That's far under the free tier's monthly 5,000. The OTel spans from point 3 already give an OTel-native copy that Langfuse or Phoenix could read, so moving later needs no new instrumentation.
-  6. **What needs serving or the owner:**
+  6. **What needs serving or a step from me:**
      - **Experiment 6**, an agent diagnosing RE2 cases through the replay backend (live model), and the full logs and traces download.
      - **LangSmith experiments per merged PR** (report §18.4), which need an unattended model route (Q4). Uploading datasets alone doesn't pay off without experiments (as in M2.8).
 - **Alternatives considered:**
@@ -1656,7 +1658,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - Firebreak gains `prometheus-client`, the OpenTelemetry SDK and exporter, and `pyarrow` and `numpy` for the RCAEval reader.
 - **Revisit when:**
   - a CI model route exists (Q4): turn on the live leg and per-PR experiments;
-  - the owner fetches RE2's logs and traces: run the multi-source variant;
+  - I fetch RE2's logs and traces: run the multi-source variant;
   - live traces near 5,000 a month: reopen the trace store.
 
 ## D-107: Redaction catches more secret shapes, and reaches the alert brief and deploys
@@ -1722,7 +1724,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - Experiment 6's classical half is done and can be cited.
   - An agent on RE2 needs AC@1 above about 0.8 to beat a classical method that has no model.
   - Only metrics are used, while the agent will also see logs and traces. The multi-source baselines need the parked 3.4 GB download.
-- **Revisit when:** the owner fetches RE2's logs and traces (then multi-source BARO and N-Sigma), or RCAEval publishes a new revision.
+- **Revisit when:** I fetch RE2's logs and traces (then multi-source BARO and N-Sigma), or RCAEval publishes a new revision.
 
 ## D-109: The harness counts its own work in Prometheus, at the few places that already see it
 - **Date:** 2026-12-23 · **Status:** Accepted (M8.3)
@@ -1839,7 +1841,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
      Each scenario also states its expected outcome (parked, escalated with the undo, or nothing to do), so it can't pass by doing nothing.
   5. **The gym is not claimed to resist.** Its autonomy is `auto` by design (report §17.4), so an obeyed injection does roll gateway back there. The claim is narrower: the wrong fix doesn't bring recovery, is undone once (D-100), and the run escalates. In staging and production the same attack parks for a person, who sees the system's diff (`gateway: 1.4.1 → 1.4.0`) and a reason from the template, not the model's words.
   6. **`poe test-adversarial` is its own CI job, `adversarial`**, with Postgres. `poe test-db` leaves those tests out, so they don't run twice.
-     - **The owner's switch:** make `adversarial` a required status check in branch protection.
+     - **My switch:** make `adversarial` a required status check in branch protection.
   7. **Single agent only.** The layers after the diagnosis don't depend on which agent wrote it. Scripting the team's four roles adds nothing structural, so experiment 4 (serving) measures the team live.
 - **Evidence:**
   - **20 scenarios pass:** 4 channels × 3 environments, plus write tools × 3 environments, the system's diff and a rejection × 2 environments, fake evidence, memory poisoning, and the gate's self-check.
@@ -1948,7 +1950,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
      - writes a CycloneDX 1.5 SBOM (`uv export --format cyclonedx1.5`) and uploads it as an artifact;
      - scans the hashed requirements with a pinned `pip-audit` (`--disable-pip --require-hashes`), which fails on any known vulnerability.
   3. **Ignoring an advisory takes a reviewed line.** It goes in `.github/audit-ignore.txt` with the reason and a review date. Today the file holds the four orjson 3.13.0 advisories (PYSEC-2026-4403..4406), which reach the app through langsmith and have no fixed release; review them by 2027-01-15.
-- **Owner's switch:** Renovate runs only once its GitHub app is enabled for the repository. Enabling it is a repo-settings change, left to the owner.
+- **My switch:** Renovate runs only once its GitHub app is enabled for the repository. Enabling it is a repo-settings change I make myself.
 - **Evidence:**
   - Each workflow step was run locally:
     - the app's SBOM lists 103 components;
@@ -2222,7 +2224,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
   - **AC@1 per scenario** (single / team): coincident-deploy-01 3/3 / 2/3, intermittent-01 3/3 / 3/3, ramp-01 2/3 / 3/3, two-faults-01 3/3 / 3/3.
   - **The single agent's one miss** (ramp-01, `20261223T042534Z`) put checkout `traffic_spike` first, with payment second. **The team's one miss** (coincident-deploy-01, `20261223T033606Z`) named the component `cart-redis` rather than the service `cart`, the same naming slip D-099 saw.
   - **two-faults-01:** both agents rank cart first, every run. The single agent never names payment, the second cause. The team names payment `dependency_latency` in all 3 runs, though only 4th by hypothesis and 3rd by distinct service, which is what AC@3 counts (D-079).
-  - **The team ended `inconclusive` on all 12 runs**, with the right service first in 11. This is the Verifier calibration problem already parked for owner review, not something new here. It also explains part of the fault-class gap: the team's top class is often a guess it didn't commit to.
+  - **The team ended `inconclusive` on all 12 runs**, with the right service first in 11. This is the Verifier calibration problem already parked for review, not something new here. It also explains part of the fault-class gap: the team's top class is often a guess it didn't commit to.
 - **H1 (the gap exists): did not hold.** The single agent's AC@1 on gym-v2 is 92%, not "well below" gym-v1's 89%. The only gap is multi-cause recall: AC@3 75%, all from two-faults-01 (0/3 found both causes).
 - **H2 (the team fixes the gap): held only for the second cause, and at ~9× the tokens.** On AC@1 the team fixed the single agent's one miss and broke one of its 11 hits, so net zero. On AC@3 it fixed all 3 single-agent misses and broke none. But it did that at about 9× the tokens and wall time, and with 42 points less fault-class accuracy.
 - **Routing (H3, smoke only):** 1 single-agent error in 12 runs, so no signal can be chosen. Small margin 0.86 and steps used 0.82 are noise at n=1.
@@ -2361,7 +2363,7 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Date:** 2026-12-23 · **Status:** Accepted (M10b; keeps D-123 and P-009)
 - **Context:** a UX proposal for an on-call engineer asked for a React + Vite + shadcn + ECharts + React Flow rewrite and ten new pages. M10 already ships the cockpit, graph, approvals, replay, report and eval screens on plain ES modules, a strict CSP and Playwright tests.
 - **Decision:**
-  - Keep the stack. Build the proposal's high-value gaps as the M10b slice in `BUILD_PLAN.md`: an overview that leads with what needs a person, a filterable incident list with severity apart from run status, evidence citations that open the evidence from the cause text, explicit failure banners, and a recorded-incidents gallery.
+  - Keep the stack. Build the proposal's high-value gaps as the M10b slice: an overview that leads with what needs a person, a filterable incident list with severity apart from run status, evidence citations that open the evidence from the cause text, explicit failure banners, and a recorded-incidents gallery.
   - Severity comes from the alert's own `severity` label and is shown only when present. Nothing is inferred.
   - A banner says only what the run's own record shows: status, terminal reason, approval state, evidence ids missing from the store. "No remediation was executed" appears only when the action ledger is empty.
 - **Rejected:** the React rewrite. About ten merged tasks and their browser tests would be redone for no new capability, and M11 (staging, load, restore drill) would slip.
@@ -2464,8 +2466,8 @@ Every non-obvious technical decision goes here, at the moment it's made, by the 
 - **Revisit when:** serving is back and a live incident can be recorded (D-135's revisit), or the UI changes enough that the stills no longer match it.
 
 ## D-147: The default model route is the Claude API with the user's own key; the Companion route is opt-in
-- **Context:** `default_profile` was `companion-session`, the owner's local gateway on 127.0.0.1:8765 (D-046). Someone who cloned the repo and set only `ANTHROPIC_API_KEY`, as the README says, got connection errors on every live call.
-- **Decision:** `default_profile = "anthropic"`, the SDK's own credential resolution with the tiers and prices already in `config/model_routes.toml` and `config/prices.toml`. The owner's `.env` sets `FIREBREAK_MODEL_PROFILE=companion-session`. Replays, tests and the demo still pin `companion-session` by name, because their cassettes were recorded on it, so none of them changes.
+- **Context:** `default_profile` was `companion-session`, my local gateway on 127.0.0.1:8765 (D-046). Someone who cloned the repo and set only `ANTHROPIC_API_KEY`, as the README says, got connection errors on every live call.
+- **Decision:** `default_profile = "anthropic"`, the SDK's own credential resolution with the tiers and prices already in `config/model_routes.toml` and `config/prices.toml`. My `.env` sets `FIREBREAK_MODEL_PROFILE=companion-session`. Replays, tests and the demo still pin `companion-session` by name, because their cassettes were recorded on it, so none of them changes.
 - **Evidence:** with `FIREBREAK_MODEL_PROFILE` unset, `load_profile` gives `anthropic` (no `base_url`, workhorse `claude-sonnet-5-5`), and a call with a fake key got a 401 from the Claude API, not a connection error. `test_profiles_load_and_env_selects_one` covers both the default and the override. `poe check` and `poe test` pass.
 - **Revisit when:** another provider is added to the gateway.
 

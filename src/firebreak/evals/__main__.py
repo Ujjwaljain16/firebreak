@@ -25,7 +25,10 @@ from firebreak.evals import floor, rcaeval, rcaeval_report
 from firebreak.evals.remember import remember_runs
 from firebreak.evals.suite import (
     AGENTS,
+    DERIVED,
+    MARGIN_OVERRIDE,
     REPORTS,
+    derive,
     git_describe,
     run_suite,
     scenario_ids,
@@ -84,6 +87,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     sub.choices["compare"].add_argument("run_dirs", nargs="+", type=Path)
     sub.choices["routing"].add_argument("run_dirs", nargs="+", type=Path)
+    der = sub.add_parser("derive", help="Fill in a derived agent (adaptive) on existing runs")
+    der.add_argument("--agent", required=True, choices=sorted(DERIVED))
+    der.add_argument("--margin", type=float, help="the adaptive agent's margin, to sweep it")
+    der.add_argument("run_dirs", nargs="+", type=Path)
     seed = sub.add_parser("remember", help="Write recorded runs to memory as episodes")
     seed.add_argument("--agent", required=True, choices=sorted(AGENTS))
     seed.add_argument("--tenant", default="default")
@@ -125,6 +132,11 @@ def main(argv: list[str] | None = None) -> int:
         return _fetch(args.suite, args.root, args.with_logs_traces, args.case)
     if args.command == "remember":
         return _remember(args.agent, args.tenant, args.run_dirs)
+    if args.command == "derive":
+        MARGIN_OVERRIDE.set(args.margin)
+        done = derive(args.agent, args.run_dirs)
+        sys.stdout.write(f"{args.agent}: {done} of {len(args.run_dirs)} runs\n")
+        return 0
 
     if args.command == "run" and args.list:
         sys.stdout.write(json.dumps(scenario_ids(args.suite)) + "\n")

@@ -7,6 +7,7 @@ cannot import gym_control, by design (decisions.md D-037, D-076). An agent sees 
 
 import asyncio
 import contextlib
+import contextvars
 import functools
 import json
 import logging
@@ -32,7 +33,7 @@ from firebreak.evals import gym
 from firebreak.evals.report import render, render_comparison
 from firebreak.evals.routing import render_routing
 from firebreak.evals.scoring import RunScore, load_run, summarise
-from firebreak.graph import spotlight
+from firebreak.graph import adaptive, spotlight
 from firebreak.graph.investigator import InvestigationError
 from firebreak.graph.loop import OutOfSteps
 from firebreak.harness import db
@@ -155,6 +156,49 @@ def _multi_agent_memory(alert: dict[str, Any], records: Path) -> Diagnosis:
     return asyncio.run(run)
 
 
+def _sibling(records: Path, agent: str) -> Diagnosis | None:
+    found = records.parent / agent / "diagnosis.json"
+    if not found.exists():
+        return None
+    return Diagnosis.model_validate_json(found.read_text(encoding="utf-8"))
+
+
+def _adaptive(alert: dict[str, Any], records: Path) -> Diagnosis:
+    # Costs nothing: what the adaptive agent would have answered, from the single agent's and
+    # the team's runs on the same incident, so both must come first (--agent single-agent
+    # --agent multi-agent). Its records are what it would have spent: the single agent's,
+    # plus the team's when it hands over.
+    single_dir, team_dir = records.parent / "single-agent", records.parent / "multi-agent"
+    if not (single_dir / "agent.json").exists():
+        raise InvestigationError("no single-agent run to start the adaptive agent from")
+    single_answer = _sibling(records, "single-agent")
+    reason = adaptive.weak(single_answer, MARGIN_OVERRIDE.get() or adaptive.MARGIN)
+    used = [single_dir]
+    if reason is not None:
+        if not (team_dir / "agent.json").exists():
+            raise InvestigationError("no multi-agent run to hand the adaptive agent over to")
+        used.append(team_dir)
+    for name in ("llm_calls.jsonl", "evidence.jsonl"):
+        lines = [
+            line
+            for d in used
+            if (d / name).exists()
+            for line in (d / name).read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        (records / name).write_text("".join(f"{x}\n" for x in lines), encoding="utf-8")
+    seconds = sum(
+        float(json.loads((d / "agent.json").read_text(encoding="utf-8")).get("seconds") or 0)
+        for d in used
+    )
+    handover: dict[str, Any] = {"reason": reason, "seconds": round(seconds, 1)}
+    (records / "handover.json").write_text(json.dumps(handover) + "\n", encoding="utf-8")
+    answer = _sibling(records, "multi-agent") if reason is not None else single_answer
+    if answer is None:
+        raise InvestigationError("the stage it ended on gave no diagnosis")
+    return answer
+
+
 def _multi_agent_no_verifier(alert: dict[str, Any], records: Path) -> Diagnosis:
     # Costs nothing: it reads the answer the multi-agent run would have given without its
     # Verifier, so --agent multi-agent must come first on the same runs (experiment 2)
@@ -254,7 +298,25 @@ AGENTS: dict[str, Agent] = {
     "multi-agent-no-verifier": _multi_agent_no_verifier,
     "single-agent-spotlight": _spotlit(_single_agent),
     "multi-agent-spotlight": _spotlit(_multi_agent),
+    "adaptive": _adaptive,
 }
+# Agents worked out from other agents' records on the same run, which `derive` can fill in later
+DERIVED = ("adaptive", "multi-agent-no-verifier")
+# A margin to try instead of the adaptive agent's own, when sweeping it
+MARGIN_OVERRIDE: contextvars.ContextVar[float | None] = contextvars.ContextVar(
+    "margin", default=None
+)
+
+
+def derive(agent: str, run_dirs: list[Path]) -> int:
+    """Fill in a derived agent's records on runs that already hold the agents it reads."""
+    if agent not in DERIVED:
+        raise ValueError(f"{agent} isn't derived from other runs; derived: {DERIVED}")
+    done = 0
+    for run_dir in run_dirs:
+        if diagnose_run(run_dir, AGENTS[agent], agent_dir(run_dir, agent)) is not None:
+            done += 1
+    return done
 
 
 def scenario_ids(suite: str) -> list[str]:
@@ -420,8 +482,12 @@ def diagnose_run(
                 failure = "out_of_steps" if isinstance(exc, OutOfSteps) else "no_submission"
     finally:
         _current.reset(token)
+    handover = out / "handover.json"
     record: dict[str, Any] = {
-        "seconds": round(time.perf_counter() - started, 1),
+        # A derived agent spent no time of its own: it took as long as the runs it reads
+        "seconds": json.loads(handover.read_text(encoding="utf-8"))["seconds"]
+        if handover.exists()
+        else round(time.perf_counter() - started, 1),
         "error": error,
         "failure": failure,
         "investigated_at": investigated_at,

@@ -11,7 +11,7 @@ from firebreak.domain.diagnosis import Diagnosis
 MARGIN = 0.15
 
 
-def weak(diagnosis: Diagnosis | None) -> str | None:
+def weak(diagnosis: Diagnosis | None, margin: float = MARGIN) -> str | None:
     """Why the team should take over, or None to keep the single agent's answer."""
     if diagnosis is None:
         return "the single agent gave no diagnosis"
@@ -22,7 +22,7 @@ def weak(diagnosis: Diagnosis | None) -> str | None:
     ranked = sorted(diagnosis.hypotheses, key=lambda h: h.confidence, reverse=True)
     if len(ranked) > 1:
         top, runner_up = ranked[0], ranked[1]
-        if top.service != runner_up.service and top.confidence - runner_up.confidence < MARGIN:
+        if top.service != runner_up.service and top.confidence - runner_up.confidence < margin:
             return (
                 f"its top two causes disagree: {top.service} {top.confidence:.2f}, "
                 f"{runner_up.service} {runner_up.confidence:.2f}"

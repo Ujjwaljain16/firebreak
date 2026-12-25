@@ -6,6 +6,7 @@ import json
 from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 
@@ -68,6 +69,15 @@ def first_labels(alert: Mapping[str, Any]) -> dict[str, Any]:
 def values(alert: Mapping[str, Any], label: str) -> list[str]:
     """Every distinct value of a label, sorted."""
     return sorted({str(labels[label]) for labels in label_sets(alert) if labels.get(label)})
+
+
+def expression(alert: Mapping[str, Any]) -> str | None:
+    """Its PromQL, from the generator URL as Prometheus and the gym write it."""
+    for item in alerts(alert):
+        query = parse_qs(urlsplit(str(item.get("generatorURL", ""))).query)
+        if exprs := query.get("g0.expr"):
+            return exprs[0]
+    return None
 
 
 def fired_at(alert: Mapping[str, Any]) -> float:

@@ -18,7 +18,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Protocol
-from urllib.parse import parse_qs, urlsplit
 
 import httpx
 from sqlalchemy import Engine
@@ -32,16 +31,6 @@ from firebreak.harness.run_events import RunEvents
 from firebreak.harness.scheduler import Outcome, Run, Terminal, stop_reason
 from firebreak.memory import runbooks
 from firebreak.tools.actions import ActionError, Actuator, Deployer, Rollback
-
-
-def alert_expression(alert: Mapping[str, Any]) -> str | None:
-    """The alert's PromQL, from its generator URL as Prometheus and the gym write it."""
-    for item in alert.get("alerts", []):
-        query = parse_qs(urlsplit(str(item.get("generatorURL", ""))).query)
-        if exprs := query.get("g0.expr"):
-            return exprs[0]
-    return None
-
 
 SERVICE = re.compile(r"[a-z][a-z0-9-]{0,62}")
 RELEASE = re.compile(r"v?\d{1,6}(?:\.\d{1,6}){0,3}(?:-[0-9A-Za-z.]{1,32})?")
@@ -92,7 +81,7 @@ def planner_input(
             kept.append(Deploy(name, version, previous, float(d["at"])))
         else:
             unreadable.add(name)
-    query = alert_expression(alert)
+    query = alerting.expression(alert)
     return PlannerInput(
         status=diagnosis.status,
         service=service,

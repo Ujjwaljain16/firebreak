@@ -9,6 +9,7 @@ from sqlalchemy import Engine
 
 from firebreak.harness.run_events import RunEvents
 from tests.ui import seed
+from tests.ui.conftest import Console
 
 pytestmark = pytest.mark.ui
 
@@ -100,3 +101,15 @@ def test_the_player_keeps_its_buttons_while_it_plays(
     expect(page.locator("#player button", has_text="Replay")).to_be_visible()
     expect(page.locator("#timeline li")).to_have_count(total)
     assert page.evaluate("window.pauseRemoved") <= 1  # once, when the replay ends
+
+
+def test_leaving_a_run_stops_its_replay(
+    page: Page, queue: Engine, pg_url: str, console: Console
+) -> None:
+    run_id = seed.replayed(queue, pg_url, "single-agent")
+    page.goto(f"/#/runs/{run_id}")
+    page.get_by_role("button", name="Replay").click()
+    page.goto("/#/overview")
+    expect(page.locator("#detail")).to_contain_text("Overview")
+    page.wait_for_timeout(1800)  # the longest a replay waits before its next event
+    assert console.errors == []

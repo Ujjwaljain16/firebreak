@@ -14,9 +14,9 @@ from firebreak.baselines.heuristic import (
     ANOMALY_THRESHOLD,
     Prometheus,
     ServiceSignals,
-    fired_at,
     measure,
 )
+from firebreak.domain.alert import fired_at, first_labels
 from firebreak.domain.diagnosis import Diagnosis, Hypothesis
 
 AGENT = "graph-walk-v1"
@@ -109,5 +109,5 @@ def service_graph(prometheus: Prometheus, at: float) -> Edges:
 
 def diagnose(alert: dict[str, Any], prometheus: Prometheus) -> Diagnosis:
     at = fired_at(alert)
-    start = str(alert["alerts"][0].get("labels", {}).get("service", ""))
+    start = str(first_labels(alert).get("service", ""))
     return rank(measure(prometheus, at), service_graph(prometheus, at), start)

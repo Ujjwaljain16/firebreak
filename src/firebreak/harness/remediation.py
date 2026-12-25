@@ -16,12 +16,13 @@ import asyncio
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Any, Protocol
 from urllib.parse import parse_qs, urlsplit
 
 from sqlalchemy import Engine
 
+from firebreak.domain import alert as alerting
 from firebreak.domain.diagnosis import Diagnosis, DiagnosisStatus, FaultClass
 from firebreak.domain.remediation import NoSafeAction, ProposedAction
 from firebreak.harness import ledger, policy
@@ -39,10 +40,6 @@ def alert_expression(alert: Mapping[str, Any]) -> str | None:
         if exprs := query.get("g0.expr"):
             return exprs[0]
     return None
-
-
-def _fired_at(alert: Mapping[str, Any]) -> float:
-    return min(datetime.fromisoformat(a["startsAt"]).timestamp() for a in alert.get("alerts", []))
 
 
 SERVICE = re.compile(r"[a-z][a-z0-9-]{0,62}")
@@ -102,7 +99,7 @@ def planner_input(
         deploys=tuple(kept),
         unreadable_deploys=frozenset(unreadable),
         recovery_query=query if query is not None and len(query) <= MAX_QUERY else None,
-        fired_at=_fired_at(alert),
+        fired_at=alerting.fired_at(alert),
     )
 
 

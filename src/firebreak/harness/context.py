@@ -21,6 +21,7 @@ from typing import Any
 
 from sqlalchemy import Engine
 
+from firebreak.domain.alert import values
 from firebreak.memory import playbooks, topology
 from firebreak.memory.embeddings import Embedder
 from firebreak.memory.playbooks import Playbook
@@ -259,15 +260,6 @@ class Briefing:
         return self.context.system(base)
 
 
-def _services(alert: Mapping[str, Any]) -> list[str]:
-    found = {
-        str(a.get("labels", {}).get("service"))
-        for a in alert.get("alerts", [])
-        if a.get("labels", {}).get("service")
-    }
-    return sorted(found)
-
-
 @dataclass(frozen=True)
 class Memory:
     """Where a run's context comes from: one tenant's memory in Firebreak's database."""
@@ -285,7 +277,7 @@ class Memory:
         sig = signature(alert, evidence)
         with self.engine.connect() as conn:
             nearest: dict[tuple[str, str], Edge] = {}
-            for service in _services(alert):
+            for service in values(alert, "service"):
                 for e in topology.neighbours(conn, self.tenant_id, service, hops=HOPS, at=at):
                     known = nearest.get((e.caller, e.callee))
                     if known is None or e.hops < known.hops:

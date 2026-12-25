@@ -35,15 +35,17 @@ from sqlalchemy.exc import NoResultFound
 
 from firebreak.api import eval_reports, graph_view, inspector
 from firebreak.api.worker import AGENTS
+from firebreak.domain import alert as alerting
 from firebreak.domain import webhook
 from firebreak.domain.records import Evidence
 from firebreak.harness import db, ledger, postmortem, safety, scheduler, tenancy, tokens
 from firebreak.harness.pg_records import PgEvidence
-from firebreak.harness.run_events import RunEvents
+from firebreak.harness.run_events import FINISHED, RunEvents
 from firebreak.harness.tokens import Principal, Role
 from firebreak.telemetry import metrics
 
 POLL_S = 0.5
+MAX_BODY = 1_000_000  # Alertmanager's own payloads are a few kilobytes
 SIGNATURE_WINDOW_S = 300
 DEV = Principal(user="local-dev", role="admin", tenant_id="default")
 UI = Path(__file__).parent / "ui"
@@ -75,15 +77,14 @@ class Decision(BaseModel):
 def _group(alert: dict[str, Any]) -> str:
     key = alert.get("groupKey")
     if not key:  # not from Alertmanager: group by the alerts' label sets
-        labels = sorted(json.dumps(a.get("labels", {}), sort_keys=True) for a in alert["alerts"])
-        key = json.dumps(labels)
+        key = json.dumps(sorted(json.dumps(s, sort_keys=True) for s in alerting.label_sets(alert)))
     return hashlib.sha256(str(key).encode()).hexdigest()
 
 
 def _summary(row: Any) -> dict[str, Any]:
-    alerts: list[dict[str, Any]] = row.alert.get("alerts") or [{}]
-    first = alerts[0]
-    labels: dict[str, Any] = first.get("labels", {})
+    alerts = alerting.alerts(row.alert)
+    notes: dict[str, Any] = (alerts[0].get("annotations") if alerts else None) or {}
+    labels = alerting.first_labels(row.alert)
     diagnosis: dict[str, Any] = row.diagnosis or {}
     hypotheses: list[dict[str, Any]] = diagnosis.get("hypotheses") or []
     return {
@@ -94,12 +95,30 @@ def _summary(row: Any) -> dict[str, Any]:
         "service": labels.get("service"),
         # The alert's own label; Firebreak doesn't grade incidents itself
         "severity": labels.get("severity"),
-        "summary": first.get("annotations", {}).get("summary"),
+        "summary": notes.get("summary"),
         "top": hypotheses[0] if hypotheses else None,
         "approval_pending": bool(row.approval_pending),
         "created_at": row.created_at.isoformat(),
         "finished_at": row.finished_at.isoformat() if row.finished_at else None,
     }
+
+
+def _same(given: str, expected: str) -> bool:
+    """In constant time. As bytes, because `compare_digest` refuses non-ASCII text."""
+    return hmac.compare_digest(given.encode(), expected.encode())
+
+
+async def _body(request: Request) -> bytes:
+    """The request's body, given up on once it passes MAX_BODY: it is read before a signature
+    can be checked, so its size is the sender's choice until then."""
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > MAX_BODY:
+            raise HTTPException(
+                status.HTTP_413_CONTENT_TOO_LARGE, f"an alert may take {MAX_BODY:,} bytes at most"
+            )
+    return bytes(body)
 
 
 def create_app(
@@ -118,7 +137,7 @@ def create_app(
             raise refused
         secret = authorization.removeprefix("Bearer ")
         # The dev token bootstraps a fresh install, and stops working once real tokens exist
-        if hmac.compare_digest(secret, api_token):
+        if _same(secret, api_token):
             if tokens.any_exist(engine):
                 raise refused
             return DEV
@@ -156,13 +175,13 @@ def create_app(
         x_firebreak_timestamp: Annotated[str | None, Header()] = None,
         authorization: Annotated[str | None, Header()] = None,
     ) -> dict[str, Any]:
-        body = await request.body()
         refused = HTTPException(status.HTTP_401_UNAUTHORIZED, "bad, missing or stale signature")
         # Alertmanager can't sign a body, but it can send a fixed bearer token (its
         # http_config.authorization), so a configured token is accepted instead of a signature
         if alertmanager_token and authorization is not None:
-            if not hmac.compare_digest(authorization, f"Bearer {alertmanager_token}"):
+            if not _same(authorization, f"Bearer {alertmanager_token}"):
                 raise refused
+            body = await _body(request)
         else:
             if x_firebreak_signature is None or x_firebreak_timestamp is None:
                 raise refused
@@ -172,18 +191,21 @@ def create_app(
                 raise refused from None
             if abs(time.time() - stamp) > SIGNATURE_WINDOW_S:
                 raise refused
-            expected = webhook.signature(webhook_secret, str(stamp), body)
-            if not hmac.compare_digest(x_firebreak_signature, expected):
+            body = await _body(request)
+            if not _same(
+                x_firebreak_signature, webhook.signature(webhook_secret, str(stamp), body)
+            ):
                 raise refused
         if agent not in AGENTS:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"agent must be {AGENTS}")
         try:
-            alert: dict[str, Any] = json.loads(body)
-            alert["alerts"]
-        except (ValueError, KeyError, TypeError):
+            alert = alerting.parse(body)
+        except alerting.NotAnAlert as exc:
             raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT, "not an Alertmanager payload"
+                status.HTTP_422_UNPROCESSABLE_CONTENT, f"not an Alertmanager payload: {exc}"
             ) from None
+        if alert.get("status") == "resolved":  # sent when an incident ends: nothing to look into
+            return {"run_id": None, "duplicate": False}
         run_id, duplicate = await asyncio.to_thread(
             scheduler.enqueue_once, engine, alert, agent, _group(alert)
         )
@@ -390,8 +412,7 @@ def create_app(
             rows = conn.execute(query).all()
         items: list[dict[str, Any]] = []
         for row in rows:
-            alerts: list[dict[str, Any]] = row.alert.get("alerts") or [{}]
-            labels: dict[str, Any] = alerts[0].get("labels", {})
+            labels = alerting.first_labels(row.alert)
             items.append(
                 {
                     "id": row.id,
@@ -414,8 +435,7 @@ def create_app(
         who: Annotated[Principal, Depends(role("approver"))],
     ) -> dict[str, Any]:
         store = data(who)
-        found = ledger.approval(store, approval_id)
-        if found is None:
+        if ledger.approval(store, approval_id) is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"no approval {approval_id}")
         try:
             run_id = ledger.decide(
@@ -429,17 +449,6 @@ def create_app(
         except ledger.ApprovalClosed as exc:
             raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
         verdict = "approved" if decision.approve else "rejected"
-        RunEvents(store, run_id).add(
-            "approval.decided",
-            task=f"{found['action_id']}:decision",
-            payload={
-                "approval_id": approval_id,
-                "decision": verdict,
-                "by": who.user,
-                "reason": decision.reason,
-                "action_key": decision.action_key,
-            },
-        )
         return {"run_id": run_id, "status": verdict, "by": who.user}
 
     @app.post(
@@ -470,6 +479,8 @@ def create_app(
         async def stream() -> AsyncIterator[str]:
             after = last_event_id
             while True:
+                # Read before the events: a run writes its last one no later than it ends
+                run = await asyncio.to_thread(scheduler.get, store, run_id)
                 for event in await asyncio.to_thread(log.read, after):
                     after = event.seq
                     data = {
@@ -479,11 +490,10 @@ def create_app(
                         "at": event.at.isoformat(),
                     }
                     yield f"id: {event.seq}\nevent: {event.kind}\ndata: {json.dumps(data)}\n\n"
-                    if event.kind == "run.finished":
+                    if event.kind == FINISHED:
                         return
-                run = await asyncio.to_thread(scheduler.get, store, run_id)
-                if run.status == "cancelled" and run.lease_owner is None and after == 0:
-                    return  # cancelled before it ever started: nothing will be logged
+                if run.status in ledger.ENDED:
+                    return  # the client already had the last event, or the run kept no log
                 await asyncio.sleep(POLL_S)
 
         return StreamingResponse(stream(), media_type="text/event-stream")

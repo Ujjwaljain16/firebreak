@@ -36,6 +36,7 @@ from firebreak.api.worker import (
     checkpoint_serde,
     graph_tag,
 )
+from firebreak.domain import alert as alerting
 from firebreak.domain import webhook
 from firebreak.domain.diagnosis import Diagnosis
 from firebreak.domain.records import Evidence, LlmCall
@@ -95,9 +96,7 @@ PIVOT_BEFORE_ALERT_S = 120  # logs first seen after this count as new (D-048)
 
 def incident_window(alert: dict[str, Any], now: float) -> tuple[Window, float]:
     # Whole seconds, since Grafana's MCP server takes nothing finer, so both backends ask the same
-    started = math.floor(
-        min(datetime.fromisoformat(a["startsAt"]).timestamp() for a in alert.get("alerts", []))
-    )
+    started = math.floor(alerting.fired_at(alert))
     window = Window(started - LOOKBACK_S, min(math.floor(now), started + LOOKAHEAD_S))
     return window, started - PIVOT_BEFORE_ALERT_S
 
@@ -480,6 +479,9 @@ def _send_alert(alert: Path, agent: str, url: str) -> int:
         sys.stdout.write(f"refused ({resp.status_code}): {resp.text}\n")
         return 1
     queued = resp.json()
+    if queued["run_id"] is None:
+        sys.stdout.write("nothing queued: the alert is already resolved\n")
+        return 0
     note = " (a duplicate of a run already open)" if queued["duplicate"] else ""
     sys.stdout.write(f"queued run {queued['run_id']}{note}\n")
     return 0

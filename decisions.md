@@ -2647,3 +2647,11 @@ The M0 compatibility probe (2026-11-24) found that `langchain-mcp-adapters` 0.3.
   2. Taking a `seq`, parking a run and deciding an approval all lock the run's row first. `park` sets `resumable` at once when nothing is left to decide.
   3. The decision, its event and its audit entry are one transaction, in `ledger.decide`.
 - **Evidence:** a test each for the failed run's stream, the cancelled one, a decision before parking (both ways), and 80 events from two writers.
+
+## D-158: alerts are checked at the door
+- **Context:** the webhook only looked for an `alerts` key. `{"alerts": []}` or an alert with no `startsAt` was queued, failed in the worker, and made the inbox answer 500 for everyone. Seven modules each read the payload their own way.
+- **Decision:**
+  1. `domain/alert.py` is the one place that parses an alert. It needs at least one alert, label and annotation maps of text, and a `startsAt` with a time zone. Null labels are stored as empty. The rest of the payload is kept as sent. Anything else gets 422 with the reason.
+  2. A `resolved` notification gets 202 with no run (`run_id: null`). There is nothing left to investigate, and it used to start a run.
+  3. The bearer token is checked before the body is read. A body over 1 MB gets 413 while it is still arriving.
+  4. Credentials are compared as bytes, since `compare_digest` raises on non-ASCII text (a 500 instead of a 401).

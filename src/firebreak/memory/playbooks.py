@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy import Connection, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
+from firebreak.domain.alert import values
 from firebreak.memory import tables as t
 
 
@@ -67,21 +68,9 @@ def load(conn: Connection, tenant_id: str, path: Path) -> int:
     return len(entries)
 
 
-def _labels(alert: Mapping[str, Any]) -> tuple[set[str], set[str]]:
-    names: set[str] = set()
-    services: set[str] = set()
-    for item in alert.get("alerts", []):
-        labels = item.get("labels", {})
-        if labels.get("alertname"):
-            names.add(str(labels["alertname"]))
-        if labels.get("service"):
-            services.add(str(labels["service"]))
-    return names, services
-
-
 def playbooks_for(conn: Connection, tenant_id: str, alert: Mapping[str, Any]) -> list[Playbook]:
     """The live playbooks whose alert and service (where given) both match the alert."""
-    names, services = _labels(alert)
+    names, services = set(values(alert, "alertname")), set(values(alert, "service"))
     p = t.playbooks.c
     rows = conn.execute(
         select(p.name, p.version, p.alert, p.service, p.hint)

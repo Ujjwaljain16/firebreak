@@ -6,11 +6,11 @@ or ground truth. Any agent worth building has to beat it.
 """
 
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Any
 
 import httpx
 
+from firebreak.domain.alert import fired_at
 from firebreak.domain.diagnosis import Diagnosis, Hypothesis
 
 AGENT = "heuristic-v1"
@@ -101,10 +101,6 @@ class Prometheus:
 
     def close(self) -> None:
         self._http.close()
-
-
-def fired_at(alert: dict[str, Any]) -> float:
-    return datetime.fromisoformat(alert["alerts"][0]["startsAt"]).timestamp()
 
 
 def measure(prometheus: Prometheus, at: float) -> list[ServiceSignals]:

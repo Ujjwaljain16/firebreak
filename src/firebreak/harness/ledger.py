@@ -23,7 +23,7 @@ from sqlalchemy import Engine, exists, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 
 from firebreak.domain.remediation import ProposedAction
-from firebreak.harness import audit, db
+from firebreak.harness import audit, db, run_events
 from firebreak.telemetry import metrics
 from firebreak.tools.actions import ActionError, Actuator
 
@@ -240,6 +240,8 @@ def decide(
     a, runs, t = db.approvals, db.runs, db.actions
     decided = "approved" if approve else "rejected"
     with engine.begin() as conn:
+        run_id = conn.execute(select(a.c.run_id).where(a.c.id == approval_id)).scalar_one()
+        db.lock_run(conn, run_id)  # so a worker parking the run sees this decision, or it sees that
         asked = conn.execute(
             select(t.c.idempotency_key, runs.c.status, runs.c.tenant_id)
             .join(a, (a.c.run_id == t.c.run_id) & (a.c.action_id == t.c.action_id))
@@ -277,6 +279,19 @@ def decide(
             update(runs)
             .where(runs.c.id == row.run_id, runs.c.status == "waiting_approval")
             .values(status="resumable", wake_at=None)
+        )
+        run_events.append(
+            conn,
+            run_id,
+            "approval.decided",
+            task=f"{row.action_id}:decision",
+            payload={
+                "approval_id": approval_id,
+                "decision": decided,
+                "by": by,
+                "reason": reason,
+                "action_key": asked.idempotency_key,
+            },
         )
         audit.append(
             conn,

@@ -1,5 +1,6 @@
 """Run events and cancellation, on replayed runs against real Postgres."""
 
+import asyncio
 from collections import Counter
 from typing import Any
 
@@ -167,3 +168,15 @@ async def test_the_leads_board_and_the_verdicts_travel_in_the_events(
     ]
     assert verdicts
     assert {"service", "fault_class", "status", "reasons"} <= set(verdicts[0][0])
+
+
+async def test_two_writers_never_take_the_same_place_in_the_log(queue: Engine) -> None:
+    run_id = scheduler.enqueue(queue, alert(TEAM), TEAM)
+
+    def write(name: str) -> None:
+        log = RunEvents(queue, run_id)
+        for i in range(40):
+            log.add("note", task=f"{name}-{i}")
+
+    await asyncio.gather(*(asyncio.to_thread(write, n) for n in ("worker", "api")))
+    assert [e.seq for e in RunEvents(queue, run_id).read()] == list(range(1, 81))

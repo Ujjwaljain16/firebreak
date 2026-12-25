@@ -14,10 +14,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal, NotRequired, TypedDict
 
-from sqlalchemy import Engine, func, insert, or_, select, text, update
+from sqlalchemy import Engine, case, func, insert, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from firebreak.harness import db
+from firebreak.harness import db, run_events
 from firebreak.telemetry import metrics
 
 LEASE_S = 60.0
@@ -32,6 +32,8 @@ WAITING: tuple[Waiting, ...] = ("waiting_approval", "waiting_timer")
 PARKED = (*WAITING, "resumable")
 # A run that hasn't ended. Must match the `runs_one_open_per_group` index
 OPEN = ("queued", "running", *PARKED)
+
+UNHELD = "cancelled while no worker held it"
 
 log = logging.getLogger(__name__)
 
@@ -179,7 +181,10 @@ def finish(
         )
     )
     with engine.begin() as conn:
-        return conn.execute(statement).rowcount == 1
+        if conn.execute(statement).rowcount != 1:
+            return False
+        run_events.close(conn, run_id, status, terminal_reason)
+        return True
 
 
 def park(
@@ -191,13 +196,21 @@ def park(
     status: Waiting = "waiting_approval",
 ) -> bool:
     """Set a run aside to wait, for a person or for time to pass: the worker lets go, and the
-    run is claimed again once someone decides (`resumable`) or when `wake_at` passes. Waiting
-    isn't a crash, so the attempt count starts over."""
+    run is claimed again once someone decides (`resumable`) or when `wake_at` passes. If they
+    decided before the worker got here, it is `resumable` at once. Waiting isn't a crash, so
+    the attempt count starts over."""
+    a = db.approvals
+    asked = select(a.c.id).where(a.c.run_id == run_id)
+    decided = asked.exists() & ~asked.where(a.c.status == "pending").exists()
     statement = (
         update(db.runs)
         .where(_owned(run_id, worker))
         .values(
-            status=status,
+            status=(
+                case((decided, "resumable"), else_=status)
+                if status == "waiting_approval"
+                else status
+            ),
             wake_at=wake_at,
             lease_owner=None,
             lease_expires_at=None,
@@ -205,6 +218,7 @@ def park(
         )
     )
     with engine.begin() as conn:
+        db.lock_run(conn, run_id)  # a decision takes the same lock, so neither misses the other
         return conn.execute(statement).rowcount == 1
 
 
@@ -218,12 +232,13 @@ def request_cancel(engine: Engine, run_id: str) -> bool:
             .where(runs.c.id == run_id, runs.c.status.in_(["queued", *PARKED]))
             .values(
                 status="cancelled",
-                terminal_reason="cancelled while no worker held it",
+                terminal_reason=UNHELD,
                 cancel_requested=True,
                 finished_at=text("now()"),
             )
         ).rowcount
         if queued:
+            run_events.close(conn, run_id, "cancelled", UNHELD)
             return True
         return (
             conn.execute(

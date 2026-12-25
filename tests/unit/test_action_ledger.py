@@ -215,3 +215,14 @@ def test_a_worker_that_lost_the_lease_mid_change_cannot_record_over_the_new_one(
     ledger.approve_automatically(queue, run_id, ROLLBACK.id)
     robbed = ledger.execute(queue, run_id, ROLLBACK.id, Rollback(Robbed()), worker="w1")
     assert robbed.status == "executing"  # left for the new owner to reconcile
+
+
+@pytest.mark.parametrize("approve", [True, False])
+def test_a_decision_made_before_the_run_parks_wakes_it_at_once(
+    queue: Engine, run_id: str, approve: bool
+) -> None:
+    ledger.propose(queue, run_id, ROLLBACK)
+    approval = ledger.request_approval(queue, run_id, ROLLBACK.id)
+    ledger.decide(queue, approval, approve=approve, by="alice")
+    assert scheduler.park(queue, run_id, "w1", wake_at=ledger.expiry(queue, approval))
+    assert scheduler.claim(queue, "w2") is not None

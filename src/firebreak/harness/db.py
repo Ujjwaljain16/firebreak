@@ -15,6 +15,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Column,
+    Connection,
     DateTime,
     Engine,
     ForeignKey,
@@ -29,6 +30,7 @@ from sqlalchemy import (
     create_engine,
     func,
     make_url,
+    select,
     text,
 )
 
@@ -192,6 +194,13 @@ audit_events = Table(
     Column("prev_hash", Text, nullable=False),
     Column("hash", Text, nullable=False),
 )
+
+
+def lock_run(conn: Connection, run_id: str) -> None:
+    """Hold the run's row until the transaction ends. Whatever must see the run's approvals or
+    events settled takes this first, then reads: a statement sees only what was committed
+    before it began. Inserts that point at the run aren't blocked."""
+    conn.execute(select(runs.c.id).where(runs.c.id == run_id).with_for_update(key_share=True))
 
 
 def url() -> str:

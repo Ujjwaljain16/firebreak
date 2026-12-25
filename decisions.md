@@ -2620,7 +2620,7 @@ The M0 compatibility probe (2026-11-24) found that `langchain-mcp-adapters` 0.3.
 - **Revisit when:** more held-out runs exist (k≥3 on gym-real), or a `no_fault` answer is checked before it is accepted.
 
 ## D-154: a parked run still counts as its group's open run
-- **Context:** the one-open-run-per-group index (D-066's dedup) was written before runs could park. It covered `queued` and `running` only, so an alert repeated during an approval wait started a second run. When the first woke, its claim broke the index, and the worker died on it at every restart, with the rest of the queue stuck behind.
+- **Context:** the one-open-run-per-group index (D-067's dedup) was written before runs could park. It covered `queued` and `running` only, so an alert repeated during an approval wait started a second run. When the first woke, its claim broke the index, and the worker died on it at every restart, with the rest of the queue stuck behind.
 - **Decision:**
   1. The index and `enqueue_once` count `resumable`, `waiting_approval` and `waiting_timer` as open too (`db.OPEN_RUN`). The migration lets the oldest of several open runs keep the group key, and the others go on ungrouped.
   2. A failed claim, finish or heartbeat is logged and tried again. It no longer ends the worker or silently stops the heartbeat.
@@ -2639,3 +2639,11 @@ The M0 compatibility probe (2026-11-24) found that `langchain-mcp-adapters` 0.3.
 - **Context:** the key=value rule (D-107) wanted the bare key right before `=` or `:`. It missed `{"password": "x"}`, `DB_PASSWORD=x` and `aws_secret_access_key=x`, masked only the word `Basic` in `Authorization: Basic <credential>`, and stopped at the first space inside a quoted value.
 - **Decision:** the key may have a prefix or be quoted, plainly or escaped. A quoted value is masked whole, even when the line is cut off before the closing quote. `Basic`, `Digest`, `Negotiate` and `Token` lose their credential.
 - **Still not covered:** what D-107 lists, such as a password in prose.
+
+## D-157: every ended run closes its log, and a decision can't be missed
+- **Context:** `run.finished` was written by whoever ran the run, so one that failed, gave up or was cancelled while parked never got it, and its event stream stayed open for good. An approval decided before the worker parked the run left it asleep until its wake time, 15 minutes later. The worker and the API could also take the same `seq` in a run's log, and one of them failed.
+- **Decision:**
+  1. `scheduler.finish` and the cancelling of an unheld run write `run.finished` in the transaction that ends the run, unless it is already there. The stream also ends once the run has ended and nothing new is logged.
+  2. Taking a `seq`, parking a run and deciding an approval all lock the run's row first. `park` sets `resumable` at once when nothing is left to decide.
+  3. The decision, its event and its audit entry are one transaction, in `ledger.decide`.
+- **Evidence:** a test each for the failed run's stream, the cancelled one, a decision before parking (both ways), and 80 events from two writers.

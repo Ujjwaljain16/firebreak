@@ -10,8 +10,9 @@ import re
 from collections import Counter
 
 _KEYS = (
-    r"api[_-]?key|access[_-]?token|refresh[_-]?token|token|client[_-]?secret|secret|"
-    r"password|passwd|pwd|private[_-]?key|credentials?|session|authorization"
+    r"api[_-]?key|(?:secret[_-]?)?access[_-]?key|access[_-]?token|refresh[_-]?token|token|"
+    r"client[_-]?secret|secret|password|passwd|pwd|private[_-]?key|credentials?|session|"
+    r"authorization"
 )
 
 _RULES: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -26,9 +27,17 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     # Bearer before key=value: "Authorization: Bearer <token>" must lose the token, not "Bearer"
     (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}"), "Bearer [REDACTED]"),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*"), "[JWT]"),
+    # The key may carry a prefix (DB_PASSWORD) or sit in quotes (JSON, plain or escaped); the
+    # value may be quoted, with spaces in it, or an auth scheme followed by its credential
     (
         re.compile(
-            rf"(?i)\b({_KEYS})(\s*[=:]\s*)(?!\[REDACTED\]|Bearer \[REDACTED\]|\[JWT\])([^\s,;]+)"
+            rf"""(?ix)(?<![a-z0-9])({_KEYS})(\\?["']?\s*[=:]\s*)
+            (?!\[REDACTED\]|Bearer\ \[REDACTED\]|\[JWT\])
+            (?: \\"(?:(?!\\").)*(?:\\"|\Z)
+              | "(?:[^"\\]|\\.)*(?:"|\Z)
+              | '(?:[^'\\]|\\.)*(?:'|\Z)
+              | (?:Basic|Digest|Negotiate|Token)\s+[^\s,;]+
+              | [^\s,;]+ )"""
         ),
         r"\1\2[REDACTED]",
     ),

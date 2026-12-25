@@ -1,13 +1,17 @@
+import asyncio
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
 from pydantic import BaseModel, Field
 
 from firebreak.domain.records import Evidence
 from firebreak.graph.investigator import SUBMIT, InvestigationError, investigate
 from firebreak.graph.loop import OutOfSteps
+from firebreak.harness.model_gateway import ModelCallError
 from firebreak.harness.records import JsonlSink
 from firebreak.harness.tool_gateway import ToolGateway
 from firebreak.tools.specs import ToolContext, ToolSpec
@@ -93,6 +97,32 @@ async def test_investigates_then_submits_a_cited_diagnosis(tmp_path: Path) -> No
     assert {t["name"] for t in first["tools"]} == {"lookup", SUBMIT}
     (result,) = tool_results(server.bodies[1])
     assert json.loads(result["content"])["summary"] == {"service": "payment", "p95_s": 1.2}
+
+
+async def test_the_tools_of_one_reply_run_side_by_side_and_answer_in_order(tmp_path: Path) -> None:
+    both_asked = asyncio.Barrier(2)
+
+    async def meet(ctx: ToolContext, args: LookupArgs) -> dict[str, Any]:
+        await both_asked.wait()  # one at a time, neither call would ever finish
+        return {"service": args.service}
+
+    spec = ToolSpec("lookup", "Look up a service.", LookupArgs, meet, token_cap=200)
+    ctx = ToolContext(None, None, None, Window(1000, 2000), 1500)  # type: ignore[arg-type]
+    sink = JsonlSink[Evidence](tmp_path / "evidence.jsonl")
+    tools = ToolGateway([spec], ctx, sink, timeout_s=2, attempts=1)
+    asked = calls(
+        tool_use("lookup", {"service": "payment"}, "toolu_1"),
+        tool_use("nope", {}, "toolu_2"),
+        tool_use("lookup", {"service": "cart"}, "toolu_3"),
+    )
+    server = Server(asked, _submit_cited)
+    await investigate(ALERT, gateway(server, tmp_path), tools)
+
+    first, unknown, last = tool_results(server.bodies[1])
+    assert [r["tool_use_id"] for r in (first, unknown, last)] == ["toolu_1", "toolu_2", "toolu_3"]
+    assert json.loads(first["content"])["summary"] == {"service": "payment"}
+    assert unknown["is_error"]
+    assert json.loads(last["content"])["summary"] == {"service": "cart"}
 
 
 async def test_an_invented_citation_gets_one_repair(tmp_path: Path) -> None:
@@ -186,3 +216,23 @@ async def test_a_backend_still_down_at_the_end_means_escalating_with_what_was_fo
     assert diagnosis.unavailable == ("lookup",)
     (finding,) = diagnosis.hypotheses
     assert finding.service == "payment"
+
+
+def _failing(status: int, message: str) -> Callable[[httpx2.Request], httpx2.Response]:
+    body = {"type": "error", "error": {"type": "x", "message": message}}
+    return lambda request: httpx2.Response(status, json=body)
+
+
+async def test_a_prompt_too_long_ends_the_investigation_as_unanswered(tmp_path: Path) -> None:
+    server = _failing(400, "prompt is too long: 210000 tokens > 200000 maximum")
+    with pytest.raises(InvestigationError, match="too long"):
+        await investigate(ALERT, gateway(server, tmp_path), _tools(tmp_path))
+
+
+@pytest.mark.parametrize(("status", "retryable"), [(529, True), (429, True), (401, False)])
+async def test_a_model_api_that_is_down_or_refuses_the_key_is_not_a_missing_answer(
+    tmp_path: Path, status: int, retryable: bool
+) -> None:
+    with pytest.raises(ModelCallError) as info:
+        await investigate(ALERT, gateway(_failing(status, "no"), tmp_path), _tools(tmp_path))
+    assert info.value.retryable is retryable

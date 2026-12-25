@@ -8,6 +8,11 @@ const LAYOUT = {
     __start__: [40, 110], lead: [170, 110], investigator: [340, 36], verifier: [340, 184],
     finalize: [510, 110], __end__: [640, 110],
   },
+  // The single agent on its own row, over the team it may hand over to
+  adaptive: {
+    __start__: [40, 30], single_agent: [170, 30], lead: [170, 170], investigator: [340, 96],
+    verifier: [340, 244], finalize: [510, 170], __end__: [640, 100],
+  },
 };
 const W = 120, H = 40; // a node's box
 

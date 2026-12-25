@@ -11,6 +11,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 from typing import Any
 
+from firebreak.domain.alert import first_labels
+
 # A change smaller than this (as a fraction of the baseline) isn't part of the incident's shape
 CHANGE = 0.5
 NOTEWORTHY = {"error", "critical", "fatal", "warning"}
@@ -65,7 +67,7 @@ def _changes(summary: Mapping[str, Any]) -> set[str]:
 
 
 def signature(alert: Mapping[str, Any], evidence: Iterable[Mapping[str, Any]]) -> Signature:
-    labels = alert["alerts"][0].get("labels", {})
+    labels = first_labels(alert)
     alert_service = str(labels.get("service", ""))
     changes: set[str] = set()
     templates: set[str] = set()

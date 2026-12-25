@@ -6,7 +6,6 @@ replace?", so the `list_deploys` tool reads them all alike.
 
 import asyncio
 import json
-import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -14,6 +13,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from firebreak.tools.commands import CommandFailed, run_command
 from firebreak.tools.telemetry import DeployEvent, Logs, TelemetryError, Window, deploy_events
 
 
@@ -32,11 +32,15 @@ class LokiDeploys:
         return await deploy_events(self.loki, window, self.service_label)
 
 
+# A listing answers in seconds; the tool gateway gives up on it long before a rollout's timeout
+KUBECTL_TIMEOUT_S = 30.0
+
+
 def _kubectl(argv: Sequence[str]) -> str:
-    done = subprocess.run(argv, capture_output=True, text=True, check=False)  # noqa: S603
-    if done.returncode != 0:
-        raise TelemetryError(f"kubectl failed: {done.stderr.strip()[-300:]}", kind="unavailable")
-    return done.stdout
+    try:
+        return run_command(argv, KUBECTL_TIMEOUT_S)
+    except CommandFailed as exc:
+        raise TelemetryError(str(exc), kind="unavailable") from exc
 
 
 def _seconds(stamp: str) -> float:
@@ -149,11 +153,32 @@ class GitHubDeploys:
 
 @dataclass(frozen=True)
 class AllDeploys:
-    sources: Sequence[DeploySource]
+    """Several sources by name. One that is down doesn't hide what the others know."""
+
+    sources: Mapping[str, DeploySource]
+
+    async def read(self, window: Window) -> tuple[list[DeployEvent], list[str]]:
+        """What the sources that answered know, and the names of those that didn't."""
+        answers = await asyncio.gather(
+            *(s.events(window) for s in self.sources.values()), return_exceptions=True
+        )
+        found: list[DeployEvent] = []
+        down: dict[str, TelemetryError] = {}
+        for name, answer in zip(self.sources, answers, strict=True):
+            if isinstance(answer, TelemetryError):
+                down[name] = answer
+            elif isinstance(answer, BaseException):
+                raise answer
+            else:
+                found += answer
+        if len(down) == len(self.sources):
+            why = "; ".join(f"{name}: {exc}" for name, exc in down.items())
+            raise TelemetryError(why, kind="unavailable")
+        return found, sorted(down)
 
     async def events(self, window: Window) -> list[DeployEvent]:
-        found = await asyncio.gather(*(s.events(window) for s in self.sources))
-        return [e for source in found for e in source]
+        found, _ = await self.read(window)
+        return found
 
 
 def github_repos(spec: str) -> dict[str, str]:

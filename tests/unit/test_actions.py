@@ -3,6 +3,7 @@
 import json
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -16,6 +17,7 @@ from firebreak.tools.actions import (
     PrometheusProbe,
     Restart,
     action_target,
+    has_data,
 )
 from firebreak.tools.telemetry import Backend
 from tests.unit.fake_cluster import FakeCluster
@@ -188,3 +190,72 @@ async def test_the_recovery_check_sends_the_prometheus_login() -> None:
     assert await probe.firing("up == 0") is True
     assert seen[0].headers["Authorization"] == "Bearer t"
     assert seen[0].url.params["query"] == "up == 0"
+
+
+def _prometheus(answers: dict[str, list[Any]]) -> PrometheusProbe:
+    """Answers a query with the first entry whose key it contains, or nothing."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        query = request.url.params["query"]
+        found = next((a for k, a in answers.items() if k in query), [])
+        return httpx.Response(200, json={"data": {"result": found}})
+
+    return PrometheusProbe(Backend("http://p"), httpx.MockTransport(handler))
+
+
+SERIES = [{"metric": {}, "value": [0, "1"]}]
+ERRORS = 'sum(rate(req_count{code=~"5.."}[1m])) / sum(rate(req_count{app="a}("}[1m])) > 0.2'
+
+
+async def test_an_alert_is_over_only_while_its_metrics_have_data() -> None:
+    assert await _prometheus({"> 0.2": SERIES}).firing(ERRORS) is True
+    assert await _prometheus({"increase": SERIES}).firing(ERRORS) is False
+    with pytest.raises(ActionError, match="no recent data"):
+        await _prometheus({}).firing(ERRORS)
+
+
+@pytest.mark.parametrize(
+    ("expr", "asked"),
+    [
+        (
+            ERRORS,
+            'sum(increase(req_count{code=~"5.."}[1m])) > 0'
+            ' or sum(increase(req_count{app="a}("}[1m])) > 0',
+        ),
+        (
+            "histogram_quantile(0.95, sum by (le) (rate(took_bucket[5m]))) > 1",
+            "sum(increase(took_bucket[5m])) > 0",
+        ),
+        (
+            "used / on (pool) group_left (team) size offset 5m > bool 0.9",
+            "count(last_over_time(used[1m])) > 0 or count(last_over_time(size[1m])) > 0",
+        ),
+        ("up == 0", "count(last_over_time(up[1m])) > 0"),
+        ("vector(1) > 2", None),
+    ],
+    ids=["ratio", "histogram", "gauges", "bare", "no-metric"],
+)
+def test_the_question_that_tells_no_data_from_recovered(expr: str, asked: str | None) -> None:
+    assert has_data(expr) == asked
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.ConnectError("refused"),
+        httpx.Response(503, text="starting"),
+        httpx.Response(200, text="<html>sign in</html>"),
+        httpx.Response(200, json={"status": "error"}),
+    ],
+    ids=["unreachable", "503", "html", "no-data-field"],
+)
+async def test_a_prometheus_that_gives_no_answer_is_an_action_error(
+    answer: httpx.Response | httpx.ConnectError,
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if isinstance(answer, httpx.ConnectError):
+            raise answer
+        return answer
+
+    with pytest.raises(ActionError, match="recovery query failed"):
+        await PrometheusProbe(Backend("http://p"), httpx.MockTransport(handler)).firing("up == 0")

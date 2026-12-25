@@ -35,7 +35,7 @@ from firebreak.graph.state import owned, upsert_by_id
 from firebreak.graph.verifier import verdict_id, verify
 from firebreak.harness.budget import Budget
 from firebreak.harness.context import BOARD, FINDINGS, Briefing, Fitted, Focus, keep, tokens
-from firebreak.harness.model_gateway import BudgetExceeded, ModelGateway
+from firebreak.harness.model_gateway import NO_ANSWER, BudgetExceeded, ModelGateway
 from firebreak.harness.tool_gateway import ToolGateway
 from firebreak.telemetry.tracing import span
 
@@ -179,6 +179,10 @@ def _lead_brief(state: TeamState, budget: Budget) -> tuple[str, tuple[Fitted, ..
         brief["hypotheses_omitted"] = board_omitted
     brief["questions_asked_so_far"] = [question(t) for t in state.get("asked", [])]
     brief["verdicts"] = [v.model_dump(mode="json") for v in state.get("verdicts", [])]
+    if spotlight.enabled():
+        # Written by other agents, but from what they read in the telemetry
+        for part in ("hypotheses", "questions_asked_so_far", "verdicts"):
+            brief[part] = spotlight.data(json.dumps(brief[part], indent=1))
     sections = (
         _section(BOARD[0], board, board_omitted, _render),
         _section(FINDINGS[0], shown, findings_omitted, _claim),
@@ -248,7 +252,7 @@ def build(
                 tool_name="decide",
                 tool_description="Record this round's hypotheses, questions and next step.",
             )
-        except BudgetExceeded as exc:
+        except (BudgetExceeded, *NO_ANSWER) as exc:
             return {"round": round_, "next": "escalate", "escalation": str(exc)}
         hypotheses = _ranked(decision.hypotheses)
         asked = {t.id for t in state.get("asked", [])}

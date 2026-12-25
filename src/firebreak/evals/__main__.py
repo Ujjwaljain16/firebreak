@@ -22,14 +22,11 @@ import httpx
 from firebreak.api.worker import EpisodeWriter
 from firebreak.baselines import classical
 from firebreak.evals import floor, rcaeval, rcaeval_report
+from firebreak.evals.agents import AGENTS, DERIVED, MARGIN_OVERRIDE, git_describe
 from firebreak.evals.remember import remember_runs
 from firebreak.evals.suite import (
-    AGENTS,
-    DERIVED,
-    MARGIN_OVERRIDE,
     REPORTS,
     derive,
-    git_describe,
     run_suite,
     scenario_ids,
     write_comparison,

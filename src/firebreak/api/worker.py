@@ -12,6 +12,7 @@ made it, so a task that runs again sends exactly the requests it sent the first 
 
 import asyncio
 import functools
+import logging
 from collections.abc import Callable, Sequence
 from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
@@ -35,7 +36,7 @@ from firebreak.harness.context import KIND, Briefing, Memory
 from firebreak.harness.model_gateway import CallSink, ModelGateway
 from firebreak.harness.pg_records import PgCalls, PgEvidence
 from firebreak.harness.remediation import Remediation, remediate, second_look
-from firebreak.harness.run_events import Event, RunEvents
+from firebreak.harness.run_events import Event, RunEvents, worked_s
 from firebreak.harness.scheduler import Outcome, Run
 from firebreak.harness.tool_gateway import EvidenceMiss, EvidenceSink, ToolGateway
 from firebreak.memory import episodes
@@ -54,6 +55,9 @@ CHECKPOINT_TYPES = (
     ("firebreak.domain.investigation", "Verdict"),
     ("firebreak.graph.signals", "InvestigatorResult"),
 )
+
+
+log = logging.getLogger(__name__)
 
 
 def checkpoint_serde() -> JsonPlusSerializer:
@@ -275,7 +279,8 @@ class RunExecutor:
         prior_evidence = evidence.read_tagged(Evidence)
         prior_calls = calls.read_tagged(LlmCall)
 
-        budget = Budget(calls, self._limits, prior=prior_calls, tag=graph_tag)
+        worked = worked_s(await asyncio.to_thread(events.read))
+        budget = Budget(calls, self._limits, prior=prior_calls, tag=graph_tag, spent_s=worked)
         memory = self._memory
         briefing = None if memory is None else await self._briefing(run, events, memory)
         async with self._gateways(run, evidence, budget, prior_evidence) as (model, tools):
@@ -313,7 +318,12 @@ class RunExecutor:
             return Outcome(status="escalated", diagnosis=rendered, terminal_reason=escalation)
         if self._remediation is None:
             return Outcome(status="completed", diagnosis=rendered)
-        return await remediate(self._engine, run, diagnosis, deploys, self._remediation, events)
+        try:
+            return await remediate(self._engine, run, diagnosis, deploys, self._remediation, events)
+        except Exception as exc:  # what was found is worth keeping whatever the fix ran into
+            log.exception("%s: the remediation failed", run.id)
+            why = f"the remediation failed: {type(exc).__name__}: {exc}"
+            return Outcome(status="failed", diagnosis=rendered, terminal_reason=why)
 
     async def _drive(
         self,

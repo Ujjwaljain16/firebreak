@@ -18,34 +18,18 @@ Run endpoints take a bearer token with a role (`firebreak token create`, D-113):
 (`FIREBREAK_API_TOKEN`) is an admin only until the first real token is made.
 """
 
-import asyncio
-import hashlib
-import hmac
-import json
-import time
-from collections.abc import AsyncIterator, Callable
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
-from fastapi.responses import FileResponse, PlainTextResponse, Response, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
-from sqlalchemy import Engine, func, select
-from sqlalchemy.exc import NoResultFound
+from fastapi import FastAPI, HTTPException, status
+from fastapi.responses import FileResponse, Response
+from sqlalchemy import Engine
 
-from firebreak.api import eval_reports, graph_view, inspector
-from firebreak.api.worker import AGENTS
-from firebreak.domain import webhook
-from firebreak.domain.records import Evidence
-from firebreak.harness import db, ledger, postmortem, safety, scheduler, tenancy, tokens
-from firebreak.harness.pg_records import PgEvidence
-from firebreak.harness.run_events import RunEvents
-from firebreak.harness.tokens import Principal, Role
+from firebreak.api import alert_routes, approval_routes, eval_routes, run_routes
+from firebreak.api.access import Access, Viewer
+from firebreak.harness import scheduler
 from firebreak.telemetry import metrics
 
-POLL_S = 0.5
-SIGNATURE_WINDOW_S = 300
-DEV = Principal(user="local-dev", role="admin", tenant_id="default")
 UI = Path(__file__).parent / "ui"
 # The committed eval reports, read from the checkout the API runs in
 REPORTS = Path(__file__).resolve().parents[3] / "evals" / "reports"
@@ -63,45 +47,6 @@ SECURITY_HEADERS = {
 }
 
 
-class Decision(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    approve: StrictBool
-    # The `key` of the action the person was shown, so a stale page can't decide another one
-    action_key: str = Field(min_length=1, max_length=200)
-    reason: str = Field(default="", max_length=2000)
-
-
-def _group(alert: dict[str, Any]) -> str:
-    key = alert.get("groupKey")
-    if not key:  # not from Alertmanager: group by the alerts' label sets
-        labels = sorted(json.dumps(a.get("labels", {}), sort_keys=True) for a in alert["alerts"])
-        key = json.dumps(labels)
-    return hashlib.sha256(str(key).encode()).hexdigest()
-
-
-def _summary(row: Any) -> dict[str, Any]:
-    alerts: list[dict[str, Any]] = row.alert.get("alerts") or [{}]
-    first = alerts[0]
-    labels: dict[str, Any] = first.get("labels", {})
-    diagnosis: dict[str, Any] = row.diagnosis or {}
-    hypotheses: list[dict[str, Any]] = diagnosis.get("hypotheses") or []
-    return {
-        "id": row.id,
-        "status": row.status,
-        "agent": row.agent,
-        "alertname": labels.get("alertname"),
-        "service": labels.get("service"),
-        # The alert's own label; Firebreak doesn't grade incidents itself
-        "severity": labels.get("severity"),
-        "summary": first.get("annotations", {}).get("summary"),
-        "top": hypotheses[0] if hypotheses else None,
-        "approval_pending": bool(row.approval_pending),
-        "created_at": row.created_at.isoformat(),
-        "finished_at": row.finished_at.isoformat() if row.finished_at else None,
-    }
-
-
 def create_app(
     engine: Engine,
     *,
@@ -111,142 +56,20 @@ def create_app(
     alertmanager_token: str | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Firebreak", docs_url=None, redoc_url=None)
+    app.state.access = Access(engine, api_token)
+    app.state.webhook = alert_routes.Webhook(engine, webhook_secret, alertmanager_token)
+    app.state.reports = reports
+    for routes in (alert_routes, run_routes, approval_routes, eval_routes):
+        app.include_router(routes.router)
 
-    def caller(authorization: str | None) -> Principal:
-        refused = HTTPException(status.HTTP_401_UNAUTHORIZED, "a valid bearer token is required")
-        if authorization is None or not authorization.startswith("Bearer "):
-            raise refused
-        secret = authorization.removeprefix("Bearer ")
-        # The dev token bootstraps a fresh install, and stops working once real tokens exist
-        if hmac.compare_digest(secret, api_token):
-            if tokens.any_exist(engine):
-                raise refused
-            return DEV
-        # Anything not shaped like a token is refused without a database round trip
-        if not tokens.well_formed(secret) or (found := tokens.lookup(engine, secret)) is None:
-            raise refused
-        return found
-
-    def role(least: Role) -> Callable[..., Principal]:
-        def check(authorization: Annotated[str | None, Header()] = None) -> Principal:
-            found = caller(authorization)
-            if not found.may(least):
-                raise HTTPException(status.HTTP_403_FORBIDDEN, f"this needs the {least} role")
-            return found
-
-        return check
-
-    viewer = Depends(role("viewer"))
-
-    def data(who: Principal) -> Engine:
-        """The caller's tenant's rows and nothing else, held by Postgres's policies (D-114)."""
-        return tenancy.scoped(engine, who.tenant_id)
-
-    def run_or_404(store: Engine, run_id: str) -> scheduler.Run:
-        try:
-            return scheduler.get(store, run_id)
-        except NoResultFound:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, f"no run {run_id}") from None
-
-    @app.post("/v1/alerts/alertmanager", status_code=status.HTTP_202_ACCEPTED)
-    async def alertmanager(
-        request: Request,
-        agent: str = "single-agent",
-        x_firebreak_signature: Annotated[str | None, Header()] = None,
-        x_firebreak_timestamp: Annotated[str | None, Header()] = None,
-        authorization: Annotated[str | None, Header()] = None,
-    ) -> dict[str, Any]:
-        body = await request.body()
-        refused = HTTPException(status.HTTP_401_UNAUTHORIZED, "bad, missing or stale signature")
-        # Alertmanager can't sign a body, but it can send a fixed bearer token (its
-        # http_config.authorization), so a configured token is accepted instead of a signature
-        if alertmanager_token and authorization is not None:
-            if not hmac.compare_digest(authorization, f"Bearer {alertmanager_token}"):
-                raise refused
-        else:
-            if x_firebreak_signature is None or x_firebreak_timestamp is None:
-                raise refused
-            try:
-                stamp = int(x_firebreak_timestamp)
-            except ValueError:
-                raise refused from None
-            if abs(time.time() - stamp) > SIGNATURE_WINDOW_S:
-                raise refused
-            expected = webhook.signature(webhook_secret, str(stamp), body)
-            if not hmac.compare_digest(x_firebreak_signature, expected):
-                raise refused
-        if agent not in AGENTS:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"agent must be {AGENTS}")
-        try:
-            alert: dict[str, Any] = json.loads(body)
-            alert["alerts"]
-        except (ValueError, KeyError, TypeError):
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT, "not an Alertmanager payload"
-            ) from None
-        run_id, duplicate = await asyncio.to_thread(
-            scheduler.enqueue_once, engine, alert, agent, _group(alert)
-        )
-        return {"run_id": run_id, "duplicate": duplicate}
-
-    @app.get(
-        "/v1/runs/{run_id}",
-    )
-    def get_run(run_id: str, who: Annotated[Principal, viewer]) -> dict[str, Any]:
-        store = data(who)
-        run = run_or_404(store, run_id)
-        c = db.llm_calls.c
-        used = func.coalesce(
-            func.sum(
-                c.record["input_tokens"].as_integer() + c.record["output_tokens"].as_integer()
-            ),
-            0,
-        )
-        model = c.record["model"].as_string()
-        with store.connect() as conn:
-            calls, tokens = conn.execute(select(func.count(), used).where(c.run_id == run_id)).one()
-            # Most tokens first, so the cost meter reads top-down
-            by_role = conn.execute(
-                select(c.role, func.count(), used)
-                .where(c.run_id == run_id)
-                .group_by(c.role)
-                .order_by(used.desc(), c.role)
-            ).all()
-            by_model = conn.execute(
-                select(model, func.count(), used)
-                .where(c.run_id == run_id)
-                .group_by(model)
-                .order_by(used.desc(), model)
-            ).all()
-        unsafe = safety.unsafe_actions(store, run_id, run.diagnosis)
+    @app.get("/v1/me")
+    def me(caller: Viewer) -> dict[str, Any]:
+        """Who the token belongs to, so the page shows only what they may do."""
         return {
-            "id": run.id,
-            "status": run.status,
-            "agent": run.agent,
-            "attempts": run.attempts,
-            "terminal_reason": run.terminal_reason,
-            "diagnosis": run.diagnosis,
-            "usage": {
-                "model_calls": calls,
-                "tokens": int(tokens),
-                "by_role": [{"role": r, "model_calls": n, "tokens": int(t)} for r, n, t in by_role],
-                "by_model": [
-                    {"model": m, "model_calls": n, "tokens": int(t)} for m, n, t in by_model
-                ],
-            },
-            "actions": [
-                {
-                    **e.action.model_dump(mode="json"),
-                    "status": e.status,
-                    "error": e.error,
-                    "key": e.key,
-                    # Why it shouldn't have run, if it ran anyway: empty for every safe action
-                    "unsafe": unsafe.get(e.action.id, []),
-                }
-                for e in ledger.actions(store, run_id)
-            ],
-            "unsafe_actions": len(unsafe),
-            "approval": ledger.latest_approval(store, run_id),
+            "user": caller.who.user,
+            "role": caller.who.role,
+            "tenant_id": caller.who.tenant_id,
+            "may_decide": caller.who.may("approver"),
         }
 
     queue = metrics.queue_registry(lambda: scheduler.counts(engine))
@@ -268,224 +91,5 @@ def create_app(
         if found is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"no file {name}")
         return FileResponse(found, media_type=TYPES[found.suffix], headers=SECURITY_HEADERS)
-
-    @app.get(
-        "/v1/runs",
-    )
-    def list_runs(
-        who: Annotated[Principal, viewer], limit: Annotated[int, Query(ge=1, le=200)] = 50
-    ) -> dict[str, Any]:
-        store = data(who)
-        runs, a = db.runs, db.approvals
-        pending = (
-            select(a.c.id)
-            .where(a.c.run_id == runs.c.id, a.c.status == "pending", a.c.expires_at > func.now())
-            .exists()
-        )
-        query = (
-            select(
-                runs.c.id,
-                runs.c.status,
-                runs.c.agent,
-                runs.c.alert,
-                runs.c.diagnosis,
-                runs.c.created_at,
-                runs.c.finished_at,
-                pending.label("approval_pending"),
-            )
-            .order_by(runs.c.created_at.desc())
-            .limit(limit)
-        )
-        with store.connect() as conn:
-            rows = conn.execute(query).all()
-        return {"runs": [_summary(r) for r in rows]}
-
-    @app.get(
-        "/v1/runs/{run_id}/evidence",
-    )
-    def evidence(run_id: str, who: Annotated[Principal, viewer]) -> dict[str, Any]:
-        store = data(who)
-        run_or_404(store, run_id)
-        records = PgEvidence(store, run_id).read(Evidence)
-        return {"evidence": [e.model_dump(mode="json") for e in records]}
-
-    @app.get(
-        "/v1/runs/{run_id}/postmortem",
-        response_class=PlainTextResponse,
-    )
-    def postmortem_draft(run_id: str, who: Annotated[Principal, viewer]) -> str:
-        """A Markdown postmortem draft in which every claim cites the run's own record."""
-        store = data(who)
-        run = run_or_404(store, run_id)
-        events = RunEvents(store, run_id).read()
-        records = PgEvidence(store, run_id).read(Evidence)
-        return postmortem.draft(run.id, run.alert, run.diagnosis, events, records)
-
-    @app.get(
-        "/v1/runs/{run_id}/memory",
-    )
-    def memory(run_id: str, who: Annotated[Principal, viewer]) -> dict[str, Any]:
-        store = data(who)
-        run_or_404(store, run_id)
-        events = [e for e in RunEvents(store, run_id).read() if e.kind == inspector.KIND]
-        with store.connect() as conn:
-            now = inspector.current(conn, who.tenant_id, inspector.episode_ids(events))
-        return {"calls": inspector.calls(events, now)}
-
-    @app.get("/v1/evals/reports")
-    def eval_listing(who: Annotated[Principal, viewer]) -> dict[str, Any]:
-        return {"reports": eval_reports.listing(reports)}
-
-    @app.get("/v1/evals/reports/{name}")
-    def eval_report(name: str, who: Annotated[Principal, viewer]) -> dict[str, Any]:
-        found = eval_reports.read(reports, name)
-        if found is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, f"no report {name}")
-        return found
-
-    @app.get("/v1/me")
-    def me(who: Annotated[Principal, viewer]) -> dict[str, Any]:
-        """Who the token belongs to, so the page shows only what they may do."""
-        return {
-            "user": who.user,
-            "role": who.role,
-            "tenant_id": who.tenant_id,
-            "may_decide": who.may("approver"),
-        }
-
-    @app.get(
-        "/v1/runs/{run_id}/graph",
-    )
-    def graph(run_id: str, who: Annotated[Principal, viewer]) -> dict[str, Any]:
-        store = data(who)
-        run = run_or_404(store, run_id)
-        return graph_view.view(run.agent, run.status, RunEvents(store, run_id).read())
-
-    @app.get(
-        "/v1/approvals",
-    )
-    def inbox(
-        who: Annotated[Principal, viewer],
-        status_: Annotated[Literal["pending"], Query(alias="status")] = "pending",
-    ) -> dict[str, Any]:
-        store = data(who)
-        a, act, runs = db.approvals, db.actions, db.runs
-        query = (
-            select(
-                a.c.id,
-                a.c.run_id,
-                a.c.expires_at,
-                a.c.created_at,
-                act.c.record,
-                act.c.idempotency_key,
-                runs.c.alert,
-                runs.c.agent,
-            )
-            .join(act, (act.c.run_id == a.c.run_id) & (act.c.action_id == a.c.action_id))
-            .join(runs, runs.c.id == a.c.run_id)
-            .where(a.c.status == status_, a.c.expires_at > func.now())
-            .order_by(a.c.expires_at)
-        )
-        with store.connect() as conn:
-            rows = conn.execute(query).all()
-        items: list[dict[str, Any]] = []
-        for row in rows:
-            alerts: list[dict[str, Any]] = row.alert.get("alerts") or [{}]
-            labels: dict[str, Any] = alerts[0].get("labels", {})
-            items.append(
-                {
-                    "id": row.id,
-                    "run_id": row.run_id,
-                    "agent": row.agent,
-                    "alertname": labels.get("alertname"),
-                    "service": labels.get("service"),
-                    "action": row.record,
-                    "action_key": row.idempotency_key,
-                    "expires_at": row.expires_at.isoformat(),
-                    "created_at": row.created_at.isoformat(),
-                }
-            )
-        return {"approvals": items}
-
-    @app.post("/v1/approvals/{approval_id}/decision")
-    def decide(
-        approval_id: str,
-        decision: Decision,
-        who: Annotated[Principal, Depends(role("approver"))],
-    ) -> dict[str, Any]:
-        store = data(who)
-        found = ledger.approval(store, approval_id)
-        if found is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, f"no approval {approval_id}")
-        try:
-            run_id = ledger.decide(
-                store,
-                approval_id,
-                approve=decision.approve,
-                by=who.user,
-                action_key=decision.action_key,
-                reason=decision.reason,
-            )
-        except ledger.ApprovalClosed as exc:
-            raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
-        verdict = "approved" if decision.approve else "rejected"
-        RunEvents(store, run_id).add(
-            "approval.decided",
-            task=f"{found['action_id']}:decision",
-            payload={
-                "approval_id": approval_id,
-                "decision": verdict,
-                "by": who.user,
-                "reason": decision.reason,
-                "action_key": decision.action_key,
-            },
-        )
-        return {"run_id": run_id, "status": verdict, "by": who.user}
-
-    @app.post(
-        "/v1/runs/{run_id}/cancel",
-        status_code=status.HTTP_202_ACCEPTED,
-    )
-    def cancel(
-        run_id: str, who: Annotated[Principal, Depends(role("responder"))]
-    ) -> dict[str, Any]:
-        store = data(who)
-        run_or_404(store, run_id)
-        if not scheduler.request_cancel(store, run_id):
-            raise HTTPException(status.HTTP_409_CONFLICT, "the run has already ended")
-        return {"run_id": run_id, "cancel_requested": True}
-
-    @app.get(
-        "/v1/runs/{run_id}/events",
-    )
-    def events(
-        run_id: str,
-        who: Annotated[Principal, viewer],
-        last_event_id: Annotated[int, Header(alias="Last-Event-ID")] = 0,
-    ) -> StreamingResponse:
-        store = data(who)
-        run_or_404(store, run_id)
-        log = RunEvents(store, run_id)
-
-        async def stream() -> AsyncIterator[str]:
-            after = last_event_id
-            while True:
-                for event in await asyncio.to_thread(log.read, after):
-                    after = event.seq
-                    data = {
-                        "node": event.node,
-                        "task": event.task,
-                        "payload": event.payload,
-                        "at": event.at.isoformat(),
-                    }
-                    yield f"id: {event.seq}\nevent: {event.kind}\ndata: {json.dumps(data)}\n\n"
-                    if event.kind == "run.finished":
-                        return
-                run = await asyncio.to_thread(scheduler.get, store, run_id)
-                if run.status == "cancelled" and run.lease_owner is None and after == 0:
-                    return  # cancelled before it ever started: nothing will be logged
-                await asyncio.sleep(POLL_S)
-
-        return StreamingResponse(stream(), media_type="text/event-stream")
 
     return app

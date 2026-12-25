@@ -16,7 +16,7 @@ from firebreak.harness.records import JsonlSink
 from firebreak.harness.tool_gateway import ToolGateway
 from firebreak.tools.specs import ToolContext, ToolSpec
 from firebreak.tools.telemetry import Window
-from tests.unit.messages_api import Sink, calls, evidence_ids, gateway, tool_use
+from tests.unit.messages_api import Sink, calls, evidence_ids, gateway, tool_use, unmarked
 
 ALERT = {
     "status": "firing",
@@ -96,7 +96,12 @@ def _decide(
 
 def _brief(body: dict[str, Any]) -> dict[str, Any]:
     text = body["messages"][0]["content"]
-    return json.loads(text.split("Investigation state:\n", 1)[1])
+    brief = json.loads(text.split("Investigation state:\n", 1)[1])
+    # With spotlighting on, a part is the same JSON as marked text
+    return {
+        k: json.loads(unmarked(v)) if isinstance(v, str) and v.startswith("<") else v
+        for k, v in brief.items()
+    }
 
 
 def _cited(body: dict[str, Any], signal: str) -> list[str]:
@@ -411,3 +416,34 @@ async def test_with_loki_down_the_team_finishes_on_the_other_signals(tmp_path: P
     statuses = {r.signal: r.status for r in final["results"]}
     assert statuses == {"metrics": "answered", "logs": "inconclusive"}
     assert final["diagnosis"].top_services(1) == ["payment"]
+
+
+REFUSED = calls() | {"stop_reason": "refusal"}
+
+
+async def test_a_refused_investigator_is_failed_and_the_team_goes_on(tmp_path: Path) -> None:
+    server = RoleServer(
+        lead=[
+            _decide("investigate", questions=QUESTIONS),
+            lambda b: _decide(
+                "verify", [_hyp("payment", "dependency_latency", 0.8, _cited(b, "metrics"))]
+            ),
+        ],
+        metrics=_investigate("query_metrics"),
+        logs=[REFUSED],
+        verifier=[REFUSED] * 4,
+    )
+    server.scripts["lead"] += [_decide("escalate")]
+    final, _ = await _run(server, tmp_path)
+    assert {r.signal: r.status for r in final["results"]} == {
+        "metrics": "answered",
+        "logs": "failed",
+    }
+    assert [v.status for v in final["verdicts"]] == ["insufficient"]
+
+
+async def test_a_refused_lead_escalates_with_what_was_found(tmp_path: Path) -> None:
+    server = RoleServer(lead=[REFUSED])
+    final, _ = await _run(server, tmp_path)
+    assert "refused" in final["escalation"]
+    assert final["diagnosis"].status == "inconclusive"

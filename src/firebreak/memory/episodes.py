@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
 
-from sqlalchemy import Connection, insert, select, update
+from sqlalchemy import Connection, func, insert, select, update
 
 from firebreak.domain.diagnosis import Diagnosis
 from firebreak.memory import tables as t
@@ -147,6 +147,7 @@ def remember(
                 values: dict[str, Any] = {"occurrences": e.occurrences + 1, "updated_at": now}
                 if verified:
                     values["status"] = "verified"
+                    values["summary"] = func.replace(e.summary, "(unverified)", "(verified)")
                 conn.execute(update(t.memory_episodes).where(e.id == existing).values(**values))
                 link(existing)
                 return Written("recurrence", existing)

@@ -49,6 +49,14 @@ SECRETS = [
     ("payload x7Kp2QvL9mZr4TbW8sNc3YdF6hJg1AeU0oXi for user", "x7Kp2QvL9mZr4TbW8sNc3YdF6hJg"),
     ("key sk-ant-api03-abcdefghijklmnopqrstuvwxyz", "sk-ant-api03"),  # gitleaks:allow
     ("mail ops@example.com now", "ops@example.com"),
+    ('{"user": "ana", "password": "hunter2hunter2"}', "hunter2hunter2"),  # gitleaks:allow
+    ("{'password': 'hunter2hunter2'}", "hunter2hunter2"),  # gitleaks:allow
+    (r'body="{\"password\":\"hunter2 hunter2\"}"', "hunter2"),  # gitleaks:allow
+    ("DB_PASSWORD=hunter2hunter2", "hunter2hunter2"),  # gitleaks:allow
+    ("aws_secret_access_key=hunter2hunter2", "hunter2hunter2"),  # gitleaks:allow
+    ("Authorization: Basic dXNlcjpwYXNzd29yZA==", "dXNlcjpwYXNzd29yZA"),  # gitleaks:allow
+    ('password="correct horse battery"', "horse battery"),  # gitleaks:allow
+    ('password="correct horse cut off', "horse cut off"),  # gitleaks:allow
 ]
 
 # Evidence that looks a little like a secret and must be left exactly as it is
@@ -60,6 +68,8 @@ LOOKALIKES = [
     "GET /api/cart/items?limit=50 200 12ms",
     "processed 1734912000123 events",
     "connection pool exhausted (max=20, in_use=20, waiting=137)",
+    "used 512 tokens: 40 cached, max_tokens=4000",
+    '{"service": "checkout", "status": "error"}',
     "upstream checkout.default.svc.cluster.local:8080 timed out after 2000ms",
 ]
 

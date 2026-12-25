@@ -100,8 +100,6 @@ services:
     depends_on:
       otel-lgtm: { condition: service_healthy }
 
-  # Firebreak's own database (runs, evidence, model calls). 5433 on the host, because 5432 is
-  # often a local Postgres already (D-019). A named volume, so runs survive `down`.
   # Firebreak's own telemetry, apart from the gym's so an investigation never sees the harness's
   # traffic (decisions.md D-106). Prometheus scrapes the API (8780) and a worker started with
   # --metrics-port 8781 on the host; spans arrive over OTLP when FIREBREAK_OTEL_ENDPOINT points
@@ -128,6 +126,8 @@ services:
       retries: 30
       start_period: 20s
 
+  # Firebreak's own database (runs, evidence, model calls). 5433 on the host, because 5432 is
+  # often a local Postgres already (D-019). A named volume, so runs survive `down`.
   firebreak-postgres:
     profiles: [core]
     image: pgvector/pgvector:0.8.1-pg17@sha256:3e8b3adfd27b5707128f60956f62a793c3c9326ea8cfaf0eab7adccb5d700b21

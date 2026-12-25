@@ -161,6 +161,7 @@ def test_the_same_incident_again_is_a_recurrence_not_a_copy(pg: Engine, tenant: 
     (row,) = _rows(pg, tenant)
     assert row["occurrences"] == 2
     assert row["status"] == "verified"  # a verified recurrence upgrades the episode
+    assert "(verified)" in str(row["summary"])
 
 
 @pytest.mark.db

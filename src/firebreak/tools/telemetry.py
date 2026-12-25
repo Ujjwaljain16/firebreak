@@ -66,8 +66,8 @@ class TraceHit:
 
 
 class TelemetryError(Exception):
-    """A backend call failed. `unavailable` (unreachable, or a 5xx) may pass if retried;
-    `bad_query` (a 4xx: the query itself is wrong) won't."""
+    """A backend call failed. `unavailable` (unreachable, a 5xx or a 429) may pass if
+    retried; `bad_query` (any other 4xx: the query itself is wrong) won't."""
 
     def __init__(self, message: str, *, kind: Literal["unavailable", "bad_query"]) -> None:
         super().__init__(message)
@@ -129,9 +129,14 @@ async def _get(client: httpx.AsyncClient, url: str, params: dict[str, Any]) -> A
             f"{url} unreachable: {type(exc).__name__}", kind="unavailable"
         ) from exc
     if resp.status_code != 200:
-        kind = "unavailable" if resp.status_code >= 500 else "bad_query"
+        busy = resp.status_code >= 500 or resp.status_code == 429
+        kind = "unavailable" if busy else "bad_query"
         raise TelemetryError(f"{url} returned {resp.status_code}: {resp.text[:300]}", kind=kind)
-    return resp.json()
+    try:
+        return resp.json()
+    except ValueError as exc:  # a login or error page from something in front of the backend
+        message = f"{url} answered with something that isn't JSON"
+        raise TelemetryError(message, kind="unavailable") from exc
 
 
 def step_edges(window: Window, step_s: float) -> tuple[float, float] | None:
@@ -172,10 +177,11 @@ class Prometheus:
 
 
 def parse_matrix(result: list[dict[str, Any]]) -> list[Series]:
-    """A Prometheus range result (`resultType: matrix`) as series."""
+    """A Prometheus range result (`resultType: matrix`) as series. NaN and infinite samples (a
+    division by zero) are dropped: they measure nothing, and Postgres refuses them in JSON."""
     out: list[Series] = []
     for series in result:
-        points = [(float(t), float(v)) for t, v in series["values"] if float(v) == float(v)]
+        points = [(float(t), float(v)) for t, v in series["values"] if math.isfinite(float(v))]
         out.append(Series(labels=dict(series["metric"]), points=points))
     return out
 
@@ -201,6 +207,11 @@ class Loki:
 
 def parse_streams(result: list[dict[str, Any]]) -> list[LogLine]:
     """A Loki range result (`resultType: streams`) as log lines, oldest first."""
+    if any("stream" not in entry for entry in result):
+        raise TelemetryError(
+            "this LogQL returns numbers, not log lines: leave out rate() and count_over_time()",
+            kind="bad_query",
+        )
     lines = [
         LogLine(labels=dict(stream["stream"]), at=int(ts) / 1e9, line=line)
         for stream in result

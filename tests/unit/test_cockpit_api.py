@@ -231,7 +231,9 @@ def test_a_runs_usage_is_split_by_role_and_model(api: TestClient, queue: Engine)
     run_id = scheduler.enqueue(queue, alert("multi-agent"), "multi-agent")
     calls = PgCalls(queue, run_id)
     calls.append(_call("lead", "big", 100, 10))
-    calls.append(_call("lead", "big", 50, 5))
+    # 50 in: 5 sent in full, 30 read from the prompt cache and 15 written to it
+    cached = {"cache_read_tokens": 30, "cache_write_tokens": 15}
+    calls.append(_call("lead", "big", 5, 5).model_copy(update=cached))
     calls.append(_call("investigator.logs", "small", 20, 2))
     usage = api.get(f"/v1/runs/{run_id}", headers=AUTH).json()["usage"]
     assert (usage["model_calls"], usage["tokens"]) == (3, 187)

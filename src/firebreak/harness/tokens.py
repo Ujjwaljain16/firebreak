@@ -117,4 +117,4 @@ def lookup(engine: Engine, secret: str) -> Principal | None:
 
 def any_exist(engine: Engine) -> bool:
     with engine.connect() as conn:
-        return conn.scalar(select(func.count()).select_from(db.api_tokens)) != 0
+        return bool(conn.scalar(select(select(db.api_tokens).exists())))

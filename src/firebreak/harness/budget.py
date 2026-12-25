@@ -34,9 +34,10 @@ class Budget:
         *,
         prior: Sequence[tuple[LlmCall, str | None]] = (),
         tag: Tag = untagged,
+        spent_s: float = 0.0,
     ) -> None:
         """`prior` is what a resumed run had already spent, each call with the task that made
-        it: counted, and not written again.
+        it: counted, and not written again. `spent_s` is how long it had already worked.
 
         A task re-running after a crash re-sends exactly the requests of its first attempt.
         Those are counted once, not twice. Until it has re-sent them, they are hidden from that
@@ -44,15 +45,15 @@ class Budget:
         self._inner = inner
         self.limits = limits or Limits()
         self._calls = len(prior)
-        self._tokens = sum(r.input_tokens + r.output_tokens for r, _ in prior)
+        self._tokens = sum(r.tokens for r, _ in prior)
         self._tag = tag
         self._pending: dict[str | None, list[tuple[str, str, int]]] = {}
         for r, task in prior:
-            entry = (r.request_hash, r.outcome, r.input_tokens + r.output_tokens)
+            entry = (r.request_hash, r.outcome, r.tokens)
             self._pending.setdefault(task, []).append(entry)
         self._held_calls = 0
         self._held_tokens = 0
-        self._started = time.monotonic()
+        self._started = time.monotonic() - spent_s
 
     def _not_yet_repeated(self) -> list[tuple[str, str, int]]:
         task = self._tag()[1]
@@ -94,7 +95,7 @@ class Budget:
             pending.remove(repeat)  # the call its dead attempt made: counted already
         else:
             self._calls += 1
-            self._tokens += record.input_tokens + record.output_tokens
+            self._tokens += record.tokens
         self._inner.append(record)
 
     @property

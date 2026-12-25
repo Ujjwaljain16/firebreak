@@ -17,8 +17,15 @@ from pathlib import Path
 from typing import Any, Literal, Protocol, cast, runtime_checkable
 
 import anthropic
-from anthropic.types import Message, MessageParam, ToolParam
-from anthropic.types.beta import BetaMessage
+from anthropic.types import (
+    CacheControlEphemeralParam,
+    Message,
+    MessageParam,
+    TextBlockParam,
+    ToolParam,
+    Usage,
+)
+from anthropic.types.beta import BetaMessage, BetaUsage
 from pydantic import BaseModel, ValidationError
 
 from firebreak.domain.records import LlmCall, Tier
@@ -57,6 +64,10 @@ class ModelCallError(ModelGatewayError):
         self.retryable = retryable
 
 
+class PromptTooLong(ModelCallError):
+    pass
+
+
 class ModelRefusal(ModelGatewayError):
     def __init__(self, category: str | None) -> None:
         super().__init__(f"model refused (category: {category})")
@@ -65,6 +76,11 @@ class ModelRefusal(ModelGatewayError):
 
 class StructuredOutputError(ModelGatewayError):
     pass
+
+
+# This request got no answer, though the next one might. Any other failed call (an outage, a
+# wrong key, an unknown model) would fail the next one too, so the run stops on it
+NO_ANSWER = (ModelRefusal, StructuredOutputError, PromptTooLong)
 
 
 # Configuration --------------------------------------------------------------------------------
@@ -80,6 +96,7 @@ class Profile:
     timeout_s: float
     strict_tools: bool
     refusal_fallbacks: bool
+    prompt_caching: bool = False
     base_url: str | None = None
     api_key_file: str | None = None
 
@@ -113,6 +130,7 @@ def load_profile(path: Path, name: str | None = None) -> Profile:
         timeout_s=float(raw["timeout_s"]),
         strict_tools=bool(raw["strict_tools"]),
         refusal_fallbacks=bool(raw["refusal_fallbacks"]),
+        prompt_caching=bool(raw.get("prompt_caching", False)),
         base_url=raw.get("base_url"),
         api_key_file=raw.get("api_key_file"),
     )
@@ -166,6 +184,15 @@ def _estimate(
     # About 4 characters per token for the input, plus the most the reply may use
     sent = json.dumps([system, _jsonable(list(messages)), _jsonable(list(tools))], default=str)
     return len(sent) // 4 + max_tokens
+
+
+def _prompt_tokens(usage: Usage | BetaUsage) -> int:
+    """Everything sent: the API's `input_tokens` leaves out what the cache read or wrote."""
+    return (
+        usage.input_tokens
+        + (usage.cache_read_input_tokens or 0)
+        + (usage.cache_creation_input_tokens or 0)
+    )
 
 
 def _jsonable(value: Any) -> Any:
@@ -278,7 +305,10 @@ class ModelGateway:
         messages: Sequence[MessageParam],
         tools: Sequence[ToolParam] = (),
         max_tokens: int = DEFAULT_MAX_TOKENS,
+        continues: bool = False,
     ) -> AnyMessage:
+        """`continues` says a later call is likely to send these messages again with more after
+        them, so they are worth caching. A cache write costs more than plain input."""
         model = self._profile.model_for(tier)
         async with span(
             f"model:{role}",
@@ -291,18 +321,25 @@ class ModelGateway:
                 reserved = _estimate(system, messages, tools, max_tokens)
                 self._sink.reserve(reserved)  # raises BudgetExceeded: nothing is sent
             try:
-                message = await self._create(tier, role, system, messages, tools, max_tokens)
+                message = await self._create(
+                    tier, role, system, messages, tools, max_tokens, continues
+                )
             finally:
                 if isinstance(self._sink, Reserving):
                     self._sink.release(reserved)
+            prompt = _prompt_tokens(message.usage)
             traced.finish(
                 {
                     "content": [block.model_dump(mode="json") for block in message.content],
                     "stop_reason": message.stop_reason,
                     "usage_metadata": {
-                        "input_tokens": message.usage.input_tokens,
+                        "input_tokens": prompt,
                         "output_tokens": message.usage.output_tokens,
-                        "total_tokens": message.usage.input_tokens + message.usage.output_tokens,
+                        "total_tokens": prompt + message.usage.output_tokens,
+                        "input_token_details": {
+                            "cache_read": message.usage.cache_read_input_tokens or 0,
+                            "cache_creation": message.usage.cache_creation_input_tokens or 0,
+                        },
                     },
                 }
             )
@@ -316,6 +353,7 @@ class ModelGateway:
         messages: Sequence[MessageParam],
         tools: Sequence[ToolParam],
         max_tokens: int,
+        continues: bool,
     ) -> AnyMessage:
         model = self._profile.model_for(tier)
         sent_tools = [
@@ -341,7 +379,14 @@ class ModelGateway:
                 source = "replayed"
             else:
                 message = await self._call(
-                    model, system, list(messages), sent_tools, max_tokens, fallbacks, role
+                    model,
+                    system,
+                    list(messages),
+                    sent_tools,
+                    max_tokens,
+                    fallbacks,
+                    role,
+                    continues,
                 )
                 if self._cassettes.mode == "record":
                     self._cassettes.save(key, request, message)
@@ -370,16 +415,30 @@ class ModelGateway:
         max_tokens: int,
         fallbacks: bool,
         role: str,
+        continues: bool,
     ) -> AnyMessage:
         client = self._get_client()
         headers = {"X-Agent-Name": f"firebreak/{role}"}
+        # Added after the request was hashed: caching changes the price, not the answer, so
+        # recordings made without it still match.
+        # The mark on the system prompt covers the tools too, which every run of a role shares.
+        caching = self._profile.prompt_caching
+        sent_system: str | list[TextBlockParam] = (
+            [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
+            if caching
+            else system
+        )
+        conversation: CacheControlEphemeralParam | anthropic.Omit = (
+            {"type": "ephemeral"} if caching and continues else anthropic.omit
+        )
         try:
             if fallbacks:
                 return await client.beta.messages.create(
                     model=model,
                     max_tokens=max_tokens,
-                    system=system,
+                    system=cast(Any, sent_system),
                     messages=cast(Any, messages),
+                    cache_control=conversation,
                     tools=cast(Any, tools) if tools else anthropic.omit,
                     betas=[FALLBACK_BETA],
                     fallbacks="default",
@@ -388,14 +447,19 @@ class ModelGateway:
             return await client.messages.create(
                 model=model,
                 max_tokens=max_tokens,
-                system=system,
+                system=sent_system,
                 messages=messages,
+                cache_control=conversation,
                 tools=tools if tools else anthropic.omit,
                 extra_headers=headers,
             )
         except (anthropic.APIConnectionError, anthropic.RateLimitError) as exc:
             raise ModelCallError(f"{type(exc).__name__}: {exc}", retryable=True) from exc
         except anthropic.APIStatusError as exc:
+            if exc.status_code == 413 or "prompt is too long" in exc.message:
+                raise PromptTooLong(
+                    f"HTTP {exc.status_code}: {exc.message}", retryable=False
+                ) from exc
             retryable = exc.status_code >= 500
             raise ModelCallError(f"HTTP {exc.status_code}: {exc.message}", retryable) from exc
 

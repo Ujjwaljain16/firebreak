@@ -9,7 +9,7 @@ import pytest
 from anthropic.types import MessageParam
 from pydantic import BaseModel, Field
 
-from firebreak.domain.records import LlmCall
+from firebreak.domain.records import LlmCall, Tier
 from firebreak.harness.model_gateway import (
     CassetteMiss,
     Cassettes,
@@ -179,6 +179,32 @@ async def test_anthropic_route_uses_fallbacks_strict_tools_and_costs_the_call(
     assert sink.calls[0].cost_usd == pytest.approx((400 + 400 + 200) / 1_000_000)
 
 
+@pytest.mark.parametrize("tier", ["reasoning", "cheap"])  # with server-side fallbacks, and without
+async def test_the_prompt_is_cached_and_a_conversation_only_when_it_goes_on(
+    tmp_path: Path, tier: Tier
+) -> None:
+    server = Server(_message([_text("ok")]), _message([_text("ok")]))
+    gw, sink = _gateway(load_profile(ROUTES, "anthropic"), server, tmp_path)
+
+    await gw.create(tier=tier, role="lead", system="s", messages=USER)
+    await gw.create(tier=tier, role="lead", system="s", messages=USER, continues=True)
+
+    marked = [{"type": "text", "text": "s", "cache_control": {"type": "ephemeral"}}]
+    assert [server.body(i)["system"] for i in (0, 1)] == [marked, marked]
+    assert "cache_control" not in server.body(0)
+    assert server.body(1)["cache_control"] == {"type": "ephemeral"}
+    # Recordings are found by this hash, and caching doesn't change the answer
+    assert sink.calls[0].request_hash == sink.calls[1].request_hash
+
+
+async def test_the_local_gateway_is_not_asked_to_cache(tmp_path: Path) -> None:
+    server = Server(_message([_text("ok")]))
+    gw, _ = _gateway(load_profile(ROUTES, "companion-session"), server, tmp_path)
+    await gw.create(tier="cheap", role="scribe", system="s", messages=USER, continues=True)
+    assert "cache_control" not in server.body()
+    assert server.body()["system"] == "s"
+
+
 async def test_no_fallbacks_for_a_model_without_them(tmp_path: Path) -> None:
     server = Server(_message([_text("ok")]))
     gw, _ = _gateway(load_profile(ROUTES, "anthropic"), server, tmp_path)
@@ -259,7 +285,7 @@ async def test_structured_output_is_validated(tmp_path: Path) -> None:
     assert verdict == Verdict(service="payment", confidence=0.8)
     schema = server.body()["tools"][0]["input_schema"]
     assert schema["additionalProperties"] is False
-    assert "call the `submit` tool exactly once" in server.body()["system"]
+    assert "call the `submit` tool exactly once" in server.body()["system"][0]["text"]
 
 
 async def test_structured_output_repairs_once_after_invalid_input(tmp_path: Path) -> None:

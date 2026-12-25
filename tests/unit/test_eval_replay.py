@@ -7,10 +7,10 @@ from typing import Any
 import httpx
 import pytest
 
-from firebreak.api import cli, eval_reports
+from firebreak.api import eval_reports, wiring
 from firebreak.domain.diagnosis import Diagnosis
 from firebreak.domain.records import Evidence
-from firebreak.evals import suite
+from firebreak.evals import agents, suite
 from firebreak.evals.remember import remember_runs
 from firebreak.evals.report import render, render_comparison
 from firebreak.evals.scoring import load_run, summarise
@@ -96,9 +96,9 @@ def _script() -> Server:
 
 
 async def _investigate(transport: CaptureTransport, now: float, out: Path) -> tuple[Any, ...]:
-    window, pivot = cli.incident_window(ALERT, now)
+    window, pivot = wiring.incident_window(ALERT, now)
     server = _script()
-    async with cli._telemetry(window, pivot, "native", transport=transport) as ctx:
+    async with wiring.open_telemetry(window, pivot, "native", transport=transport) as ctx:
         tools = ToolGateway(READ_TOOLS, ctx, JsonlSink[Evidence](out / "evidence.jsonl"))
         diagnosis = await investigate(ALERT, gateway(server, out), tools)
     seen = [json.loads(r["content"]) for r in tool_results(server.bodies[1])]
@@ -200,7 +200,7 @@ def test_without_the_flag_every_repeat_is_a_fresh_gym_run(
     def agent(alert: dict[str, Any], records: Path) -> Diagnosis:
         return Diagnosis(agent="heuristic", status="no_fault")
 
-    monkeypatch.setitem(suite.AGENTS, "heuristic", agent)
+    monkeypatch.setitem(agents.AGENTS, "heuristic", agent)
     suite.run_suite("gym-v0", ["heuristic"], 2, False)
     assert [r["keep_telemetry"] for r in gym["runs"]] == [False, False]
     assert gym["calls"] == []
@@ -215,7 +215,7 @@ def test_a_replayed_agent_asks_about_the_same_window_as_the_live_one(
         seen.append({"now": kw["now"], "mode": kw["transport"].mode})
         return Diagnosis(agent="single-agent", status="no_fault")
 
-    monkeypatch.setattr(suite.cli, "run", run)
+    monkeypatch.setattr(agents.investigation, "run", run)
     suite.run_suite("gym-v0", ["single-agent"], 3, False, repeat_from_capture=True)
     assert [s["mode"] for s in seen] == ["record", "replay", "replay"]
     assert seen[0]["now"] == seen[1]["now"] == seen[2]["now"]
@@ -305,7 +305,7 @@ def test_a_failed_gym_run_is_recorded_unscored_and_the_suite_moves_on(
         diagnosed.append(records)
         return Diagnosis(agent="heuristic", status="no_fault")
 
-    monkeypatch.setitem(suite.AGENTS, "heuristic", agent)
+    monkeypatch.setitem(agents.AGENTS, "heuristic", agent)
     monkeypatch.setattr(suite, "run_scenario", run_scenario)
     monkeypatch.setattr(suite, "scenario_ids", lambda name: ["a-01", "b-01"])
     reports = suite.run_suite(

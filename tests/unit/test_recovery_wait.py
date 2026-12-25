@@ -18,6 +18,7 @@ from firebreak.harness import db, ledger, scheduler
 from firebreak.harness.remediation import Remediation, remediate
 from firebreak.harness.run_events import RunEvents
 from firebreak.harness.scheduler import Outcome
+from firebreak.tools.actions import ActionError
 from tests.unit.durable import Crash, replay, start
 
 pytestmark = pytest.mark.db
@@ -230,3 +231,69 @@ async def test_the_executor_logs_a_timer_wait_as_parked(
         "run.parked",
         {"status": "waiting_timer", "wake_at": wake.isoformat()},
     )
+
+
+class Blind(Probe):
+    """Prometheus is down for the first `down` questions."""
+
+    def __init__(self, down: int) -> None:
+        super().__init__()
+        self.down = down
+
+    async def firing(self, expr: str) -> bool:
+        if self.asked < self.down:
+            self.asked += 1
+            raise ActionError("prometheus is down")
+        return await super().firing(expr)
+
+
+async def test_a_check_that_cannot_be_made_is_tried_again(
+    queue: Engine, run: scheduler.Run
+) -> None:
+    gym, probe = Gym(), Blind(down=1)
+    await _step(queue, run, gym, probe)
+    _landed_ago(queue, run, SETTLE + 1)
+    waiting = await _step(queue, run, gym, probe)
+    assert (waiting["status"], _samples(queue, run)) == ("waiting_timer", [])
+    assert "diagnosis" in waiting
+    _landed_ago(queue, run, SETTLE + 2 * INTERVAL + 1)
+    done = await _step(queue, run, gym, probe)
+    assert (done["status"], _samples(queue, run)) == ("completed", [0, 1, 2])
+
+
+async def test_a_person_takes_over_when_recovery_stays_unknown(
+    queue: Engine, run: scheduler.Run
+) -> None:
+    gym, probe = Gym(), Blind(down=99)
+    await _step(queue, run, gym, probe)
+    _landed_ago(queue, run, SETTLE + 301)
+    outcome = await _step(queue, run, gym, probe)
+    assert outcome["status"] == "escalated"
+    assert "could not tell whether checkout recovered" in outcome.get("terminal_reason", "")
+    assert "diagnosis" in outcome
+    assert gym.versions == {"checkout": "1.4.0"}  # not undone: nothing says the fix failed
+
+
+async def test_a_cancel_stops_the_run_before_its_change(queue: Engine, run: scheduler.Run) -> None:
+    gym = Gym()
+    scheduler.request_cancel(queue, run.id)
+    outcome = await _step(queue, run, gym, Probe())
+    assert (outcome["status"], gym.deploys) == ("cancelled", 0)
+    assert "diagnosis" in outcome
+
+
+async def test_a_cancel_during_the_recovery_wait_ends_the_run(
+    queue: Engine, run: scheduler.Run
+) -> None:
+    gym = Gym()
+    await _step(queue, run, gym, Probe())
+    scheduler.request_cancel(queue, run.id)
+    assert (await _step(queue, run, gym, Probe()))["status"] == "cancelled"
+
+
+def test_a_parked_run_keeps_its_diagnosis_when_cancelled(queue: Engine, run: scheduler.Run) -> None:
+    wake = datetime.now(UTC) + timedelta(hours=1)
+    found = {"status": "diagnosed"}
+    scheduler.park(queue, run.id, "w1", wake_at=wake, status="waiting_timer", diagnosis=found)
+    scheduler.request_cancel(queue, run.id)
+    assert scheduler.get(queue, run.id).diagnosis == found

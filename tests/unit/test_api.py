@@ -143,7 +143,7 @@ def test_a_run_shows_its_status_and_cancels(api: TestClient) -> None:
 
 def _frames(text: str) -> list[dict[str, str]]:
     frames = []
-    for block in text.strip().split("\n\n"):
+    for block in filter(None, text.strip().split("\n\n")):
         fields = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
         frames.append(fields)
     return frames
@@ -350,3 +350,95 @@ def test_a_runs_severity_is_the_alerts_own_label_or_nothing(api: TestClient, que
     scheduler.enqueue(queue, labelled, "single-agent")
     listed = api.get("/v1/runs", headers=AUTH).json()["runs"]
     assert [r["severity"] for r in listed] == ["critical", None]
+
+
+FIRING = alert("single-agent")["alerts"][0]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"alerts": "x"},
+        {"alerts": []},
+        {"alerts": ["x"]},
+        {"alerts": [{"labels": {"alertname": "A"}}]},
+        {"alerts": [FIRING | {"startsAt": "yesterday"}]},
+        {"alerts": [FIRING | {"startsAt": "2026-11-28T10:05:00"}]},
+        {"alerts": [FIRING | {"labels": "x"}]},
+        {"alerts": [FIRING | {"value": float("nan")}]},
+        ["alerts"],
+    ],
+    ids=["text", "empty", "items", "no-time", "bad-time", "no-zone", "labels", "nan", "a-list"],
+)
+@pytest.mark.parametrize("grouped", [True, False])
+def test_a_malformed_alert_is_refused_and_the_inbox_still_lists(
+    api: TestClient, payload: Any, grouped: bool
+) -> None:
+    if grouped and isinstance(payload, dict):
+        payload = payload | {"groupKey": "g"}
+    refused = _post_alert(api, payload)
+    assert refused.status_code == 422
+    assert api.get("/v1/runs", headers=AUTH).json() == {"runs": []}
+
+
+def test_an_alert_with_null_labels_is_listed(api: TestClient) -> None:
+    payload = {"groupKey": "g", "alerts": [FIRING | {"labels": None, "annotations": None}]}
+    run_id = _post_alert(api, payload).json()["run_id"]
+    (listed,) = api.get("/v1/runs", headers=AUTH).json()["runs"]
+    assert (listed["id"], listed["alertname"]) == (run_id, None)
+
+
+def test_a_resolved_alert_starts_nothing(api: TestClient) -> None:
+    sent = _post_alert(api, alert("single-agent") | {"status": "resolved"})
+    assert (sent.status_code, sent.json()["run_id"]) == (202, None)
+    assert api.get("/v1/runs", headers=AUTH).json() == {"runs": []}
+
+
+def test_an_oversized_alert_is_refused(api: TestClient) -> None:
+    padded = alert("single-agent") | {"padding": "x" * 1_000_001}
+    assert _post_alert(api, padded).status_code == 413
+
+
+def test_a_credential_that_is_not_ascii_is_refused(queue: Engine) -> None:
+    client = TestClient(
+        create_app(queue, webhook_secret=SECRET, api_token=TOKEN, alertmanager_token=AM_TOKEN)
+    )
+    bearer = {b"Authorization": "Bearer caf\u00e9".encode("latin-1")}
+    signed = {
+        b"X-Firebreak-Timestamp": str(int(time.time())).encode(),
+        b"X-Firebreak-Signature": "sha256=\u00e9".encode("latin-1"),
+    }
+    url = "/v1/alerts/alertmanager"
+    assert client.get("/v1/runs", headers=bearer).status_code == 401
+    assert client.post(url, content=b"{}", headers=bearer).status_code == 401
+    assert client.post(url, content=b"{}", headers=signed).status_code == 401
+
+
+def _stream(api: TestClient, run_id: str, after: int = 0) -> list[dict[str, str]]:
+    """The run's whole event stream: returns only once the server closes it."""
+    headers = AUTH | ({"Last-Event-ID": str(after)} if after else {})
+    return _frames(api.get(f"/v1/runs/{run_id}/events", headers=headers).text)
+
+
+async def test_the_stream_of_a_run_that_failed_ends_with_its_reason(
+    api: TestClient, queue: Engine
+) -> None:
+    run_id = scheduler.enqueue(queue, alert("single-agent"), "single-agent")
+
+    async def execute(run: scheduler.Run) -> scheduler.Outcome:
+        raise RuntimeError("model gateway down")
+
+    await scheduler.Worker(queue, "w1", execute).run(until_empty=True)
+    (last,) = _stream(api, run_id)
+    assert last["event"] == "run.finished"
+    assert json.loads(last["data"])["payload"] == {
+        "status": "failed",
+        "terminal_reason": "RuntimeError: model gateway down",
+    }
+    assert _stream(api, run_id, after=int(last["id"])) == []  # reconnecting ends too
+
+
+def test_the_stream_of_a_run_cancelled_while_parked_ends(api: TestClient, queue: Engine) -> None:
+    run_id, _ = _waiting_run(api, queue)
+    assert scheduler.request_cancel(queue, run_id)
+    assert _stream(api, run_id)[-1]["event"] == "run.finished"

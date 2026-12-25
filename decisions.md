@@ -2618,3 +2618,83 @@ The M0 compatibility probe (2026-11-24) found that `langchain-mcp-adapters` 0.3.
   - **A gap in the rule:** on fanout-deploy-01 the single agent answered `no_fault` and missed the incident entirely. The rule never hands a `no_fault` answer over, which made sense for false alarms but loses this one.
   - The samples are small (24 choosing, 4 held out), so 0.50 is a better default, not a measured optimum.
 - **Revisit when:** more held-out runs exist (k≥3 on gym-real), or a `no_fault` answer is checked before it is accepted.
+
+## D-154: a parked run still counts as its group's open run
+- **Context:** the one-open-run-per-group index (D-067's dedup) was written before runs could park. It covered `queued` and `running` only, so an alert repeated during an approval wait started a second run. When the first woke, its claim broke the index, and the worker died on it at every restart, with the rest of the queue stuck behind.
+- **Decision:**
+  1. The index and `enqueue_once` count `resumable`, `waiting_approval` and `waiting_timer` as open too (`db.OPEN_RUN`). The migration lets the oldest of several open runs keep the group key, and the others go on ungrouped.
+  2. A failed claim, finish or heartbeat is logged and tried again. It no longer ends the worker or silently stops the heartbeat.
+- **Evidence:** tests for a repeat during each parked state, a wake after a repeat, a failed claim, a failed heartbeat, and the migration on a database with duplicates. All fail on the old code.
+
+## D-155: a change runs off the event loop, under a lease, and only from the state it was approved for
+- **Context:** the ledger's `execute` blocked the worker's event loop. A rollout can take 300 s and the lease lasts 60 s, so no heartbeat was sent, another worker could take the run over mid-change, and the first worker's late result could overwrite the second's. Separately, a rollback approved as `1.5.0 → 1.4.0` went ahead even when the service had since moved to 1.5.1.
+- **Decision:**
+  1. `execute` runs in a thread, so the heartbeat keeps the lease.
+  2. Every move out of `approved` or `executing` is conditional on the action not having ended and on the worker still holding the lease. A worker without it gets `LeaseLost` before anything is changed.
+  3. A rollback reads the running version first and fails, changing nothing, unless it is the `from_version` that was approved. The run escalates.
+  4. `kubectl` and the gym's CLI share one runner (`tools/commands.py`) with a timeout. A missing program, a hang and a failure are all handled errors.
+- **Limits:** between the version check and the deploy there is still a moment in which someone else can deploy. Closing it needs a conditional update from the target itself.
+
+## D-156: redaction reads JSON, prefixed names and auth schemes
+- **Context:** the key=value rule (D-107) wanted the bare key right before `=` or `:`. It missed `{"password": "x"}`, `DB_PASSWORD=x` and `aws_secret_access_key=x`, masked only the word `Basic` in `Authorization: Basic <credential>`, and stopped at the first space inside a quoted value.
+- **Decision:** the key may have a prefix or be quoted, plainly or escaped. A quoted value is masked whole, even when the line is cut off before the closing quote. `Basic`, `Digest`, `Negotiate` and `Token` lose their credential.
+- **Still not covered:** what D-107 lists, such as a password in prose.
+
+## D-157: every ended run closes its log, and a decision can't be missed
+- **Context:** `run.finished` was written by whoever ran the run, so one that failed, gave up or was cancelled while parked never got it, and its event stream stayed open for good. An approval decided before the worker parked the run left it asleep until its wake time, 15 minutes later. The worker and the API could also take the same `seq` in a run's log, and one of them failed.
+- **Decision:**
+  1. `scheduler.finish` and the cancelling of an unheld run write `run.finished` in the transaction that ends the run, unless it is already there. The stream also ends once the run has ended and nothing new is logged.
+  2. Taking a `seq`, parking a run and deciding an approval all lock the run's row first. `park` sets `resumable` at once when nothing is left to decide.
+  3. The decision, its event and its audit entry are one transaction, in `ledger.decide`.
+- **Evidence:** a test each for the failed run's stream, the cancelled one, a decision before parking (both ways), and 80 events from two writers.
+
+## D-158: alerts are checked at the door
+- **Context:** the webhook only looked for an `alerts` key. `{"alerts": []}` or an alert with no `startsAt` was queued, failed in the worker, and made the inbox answer 500 for everyone. Seven modules each read the payload their own way.
+- **Decision:**
+  1. `domain/alert.py` is the one place that parses an alert. It needs at least one alert, label and annotation maps of text, and a `startsAt` with a time zone. Null labels are stored as empty. The rest of the payload is kept as sent. Anything else gets 422 with the reason.
+  2. A `resolved` notification gets 202 with no run (`run_id: null`). There is nothing left to investigate, and it used to start a run.
+  3. The bearer token is checked before the body is read. A body over 1 MB gets 413 while it is still arriving.
+  4. Credentials are compared as bytes, since `compare_digest` raises on non-ASCII text (a 500 instead of a 401).
+
+## D-159: what happens when the model gives no answer
+- **Context:** only a spent budget was handled. A refusal, a prompt that was too long or an overloaded API raised through the graph and ended the run as `failed`, with whatever the team had found lost. The SDK's own two retries cover seconds, not an outage.
+- **Decision:**
+  1. **No answer to this request** (refusal, malformed structured output, prompt too long): it stays with the agent that asked. An investigator is `failed` and the team goes on, the Verifier says `insufficient`, and the Lead or the single agent escalates.
+  2. **Temporary** (connection, 429, 5xx): the run is put back (`run.put_back`) and tried again after 1 minute, then 4, within its three attempts. It resumes from its checkpoint, so nothing already answered is paid for twice.
+  3. **Anything else** (a wrong key, an unknown model) fails the run, as before. Turning it into an escalation would let an evaluation with a bad key count as wrong answers.
+
+## D-160: "no data" is not "recovered"
+- **Context:** the recovery check asked Prometheus whether the alert's expression returned anything. A service that died after the fix returns nothing either, so it counted as recovered. A Prometheus outage during the check failed the run and lost its diagnosis.
+- **Decision:**
+  1. When the alert isn't firing, the probe also asks whether the metrics in its expression have recent data, over the alert's own range. One live metric is enough, because the error counter in `errors / requests` may not exist when all is well. A histogram has to be moving, because a collector goes on exposing a dead process's last counts for minutes.
+  2. A check that can't be made is recorded as `recovery.unknown` and tried again for five minutes. Then the run escalates with its diagnosis. The fix isn't undone, since nothing says it failed.
+  3. A cancel is honoured before a change starts and between recovery checks. A change already under way is finished and recorded.
+  4. An actuator error of any type ends the action as `failed`, so no action stays `executing` on a run that is over. A parked, cancelled or crashed run keeps its diagnosis.
+- **Limits:** a gauge or plain counter that a collector still exposes for a dead process counts as data. The query is tested on the gym's alert expressions as text and against a fake Prometheus, not yet against a real one.
+
+## D-161: a run's time budget covers its working time, and a worker serves one tenant
+- **Decision:**
+  1. The 15-minute budget restarted each time a run resumed. A resumed run now starts from the time already worked, read from its event log: from each start or resume until it was set aside, or until the dead worker's last event. Waiting for a person isn't counted.
+  2. A worker claims only the default tenant's runs. That is where the webhook puts them (one webhook secret, one tenant) and whose runbooks, playbooks and memory the worker reads. A run of another tenant used to be judged by the wrong ones. The API's safety check uses the caller's tenant.
+  3. With spotlighting on, what the agents pass on is marked too: the hypothesis, findings and evidence the Verifier opens with, and the board, findings and verdicts in the Lead's brief. A planted instruction could arrive there in an agent's own words. It stays off by default (D-151), and with it off no prompt changes.
+  4. `list_deploys` uses Loki's circuit breaker only when the deploys come from Loki. When one of several sources is down, the others still answer and the missing one is named in the result.
+- **Left as it is:** GitHub deploys carry commit SHAs, which the Planner refuses as versions, so it proposes no rollback for them. Rolling back to a SHA needs a mapping to what the target can run.
+
+## D-162: prompts are cached, tools of one reply run side by side
+- **Decision:**
+  1. On the `anthropic` profile the system prompt carries a cache mark, which covers the tools in front of it, so the runs and steps of a role share it. An agent's loop also caches its conversation, because the next step sends it again with more after it. One-off calls (`structured`) and a loop's last step don't: a cache write costs 1.25x plain input and nothing would read it.
+  2. The marks are added after the request is hashed. Caching changes the price and not the answer, so recordings made without it still match.
+  3. It is a profile setting (`prompt_caching`), off for the Companion profiles: their local gateway isn't the Claude API and wasn't checked for it.
+  4. The API's `input_tokens` leaves out what the cache read or wrote. The token budget, the cost meter, traces and eval scores now add all of it up, so the token limit means what it did before.
+  5. Tool calls in one reply run at the same time and are answered in the order asked. Two identical calls are still one query and a repeat: the second waits for the first. Evidence is written in the order asked, whichever answers first, because a resumed or replayed run depends on it. A reply that also submits runs in order, as before. The Verifier re-runs cited queries side by side.
+  6. Reports are parsed again only when the file changes, and the run list reads only the top hypothesis of each diagnosis.
+- **Not measured:** no live call was made, so the saving is not a number yet. `cache_read_tokens` in `llm_calls` will show it.
+
+## D-163: one module per group of routes, and per part of the page
+- **Context:** `cli.py`, `create_app`, `evals/suite.py` and `ui/app.js` had each grown to 500-700 lines, with unrelated parts sharing closures and page-wide variables.
+- `api/cli.py` only reads arguments. `wiring.py` turns settings into clients, `investigation.py` runs one alert without the queue, `serving.py` holds the worker and API commands, `admin.py` the rest.
+- `create_app` includes one router per group (`alert_routes`, `run_routes`, `approval_routes`, `eval_routes`). `access.py` decides who is calling: a route asks for a `Viewer`, `Responder` or `Approver`, and gets a store already limited to that caller's tenant, so a new route can't forget the limit. The OpenAPI document is unchanged.
+- `evals/suite.py` runs scenarios and writes reports; the agents are in `agents.py` and the mid-run outage in `outage.py`.
+- `ui/app.js` signs in and routes; `run.js`, `runs.js` and `pages.js` hold one run, the list and the other pages. Leaving a run now also stops its replay, which used to keep drawing on the page that replaced it.
+
+No build step, and the CSP is as it was.

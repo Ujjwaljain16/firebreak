@@ -11,7 +11,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from firebreak.tools.deploys import DeploySource, LokiDeploys
+from firebreak.security.redaction import redact
+from firebreak.tools.deploys import AllDeploys, DeploySource, LokiDeploys
 from firebreak.tools.normalize import (
     summarize_deploys,
     summarize_logs,
@@ -124,7 +125,7 @@ async def search_traces(ctx: ToolContext, args: SearchTraces) -> dict[str, Any]:
         "traces": [
             {
                 "trace_id": h.trace_id,
-                "root": f"{h.root_service} {h.root_name}".strip(),
+                "root": redact(f"{h.root_service} {h.root_name}".strip()),
                 "start": round(h.start),
                 "duration_ms": round(h.duration_ms, 1),
             }
@@ -147,10 +148,19 @@ class ListDeploys(_Args):
 
 async def list_deploys(ctx: ToolContext, _args: ListDeploys) -> dict[str, Any]:
     source = ctx.deploys or LokiDeploys(ctx.loki, ctx.service_label)
-    return summarize_deploys(await source.events(ctx.window))
+    if not isinstance(source, AllDeploys):
+        return summarize_deploys(await source.events(ctx.window))
+    found, down = await source.read(ctx.window)
+    # Said out loud: a list that is silently short reads as "nothing else was deployed"
+    missing = {"sources_unavailable": down} if down else {}
+    return summarize_deploys(found) | missing
 
 
-def read_tools(service_label: str = SERVICE_LABEL) -> tuple[ToolSpec, ...]:
+def read_tools(
+    service_label: str = SERVICE_LABEL, deploys_backend: str = "loki"
+) -> tuple[ToolSpec, ...]:
+    """`deploys_backend` is whose circuit breaker `list_deploys` uses: Loki's while the deploys
+    are read from there, and its own otherwise."""
     return (
         ToolSpec(
             "list_metrics",
@@ -207,7 +217,7 @@ def read_tools(service_label: str = SERVICE_LABEL) -> tuple[ToolSpec, ...]:
             ListDeploys,
             list_deploys,
             token_cap=500,
-            backend="loki",
+            backend=deploys_backend,
         ),
     )
 

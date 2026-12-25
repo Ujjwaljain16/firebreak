@@ -40,4 +40,5 @@ max_retries = 2
 timeout_s = 600
 strict_tools = true
 refusal_fallbacks = true
+prompt_caching = true
 tiers = { reasoning = "claude-opus-5-5", workhorse = "claude-sonnet-5-5", cheap = "claude-haiku-5-5" }

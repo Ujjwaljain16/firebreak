@@ -19,11 +19,11 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
-from sqlalchemy import Engine, func, select, text, update
+from sqlalchemy import Engine, exists, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 
 from firebreak.domain.remediation import ProposedAction
-from firebreak.harness import audit, db
+from firebreak.harness import audit, db, run_events
 from firebreak.telemetry import metrics
 from firebreak.tools.actions import ActionError, Actuator
 
@@ -32,6 +32,10 @@ APPROVAL_TTL = timedelta(minutes=15)
 
 class NotApproved(Exception):
     """The action hasn't been approved (or was rejected), so it must not run."""
+
+
+class LeaseLost(Exception):
+    """Another worker holds the run now, so this one must not touch its actions."""
 
 
 class ApprovalClosed(Exception):
@@ -236,6 +240,8 @@ def decide(
     a, runs, t = db.approvals, db.runs, db.actions
     decided = "approved" if approve else "rejected"
     with engine.begin() as conn:
+        run_id = conn.execute(select(a.c.run_id).where(a.c.id == approval_id)).scalar_one()
+        db.lock_run(conn, run_id)  # so a worker parking the run sees this decision, or it sees that
         asked = conn.execute(
             select(t.c.idempotency_key, runs.c.status, runs.c.tenant_id)
             .join(a, (a.c.run_id == t.c.run_id) & (a.c.action_id == t.c.action_id))
@@ -274,6 +280,19 @@ def decide(
             .where(runs.c.id == row.run_id, runs.c.status == "waiting_approval")
             .values(status="resumable", wake_at=None)
         )
+        run_events.append(
+            conn,
+            run_id,
+            "approval.decided",
+            task=f"{row.action_id}:decision",
+            payload={
+                "approval_id": approval_id,
+                "decision": decided,
+                "by": by,
+                "reason": reason,
+                "action_key": asked.idempotency_key,
+            },
+        )
         audit.append(
             conn,
             actor=by,
@@ -291,68 +310,118 @@ def decide(
     return str(row.run_id)
 
 
-def _fail(engine: Engine, run_id: str, action_id: str, error: str, **values: Any) -> None:
-    _set(engine, run_id, action_id, "failed", error=error, finished_at=text("now()"), **values)
+def _move(
+    engine: Engine,
+    run_id: str,
+    action_id: str,
+    status: str,
+    *,
+    worker: str | None,
+    **values: Any,
+) -> bool:
+    """Change an approved or executing action, unless it has ended or `worker` no longer holds
+    the run. False means nothing was written."""
+    t, runs = db.actions, db.runs
+    allowed = [
+        t.c.run_id == run_id,
+        t.c.action_id == action_id,
+        t.c.status.in_(["approved", "executing"]),
+    ]
+    if worker is not None:
+        allowed.append(
+            exists().where(
+                runs.c.id == run_id, runs.c.lease_owner == worker, runs.c.status == "running"
+            )
+        )
+    with engine.begin() as conn:
+        done = conn.execute(update(t).where(*allowed).values(status=status, **values))
+        return done.rowcount == 1
 
 
-def _reconcile(engine: Engine, run_id: str, entry: Entry, actuator: Actuator) -> Reconciliation:
+def _fail(
+    engine: Engine, run_id: str, action_id: str, error: str, worker: str | None, **values: Any
+) -> None:
+    ended = {"error": error, "finished_at": text("now()"), **values}
+    _move(engine, run_id, action_id, "failed", worker=worker, **ended)
+
+
+def _why(exc: Exception) -> str:
+    """An actuator reports what it expects as `ActionError`. Anything else it raises must end
+    the action too, or it would stay `executing` on a run that is over."""
+    return str(exc) if isinstance(exc, ActionError) else f"{type(exc).__name__}: {exc}"
+
+
+def _reconcile(
+    engine: Engine, run_id: str, entry: Entry, actuator: Actuator, worker: str | None
+) -> Reconciliation:
     """A worker died while making this change: did it land?"""
     action, before = entry.action, entry.observed_before
     try:
         now = actuator.observe(action)
-    except ActionError as exc:
-        _fail(engine, run_id, action.id, f"could not tell whether it landed: {exc}")
+    except Exception as exc:
+        _fail(engine, run_id, action.id, f"could not tell whether it landed: {_why(exc)}", worker)
         return Reconciliation("unknown", before, None)
     if before is None:  # left by a version that didn't record it: nothing to compare with
-        _fail(engine, run_id, action.id, "could not tell whether it landed: no earlier state")
+        _fail(
+            engine, run_id, action.id, "could not tell whether it landed: no earlier state", worker
+        )
         return Reconciliation("unknown", None, now)
     if actuator.landed(action, before, now):
-        _set(engine, run_id, action.id, "succeeded", observed_after=now, finished_at=text("now()"))
+        values = {"observed_after": now, "finished_at": text("now()")}
+        _move(engine, run_id, action.id, "succeeded", worker=worker, **values)
         return Reconciliation("landed", before, now)
     return Reconciliation("not_landed", before, now)
 
 
-def execute(engine: Engine, run_id: str, action_id: str, actuator: Actuator) -> Entry:
-    """Carry out an approved action, at most once. Safe to call again after any crash."""
+def execute(
+    engine: Engine, run_id: str, action_id: str, actuator: Actuator, *, worker: str | None = None
+) -> Entry:
+    """Carry out an approved action, at most once. Safe to call again after any crash.
+    With `worker`, nothing is started or recorded once that worker has lost the run's lease."""
     entry = _get(engine, run_id, action_id)
     if entry.status in ("succeeded", "failed"):
         return entry
-    done = _execute(engine, run_id, entry, actuator)
+    done = _execute(engine, run_id, entry, actuator, worker)
     if done.status in ("succeeded", "failed"):
         metrics.ACTIONS.labels(done.action.action_type, done.status).inc()
     return done
 
 
-def _execute(engine: Engine, run_id: str, entry: Entry, actuator: Actuator) -> Entry:
+def _execute(
+    engine: Engine, run_id: str, entry: Entry, actuator: Actuator, worker: str | None
+) -> Entry:
     action_id = entry.action.id
     if entry.status not in ("approved", "executing"):
         raise NotApproved(f"{action_id} is {entry.status}")
     action = entry.action
     reconciled = None
     if entry.status == "executing":
-        reconciled = _reconcile(engine, run_id, entry, actuator)
+        reconciled = _reconcile(engine, run_id, entry, actuator, worker)
         if reconciled.outcome != "not_landed" or reconciled.now is None:
             return replace(_get(engine, run_id, action_id), reconciled=reconciled)
         before = reconciled.now
     else:
         try:
             before = actuator.observe(action)
-        except ActionError as exc:
-            _fail(engine, run_id, action_id, f"could not read the target before acting: {exc}")
+        except Exception as exc:
+            why = f"could not read the target before acting: {_why(exc)}"
+            _fail(engine, run_id, action_id, why, worker)
             return _get(engine, run_id, action_id)
-    _set(engine, run_id, action_id, "executing", started_at=text("now()"), observed_before=before)
+    started = {"started_at": text("now()"), "observed_before": before}
+    if not _move(engine, run_id, action_id, "executing", worker=worker, **started):
+        raise LeaseLost(f"{action_id} is no longer {worker}'s to carry out")
     try:
         actuator.apply(action)
         after = actuator.observe(action)
-    except ActionError as exc:
-        _fail(engine, run_id, action_id, str(exc))
+    except Exception as exc:
+        _fail(engine, run_id, action_id, _why(exc), worker)
     else:
         if actuator.landed(action, before, after):
             values = {"observed_after": after, "finished_at": text("now()")}
-            _set(engine, run_id, action_id, "succeeded", **values)
+            _move(engine, run_id, action_id, "succeeded", worker=worker, **values)
         else:
             why = f"it reported success but did not land (before {before!r}, now {after!r})"
-            _fail(engine, run_id, action_id, why, observed_after=after)
+            _fail(engine, run_id, action_id, why, worker, observed_after=after)
     return replace(_get(engine, run_id, action_id), reconciled=reconciled)
 
 

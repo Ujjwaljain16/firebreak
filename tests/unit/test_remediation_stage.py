@@ -5,6 +5,8 @@ each time the run is claimed (after an approval, an expiry or a crash). It carri
 ledger, so calling it again never repeats a step.
 """
 
+import asyncio
+import time
 from typing import Any
 from urllib.parse import urlencode
 
@@ -20,7 +22,7 @@ from firebreak.harness.policy import Environment
 from firebreak.harness.remediation import Remediation, remediate
 from firebreak.harness.run_events import RunEvents
 from firebreak.tools.actions import Rollback
-from tests.unit.durable import Crash, replay, start
+from tests.unit.durable import Crash, expected, replay, start
 
 pytestmark = pytest.mark.db
 
@@ -242,6 +244,22 @@ async def test_the_executor_hands_a_finished_investigation_to_remediation(
     assert kinds[-2:] == ["remediation.none", "run.finished"]
 
 
+async def test_a_fix_that_crashes_does_not_lose_the_diagnosis(
+    queue: Engine, checkpointer: AsyncPostgresSaver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def crashes(*_: object) -> None:
+        raise ConnectionError("the database went away")
+
+    monkeypatch.setattr("firebreak.api.worker.remediate", crashes)
+    run = await start(queue, "single-agent")
+    gym = FakeGym()
+    config = _config(gym, FakeProm(gym))
+    outcome = await RunExecutor(queue, checkpointer, replay("single-agent"), remediation=config)(
+        run
+    )
+    assert (outcome["status"], outcome.get("diagnosis")) == ("failed", expected("single-agent"))
+
+
 async def test_a_run_that_parks_for_approval_logs_it_and_does_not_fail(
     queue: Engine, checkpointer: AsyncPostgresSaver
 ) -> None:
@@ -318,3 +336,25 @@ async def test_in_the_gym_an_exhausted_service_is_restarted_once(
     assert outcome["status"] == "completed"
     assert restarts.restarted == ["payment"]
     assert gym.deploys == []
+
+
+async def test_a_slow_change_keeps_its_lease(queue: Engine) -> None:
+    class Slow(FakeGym):
+        def deploy(self, service: str, version: str) -> None:
+            time.sleep(0.8)  # a rollout that outlasts the lease
+            super().deploy(service, version)
+
+    gym = Slow()
+
+    async def execute(claimed: scheduler.Run) -> scheduler.Outcome:
+        return await _remediate(queue, claimed, _config(gym, FakeProm(gym)))
+
+    scheduler.enqueue(queue, ALERT, "single-agent")
+    worker = scheduler.Worker(queue, "w1", execute, lease_s=0.4, heartbeat_s=0.1)
+    working = asyncio.create_task(worker.run(until_empty=True))
+    takeovers = 0
+    while not working.done():
+        await asyncio.sleep(0.05)
+        takeovers += await asyncio.to_thread(scheduler.claim, queue, "w2") is not None
+    await working
+    assert (takeovers, gym.deploys) == (0, [("checkout", "1.4.0")])

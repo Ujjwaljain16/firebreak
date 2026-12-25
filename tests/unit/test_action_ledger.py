@@ -176,3 +176,68 @@ def test_a_run_that_has_ended_takes_no_decision(queue: Engine, run_id: str) -> N
     with pytest.raises(ledger.ApprovalClosed, match="ended"):
         ledger.decide(queue, approval, approve=True, by="alice")
     assert ledger.actions(queue, run_id)[0].status == "proposed"
+
+
+@pytest.mark.parametrize("moved_to", ["1.5.1", "1.4.0"])
+def test_a_rollback_is_refused_once_the_service_has_moved_on(
+    queue: Engine, run_id: str, moved_to: str
+) -> None:
+    deployer = FakeDeployer()
+    ledger.propose(queue, run_id, ROLLBACK)
+    ledger.approve_automatically(queue, run_id, ROLLBACK.id)
+    deployer.version = moved_to  # someone deployed while the approval waited
+    entry = ledger.execute(queue, run_id, ROLLBACK.id, Rollback(deployer))
+    assert entry.status == "failed"
+    assert "nothing was changed" in str(entry.error)
+    assert (deployer.deploys, deployer.version) == (0, moved_to)
+
+
+def test_a_worker_without_the_lease_starts_nothing(queue: Engine, run_id: str) -> None:
+    deployer = FakeDeployer()
+    ledger.propose(queue, run_id, ROLLBACK)
+    ledger.approve_automatically(queue, run_id, ROLLBACK.id)
+    with pytest.raises(ledger.LeaseLost):
+        ledger.execute(queue, run_id, ROLLBACK.id, Rollback(deployer), worker="w2")
+    assert deployer.deploys == 0
+    assert ledger.actions(queue, run_id)[0].status == "approved"
+
+
+def test_a_worker_that_lost_the_lease_mid_change_cannot_record_over_the_new_one(
+    queue: Engine, run_id: str
+) -> None:
+    class Robbed(FakeDeployer):
+        def deploy(self, service: str, version: str) -> None:
+            super().deploy(service, version)
+            with queue.begin() as conn:
+                conn.execute(update(db.runs).where(db.runs.c.id == run_id).values(lease_owner="w2"))
+
+    ledger.propose(queue, run_id, ROLLBACK)
+    ledger.approve_automatically(queue, run_id, ROLLBACK.id)
+    robbed = ledger.execute(queue, run_id, ROLLBACK.id, Rollback(Robbed()), worker="w1")
+    assert robbed.status == "executing"  # left for the new owner to reconcile
+
+
+@pytest.mark.parametrize("approve", [True, False])
+def test_a_decision_made_before_the_run_parks_wakes_it_at_once(
+    queue: Engine, run_id: str, approve: bool
+) -> None:
+    ledger.propose(queue, run_id, ROLLBACK)
+    approval = ledger.request_approval(queue, run_id, ROLLBACK.id)
+    ledger.decide(queue, approval, approve=approve, by="alice")
+    assert scheduler.park(queue, run_id, "w1", wake_at=ledger.expiry(queue, approval))
+    assert scheduler.claim(queue, "w2") is not None
+
+
+@pytest.mark.parametrize("breaks", ["running_version", "deploy"])
+def test_an_unexpected_error_still_ends_the_action(
+    queue: Engine, run_id: str, breaks: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_: object) -> None:
+        raise KeyError("items")
+
+    gym = FakeDeployer()
+    monkeypatch.setattr(gym, breaks, broken)
+    ledger.propose(queue, run_id, ROLLBACK)
+    ledger.approve_automatically(queue, run_id, ROLLBACK.id)
+    done = ledger.execute(queue, run_id, ROLLBACK.id, Rollback(gym))
+    assert (done.status, "KeyError" in (done.error or "")) == ("failed", True)

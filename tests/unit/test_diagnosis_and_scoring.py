@@ -190,7 +190,12 @@ def test_a_run_dir_yields_usage_wall_time_and_citation_validity(tmp_path: Path) 
     _write(tmp_path / "run.json", RUN_OK)
     (tmp_path / "diagnosis.json").write_text(_cited("ev-1").model_dump_json(), encoding="utf-8")
     _write(tmp_path / "evidence.jsonl", {"id": "ev-1"}, {"id": "ev-2"})
-    _write(tmp_path / "llm_calls.jsonl", _call(0.01), _call(0.02))
+    cached = _call(0.02) | {
+        "input_tokens": 100,
+        "cache_read_tokens": 700,
+        "cache_write_tokens": 200,
+    }
+    _write(tmp_path / "llm_calls.jsonl", _call(0.01), cached)
     _write(tmp_path / "agent.json", {"agent": "single-agent", "seconds": 42.5, "error": None})
 
     s = load_run(tmp_path)

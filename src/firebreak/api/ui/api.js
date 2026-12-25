@@ -13,6 +13,7 @@ export function dataName(path) {
 
 let token = sessionStorage.getItem("firebreak.token");
 let onSignedOut = () => {};
+export const session = { me: null }; // who the token belongs to: /v1/me
 
 export function signedIn() { return RECORDED || Boolean(token); }
 

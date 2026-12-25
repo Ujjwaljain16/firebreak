@@ -166,6 +166,8 @@ Investigations survive worker failures through:
 - A model-call ledger.
 - An exactly-once remediation action ledger.
 - A persistent event history for each investigation.
+- Retries when the model API is overloaded or unreachable: the run is set
+  aside and picked up from its checkpoint, up to three attempts.
 
 I tested crash recovery by killing workers at 100 randomized execution
 points and comparing each outcome with an uninterrupted run.
@@ -662,7 +664,9 @@ with every alert.
 With `--remediate`, the worker proposes a fix for a diagnosed incident: a
 rollback to the version before a recent deploy, or a restart. After the fix
 it waits a minute, then runs the alert's own query three times, 20 seconds
-apart. If the alert still fires, it undoes the fix once and escalates. In
+apart. If the alert still fires, it undoes the fix once and escalates. If
+Prometheus has no recent data for the alert, or can't be reached, that isn't
+counted as recovered: it keeps checking for five minutes, then escalates. In
 `.env`:
 
 ```dotenv
@@ -685,7 +689,8 @@ on deployments and replica sets, plus `patch` on the listed deployments.
 Every change is sent as a server-side dry run first: if the cluster would
 refuse it (RBAC, an admission policy), nothing moves. A rollback goes back to
 the newest revision that ran the earlier image tags (`rollout undo
---to-revision`), and a restart sets the same annotation `kubectl rollout
+--to-revision`), and is refused if the service has moved on from the version
+you approved it for. A restart sets the same annotation `kubectl rollout
 restart` does. Approve or reject from the dashboard's inbox.
 
 ### 5. What it does on its own
@@ -722,6 +727,8 @@ diagnosis as a lead to check.
 | `uv run poe check` | Static analysis and architecture checks |
 | `uv run poe test` | Fast, offline tests |
 | `uv run poe test-db` | PostgreSQL integration tests |
+| `uv run poe test-adversarial` | Injected telemetry and an obedient model change nothing they shouldn't |
+| `uv run poe test-ui` | The dashboard in a real browser |
 | `uv run poe test-int` | Live Incident Gym integration tests |
 | `uv run poe test-chaos` | Randomized worker termination tests |
 

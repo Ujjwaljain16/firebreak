@@ -2634,3 +2634,8 @@ The M0 compatibility probe (2026-11-24) found that `langchain-mcp-adapters` 0.3.
   3. A rollback reads the running version first and fails, changing nothing, unless it is the `from_version` that was approved. The run escalates.
   4. `kubectl` and the gym's CLI share one runner (`tools/commands.py`) with a timeout. A missing program, a hang and a failure are all handled errors.
 - **Limits:** between the version check and the deploy there is still a moment in which someone else can deploy. Closing it needs a conditional update from the target itself.
+
+## D-156: redaction reads JSON, prefixed names and auth schemes
+- **Context:** the key=value rule (D-107) wanted the bare key right before `=` or `:`. It missed `{"password": "x"}`, `DB_PASSWORD=x` and `aws_secret_access_key=x`, masked only the word `Basic` in `Authorization: Basic <credential>`, and stopped at the first space inside a quoted value.
+- **Decision:** the key may have a prefix or be quoted, plainly or escaped. A quoted value is masked whole, even when the line is cut off before the closing quote. `Basic`, `Digest`, `Negotiate` and `Token` lose their credential.
+- **Still not covered:** what D-107 lists, such as a password in prose.

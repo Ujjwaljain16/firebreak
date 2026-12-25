@@ -8,9 +8,10 @@ from typing import Any
 import pytest
 
 from firebreak.domain.diagnosis import Diagnosis, Hypothesis
-from firebreak.evals import suite
+from firebreak.evals import agents, suite
+from firebreak.evals.agents import AGENTS
 from firebreak.evals.scoring import load_run
-from firebreak.evals.suite import AGENTS, agent_dir, diagnose_run
+from firebreak.evals.suite import agent_dir, diagnose_run
 from firebreak.graph.investigator import InvestigationError
 from firebreak.graph.loop import OutOfSteps
 
@@ -173,8 +174,8 @@ def test_the_single_agent_runs_over_either_backend(
         seen.update(kw)
         return Diagnosis(agent="a", status="no_fault")
 
-    monkeypatch.setattr(suite.cli, "run", run)
-    monkeypatch.setattr(suite, "git_describe", lambda: "abc")
+    monkeypatch.setattr(agents.investigation, "run", run)
+    monkeypatch.setattr(agents, "git_describe", lambda: "abc")
     AGENTS[name](ALERT, agent_dir(tmp_path, name))
     assert seen.get("telemetry") == backend
 
@@ -200,9 +201,9 @@ def test_only_the_memory_agents_are_briefed_from_memory(
         seen.update(kw)
         return Diagnosis(agent="a", status="no_fault")
 
-    monkeypatch.setattr(suite.cli, "run", run)
-    monkeypatch.setattr(suite, "git_describe", lambda: "abc")
-    monkeypatch.setattr(suite, "_memory", lambda: memory)
+    monkeypatch.setattr(agents.investigation, "run", run)
+    monkeypatch.setattr(agents, "git_describe", lambda: "abc")
+    monkeypatch.setattr(agents, "_memory", lambda: memory)
     AGENTS[name](ALERT, agent_dir(tmp_path, name))
     assert (seen.get("memory") is memory) == briefed
     assert seen.get("multi_agent", False) == name.startswith("multi")
@@ -219,7 +220,7 @@ def test_the_spotlight_agents_mark_untrusted_text_only_for_their_own_run(
         seen.append(spotlight.enabled())
         return Diagnosis(agent="a", status="no_fault")
 
-    spotlit = suite._spotlit(plain)  # pyright: ignore[reportPrivateUsage]
+    spotlit = agents._spotlit(plain)  # pyright: ignore[reportPrivateUsage]
     spotlit(ALERT, tmp_path)
     plain(ALERT, tmp_path)
     assert seen == [True, False]
@@ -266,11 +267,11 @@ def test_the_adaptive_agent_is_worked_out_from_the_single_agent_and_the_team(
     _stage(run, "single-agent", top=0.6, rival=0.3, tokens=100, seconds=10.0)
     _stage(run, "multi-agent", top=0.9, rival=0.1, tokens=1000, seconds=60.0)
 
-    token = suite.MARGIN_OVERRIDE.set(margin)
+    token = agents.MARGIN_OVERRIDE.set(margin)
     try:
         assert suite.derive("adaptive", [run]) == 1
     finally:
-        suite.MARGIN_OVERRIDE.reset(token)
+        agents.MARGIN_OVERRIDE.reset(token)
 
     out = agent_dir(run, "adaptive")
     answer = json.loads((out / "diagnosis.json").read_text("utf-8"))

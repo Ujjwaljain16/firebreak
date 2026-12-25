@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 
-from firebreak.api.cli import LOOKAHEAD_S, incident_window
+from firebreak.api.wiring import LOOKAHEAD_S, incident_window
 from firebreak.baselines.classical import service_of
 from firebreak.domain.diagnosis import Diagnosis
 from firebreak.evals.rcaeval import Case, load_case, read_table

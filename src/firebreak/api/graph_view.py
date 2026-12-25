@@ -9,6 +9,7 @@ from collections import Counter
 from collections.abc import Sequence
 from typing import Any
 
+from firebreak.harness.ledger import ENDED
 from firebreak.harness.run_events import Event
 
 START, END = "__start__", "__end__"
@@ -42,8 +43,6 @@ TOPOLOGY["adaptive"] = (
         *(e for e in _team_edges if e != (START, "lead")),
     ),
 )
-
-ENDED = {"completed", "escalated", "failed", "cancelled"}
 
 
 def view(agent: str, run_status: str, events: Sequence[Event]) -> dict[str, Any]:

@@ -5,7 +5,7 @@ from typing import Any
 import httpx
 import pytest
 
-from firebreak.api.cli import deploys_backend
+from firebreak.api.wiring import deploys_backend
 from firebreak.tools.deploys import (
     AllDeploys,
     DeploySource,

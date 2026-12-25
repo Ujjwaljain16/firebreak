@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from firebreak.domain.diagnosis import Diagnosis
-from firebreak.evals.suite import via_api
+from firebreak.evals.agents import via_api
 from firebreak.graph.investigator import InvestigationError
 
 ALERT = {"groupKey": "g", "alerts": [{"labels": {"alertname": "A"}}]}

@@ -4,8 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from firebreak.api import cli
-from firebreak.api.cli import _telemetry, incident_window, main  # pyright: ignore[reportPrivateUsage]
+from firebreak.api import cli, investigation
+from firebreak.api.cli import main
+from firebreak.api.wiring import incident_window, open_telemetry
 from firebreak.tools.mcp_telemetry import McpPrometheus
 from firebreak.tools.telemetry import Prometheus, Window
 
@@ -39,19 +40,19 @@ def test_investigate_needs_an_alert() -> None:
 async def test_the_telemetry_backend_can_be_chosen_per_run(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FIREBREAK_TELEMETRY", "native")
     window = Window(STARTED - 600, STARTED)
-    async with _telemetry(window, STARTED - 120, "mcp") as ctx:
+    async with open_telemetry(window, STARTED - 120, "mcp") as ctx:
         assert isinstance(ctx.prometheus, McpPrometheus)
-    async with _telemetry(window, STARTED - 120) as ctx:
+    async with open_telemetry(window, STARTED - 120) as ctx:
         assert isinstance(ctx.prometheus, Prometheus)
     with pytest.raises(ValueError, match="native or mcp"):
-        async with _telemetry(window, STARTED - 120, "grpc"):
+        async with open_telemetry(window, STARTED - 120, "grpc"):
             pass
 
 
 def test_a_run_without_a_database_logs_its_context_events_as_json_lines(tmp_path: Path) -> None:
-    path = tmp_path / cli.CONTEXT_FILE
+    path = tmp_path / investigation.CONTEXT_FILE
     path.write_text("left from an earlier run\n", encoding="utf-8")
-    record = cli._context_log(path)  # pyright: ignore[reportPrivateUsage]
+    record = investigation._context_log(path)  # pyright: ignore[reportPrivateUsage]
     record("investigator", {"role": "investigator", "sections": []})
     record("lead", {"role": "lead", "sections": []})
     lines = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]

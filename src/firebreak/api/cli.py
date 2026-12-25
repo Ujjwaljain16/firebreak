@@ -159,25 +159,32 @@ async def _telemetry(
 @asynccontextmanager
 async def _deploys(logs: Logs) -> AsyncGenerator[DeploySource]:
     """FIREBREAK_DEPLOYS: loki (the default), kubernetes, github, or several, comma-separated."""
-    names = [n.strip() for n in os.environ.get("FIREBREAK_DEPLOYS", "loki").split(",") if n.strip()]
-    sources: list[DeploySource] = []
+    sources: dict[str, DeploySource] = {}
     async with httpx.AsyncClient(timeout=30.0, headers=_github_headers()) as github:
-        for name in names:
+        for name in _deploy_names():
             if name == "loki":
-                sources.append(LokiDeploys(logs, service_label()))
+                sources[name] = LokiDeploys(logs, service_label())
             elif name == "kubernetes":
-                sources.append(
-                    KubernetesDeploys(os.environ.get("FIREBREAK_KUBE_NAMESPACE", "default"))
-                )
+                namespace = os.environ.get("FIREBREAK_KUBE_NAMESPACE", "default")
+                sources[name] = KubernetesDeploys(namespace)
             elif name == "github":
                 repos = github_repos(os.environ.get("FIREBREAK_GITHUB_REPOS", ""))
                 env = os.environ.get("FIREBREAK_GITHUB_ENVIRONMENT") or None
-                sources.append(GitHubDeploys(github, repos, env))
+                sources[name] = GitHubDeploys(github, repos, env)
             else:
                 raise ValueError(
                     f"FIREBREAK_DEPLOYS takes loki, kubernetes or github, not {name!r}"
                 )
-        yield sources[0] if len(sources) == 1 else AllDeploys(sources)
+        yield next(iter(sources.values())) if len(sources) == 1 else AllDeploys(sources)
+
+
+def _deploy_names() -> list[str]:
+    spec = os.environ.get("FIREBREAK_DEPLOYS", "loki")
+    return [n.strip() for n in spec.split(",") if n.strip()] or ["loki"]
+
+
+def deploys_backend() -> str:
+    return "loki" if _deploy_names() == ["loki"] else "deploys"
 
 
 def _github_headers() -> dict[str, str]:
@@ -222,7 +229,9 @@ async def run(
     )
     async with _telemetry(window, pivot, telemetry, transport) as ctx:
         tools = ToolGateway(
-            read_tools(service_label()), ctx, JsonlSink[Evidence](out / "evidence.jsonl")
+            read_tools(service_label(), deploys_backend()),
+            ctx,
+            JsonlSink[Evidence](out / "evidence.jsonl"),
         )
         try:
             if not multi_agent:
@@ -283,7 +292,7 @@ async def live_gateways(
             yield (
                 model,
                 ToolGateway(
-                    read_tools(service_label()),
+                    read_tools(service_label(), deploys_backend()),
                     ctx,
                     evidence,
                     prior=prior,

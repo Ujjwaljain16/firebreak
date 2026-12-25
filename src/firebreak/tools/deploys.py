@@ -153,11 +153,32 @@ class GitHubDeploys:
 
 @dataclass(frozen=True)
 class AllDeploys:
-    sources: Sequence[DeploySource]
+    """Several sources by name. One that is down doesn't hide what the others know."""
+
+    sources: Mapping[str, DeploySource]
+
+    async def read(self, window: Window) -> tuple[list[DeployEvent], list[str]]:
+        """What the sources that answered know, and the names of those that didn't."""
+        answers = await asyncio.gather(
+            *(s.events(window) for s in self.sources.values()), return_exceptions=True
+        )
+        found: list[DeployEvent] = []
+        down: dict[str, TelemetryError] = {}
+        for name, answer in zip(self.sources, answers, strict=True):
+            if isinstance(answer, TelemetryError):
+                down[name] = answer
+            elif isinstance(answer, BaseException):
+                raise answer
+            else:
+                found += answer
+        if len(down) == len(self.sources):
+            why = "; ".join(f"{name}: {exc}" for name, exc in down.items())
+            raise TelemetryError(why, kind="unavailable")
+        return found, sorted(down)
 
     async def events(self, window: Window) -> list[DeployEvent]:
-        found = await asyncio.gather(*(s.events(window) for s in self.sources))
-        return [e for source in found for e in source]
+        found, _ = await self.read(window)
+        return found
 
 
 def github_repos(spec: str) -> dict[str, str]:

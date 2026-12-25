@@ -5,15 +5,18 @@ from typing import Any
 import httpx
 import pytest
 
+from firebreak.api.cli import deploys_backend
 from firebreak.tools.deploys import (
     AllDeploys,
+    DeploySource,
     GitHubDeploys,
     KubernetesDeploys,
     LokiDeploys,
     github_repos,
     rollouts,
 )
-from firebreak.tools.telemetry import DeployEvent, LogLine, Window
+from firebreak.tools.specs import ListDeploys, ToolContext, list_deploys, read_tools
+from firebreak.tools.telemetry import DeployEvent, LogLine, TelemetryError, Window
 
 T0 = 1_766_000_000  # 2025-12-17T19:33:20Z
 
@@ -128,7 +131,7 @@ async def test_sources_combine_and_the_loki_one_follows_the_service_label() -> N
             return json.dumps({"items": items})
         return json.dumps({"items": []})
 
-    both = AllDeploys([LokiDeploys(lines, "app"), KubernetesDeploys("default", run)])
+    both = AllDeploys({"loki": LokiDeploys(lines, "app"), "k8s": KubernetesDeploys("default", run)})
     events = await both.events(Window(T0, T0 + 600))
     assert lines.asked == ['{app="deploy-pipeline"}']
     assert sorted(e.service for e in events) == ["cart", "payment"]
@@ -141,3 +144,44 @@ def test_github_repos_are_parsed_and_bad_ones_named() -> None:
     }
     with pytest.raises(ValueError, match="owner/repo=service"):
         github_repos("checkout")
+
+
+class _Down:
+    async def events(self, window: Window) -> list[DeployEvent]:
+        raise TelemetryError("not there", kind="unavailable")
+
+
+def _ctx(source: DeploySource) -> ToolContext:
+    unused: Any = None
+    return ToolContext(unused, unused, unused, Window(T0, T0 + 600), T0, "app", source)
+
+
+async def test_a_source_that_is_down_is_named_and_hides_nothing_else() -> None:
+    known = LokiDeploys(_Lines(), "app")
+    summary = await list_deploys(
+        _ctx(AllDeploys({"loki": known, "github": _Down()})), ListDeploys()
+    )
+    assert [d["service"] for d in summary["deploys"]] == ["payment"]
+    assert summary["sources_unavailable"] == ["github"]
+    whole = await list_deploys(_ctx(AllDeploys({"loki": known})), ListDeploys())
+    assert "sources_unavailable" not in whole
+
+
+async def test_with_every_source_down_the_question_fails() -> None:
+    with pytest.raises(TelemetryError, match="github: not there; kubernetes: not there"):
+        await AllDeploys({"github": _Down(), "kubernetes": _Down()}).events(Window(T0, T0 + 1))
+
+
+@pytest.mark.parametrize(
+    ("setting", "backend"),
+    [(None, "loki"), ("loki", "loki"), ("kubernetes", "deploys"), ("loki, github", "deploys")],
+)
+def test_only_deploys_read_from_loki_share_its_circuit_breaker(
+    setting: str | None, backend: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("FIREBREAK_DEPLOYS", raising=False)
+    if setting is not None:
+        monkeypatch.setenv("FIREBREAK_DEPLOYS", setting)
+    assert deploys_backend() == backend
+    (spec,) = [s for s in read_tools("app", deploys_backend()) if s.name == "list_deploys"]
+    assert spec.backend == backend

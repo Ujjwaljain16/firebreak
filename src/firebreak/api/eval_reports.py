@@ -5,6 +5,7 @@ them as text: the title, the meta lines and the tables. A test renders reports w
 `evals.report` and reads them back, so a format change breaks a test, not the screen.
 """
 
+import functools
 import re
 from pathlib import Path
 from typing import Any
@@ -111,10 +112,15 @@ def parse(name: str, text: str) -> dict[str, Any]:
     return report
 
 
+@functools.lru_cache(maxsize=1024)
+def _parsed(path: Path, _modified_ns: int, _size: int) -> dict[str, Any]:
+    return parse(path.name, path.read_text(encoding="utf-8"))
+
+
 def listing(folder: Path) -> list[dict[str, Any]]:
     """Every report in `folder`, newest first by its own date (then by name)."""
     found = [
-        parse(p.name, p.read_text(encoding="utf-8"))
+        _parsed(p, (stat := p.stat()).st_mtime_ns, stat.st_size)
         for p in folder.glob("*.md")
         if NAME.match(p.name)
     ]

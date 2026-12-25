@@ -1,6 +1,7 @@
 """The eval dashboard's reading of the committed reports (M10.8)."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -27,6 +28,25 @@ def test_every_committed_report_is_read() -> None:
             assert r["overall"], r["name"]
     kinds = {r["kind"] for r in listed}
     assert {"report", "comparison"} <= kinds
+
+
+def test_a_report_is_parsed_again_only_when_it_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    report = tmp_path / "one.md"
+    report.write_text("# First", encoding="utf-8")
+    parsed: list[str] = []
+    parse = eval_reports.parse
+
+    def counted(name: str, text: str) -> dict[str, Any]:
+        parsed.append(name)
+        return parse(name, text)
+
+    monkeypatch.setattr(eval_reports, "parse", counted)
+    assert [eval_reports.listing(tmp_path)[0]["title"] for _ in range(3)] == ["First"] * 3
+    assert parsed == ["one.md"]
+    report.write_text("# Second one", encoding="utf-8")
+    assert eval_reports.listing(tmp_path)[0]["title"] == "Second one"
 
 
 def test_a_single_agent_report_gives_its_numbers() -> None:

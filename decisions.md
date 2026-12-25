@@ -2689,3 +2689,13 @@ The M0 compatibility probe (2026-11-24) found that `langchain-mcp-adapters` 0.3.
   5. Tool calls in one reply run at the same time and are answered in the order asked. Two identical calls are still one query and a repeat: the second waits for the first. A reply that also submits runs in order, as before. The Verifier re-runs cited queries side by side.
   6. Reports are parsed again only when the file changes, and the run list reads only the top hypothesis of each diagnosis.
 - **Not measured:** no live call was made, so the saving is not a number yet. `cache_read_tokens` in `llm_calls` will show it.
+
+## D-163: One module per group of routes, and per part of the page
+**Date:** 2026-12-25 · **Status:** accepted
+`cli.py`, `create_app`, `evals/suite.py` and `ui/app.js` had each grown to 500-700 lines, with unrelated parts sharing closures and page-wide variables.
+- `api/cli.py` only reads arguments. `wiring.py` turns settings into clients, `investigation.py` runs one alert without the queue, `serving.py` holds the worker and API commands, `admin.py` the rest.
+- `create_app` includes one router per group (`alert_routes`, `run_routes`, `approval_routes`, `eval_routes`). `access.py` decides who is calling: a route asks for a `Viewer`, `Responder` or `Approver`, and gets a store already limited to that caller's tenant, so a new route can't forget the limit. The OpenAPI document is unchanged.
+- `evals/suite.py` runs scenarios and writes reports; the agents are in `agents.py` and the mid-run outage in `outage.py`.
+- `ui/app.js` signs in and routes; `run.js`, `runs.js` and `pages.js` hold one run, the list and the other pages. Leaving a run now also stops its replay, which used to keep drawing on the page that replaced it.
+
+No build step, and the CSP is as it was.

@@ -25,20 +25,27 @@ export function banners(run, evidence, log = [], evidenceError = null) {
   if (spent) lines.push(["budget", `The investigation budget ran out: ${run.terminal_reason}.`]);
   const lost = ((run.diagnosis || {}).unavailable || []);
   if (lost.length) lines.push(["telemetry", `Telemetry unavailable: ${lost.join(", ")}. The findings are partial.`]);
-  if (run.status === "waiting_timer") {
+  const parked = log.filter((e) => ["run.parked", "run.put_back"].includes(e.kind)).pop();
+  if (run.status === "waiting_timer" && parked && parked.kind === "run.put_back") {
+    lines.push(["put-back", `Set aside, to be tried again: ${parked.data.payload.reason}.`]);
+  } else if (run.status === "waiting_timer") {
     const checks = events("recovery.sampled");
     const last = checks[checks.length - 1];
     lines.push(["recovering", last
       ? `Monitoring recovery: ${checks.length} check${checks.length === 1 ? "" : "s"} so far; the alert ${last.firing ? "is still firing" : "had stopped firing"} at the last one.`
       : "Monitoring recovery: the first check has not run yet."]);
+    const latest = log.filter((e) => e.kind.startsWith("recovery.")).pop();
+    if (latest && latest.kind === "recovery.unknown") {
+      lines.push(["recovery-unknown", `The last recovery check got no answer: ${latest.data.payload.error}.`]);
+    }
   }
-  // A run that parked (for a person, or for a recovery check) also resumes: only a resume that
-  // didn't follow a park means the worker was interrupted
+  // A run that parked (for a person, or for a recovery check) or was put back to try again also
+  // resumes: only a resume that followed neither means the worker was interrupted
   const resumed = [];
   let previous = null;
   for (const e of log) {
-    if (!["run.started", "run.parked", "run.resumed"].includes(e.kind)) continue;
-    if (e.kind === "run.resumed" && previous !== "run.parked") resumed.push(e.data.payload || {});
+    if (!["run.started", "run.parked", "run.put_back", "run.resumed"].includes(e.kind)) continue;
+    if (e.kind === "run.resumed" && !["run.parked", "run.put_back"].includes(previous)) resumed.push(e.data.payload || {});
     previous = e.kind;
   }
   if (resumed.length) lines.push(["resumed", `Resumed after the worker was interrupted (attempt ${resumed[resumed.length - 1].attempt}).`]);

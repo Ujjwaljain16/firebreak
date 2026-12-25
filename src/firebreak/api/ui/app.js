@@ -97,7 +97,7 @@ function filterBar() {
     ...[["", "any status"], ["needs-you", "needs you"], ["active", "active"], ["completed", "completed"], ["escalated", "escalated"], ["failed", "failed"]]
       .map(([value, name]) => el("option", { value }, name)));
   const agent = el("select", { "data-filter": "agent", onchange: () => { filter.agent = agent.value; drawRuns(); } },
-    ...[["", "any agent"], ["single-agent", "single agent"], ["multi-agent", "team"]]
+    ...[["", "any agent"], ["single-agent", "single agent"], ["multi-agent", "team"], ["adaptive", "adaptive"], ["heuristic", "heuristic"], ["graph-walk", "graph walk"]]
       .map(([value, name]) => el("option", { value }, name)));
   return el("div", { id: "filters" }, text, status, agent);
 }
@@ -138,6 +138,7 @@ function drawRuns() {
 
 async function showLanding(demo) {
   const detail = document.getElementById("detail");
+  const asked = location.hash;
   detail.replaceChildren(skeleton(5));
   try {
     const [{ approvals }, { runs }] = await Promise.all([api("/v1/approvals?status=pending"), api("/v1/runs?limit=60")]);
@@ -146,23 +147,31 @@ async function showLanding(demo) {
     if (here !== (demo ? "demo" : "overview")) return;
     if (demo) drawDemo(detail, runs); else drawOverview(detail, approvals, runs);
   } catch (err) {
-    detail.replaceChildren(el("p", { class: "error" }, String(err.message)));
+    if (location.hash === asked) detail.replaceChildren(el("p", { class: "error" }, String(err.message)));
   }
 }
 
 async function showEvals(suite) {
   const detail = document.getElementById("detail");
+  const asked = location.hash;
   try {
     const { reports } = await api("/v1/evals/reports");
+    if (location.hash !== asked) return;
     drawEvals(detail, reports, suite, async (name) => {
-      const found = await api(`/v1/evals/reports/${encodeURIComponent(name)}`);
+      let text;
+      try {
+        text = (await api(`/v1/evals/reports/${encodeURIComponent(name)}`)).markdown;
+      } catch (err) {
+        text = `Could not load ${name}: ${err.message}`;
+      }
       const pre = document.getElementById("eval-markdown");
+      if (!pre) return; // another page by now
       pre.hidden = false;
-      pre.textContent = found.markdown; // the report as written, shown as text
+      pre.textContent = text; // the report as written, shown as text
       pre.scrollIntoView({ block: "nearest" });
     });
   } catch (err) {
-    detail.replaceChildren(el("p", { class: "error" }, String(err.message)));
+    if (location.hash === asked) detail.replaceChildren(el("p", { class: "error" }, String(err.message)));
   }
 }
 
@@ -174,7 +183,7 @@ async function showInbox(notice = null) {
       drawInbox(detail, approvals, me, (next) => { showInbox(next); refreshRuns(); }, notice);
     }
   } catch (err) {
-    detail.replaceChildren(el("p", { class: "error" }, String(err.message)));
+    if (location.hash === "#/approvals") detail.replaceChildren(el("p", { class: "error" }, String(err.message)));
   }
 }
 
@@ -245,9 +254,10 @@ async function selectRun(id) {
   try {
     await refreshRun();
   } catch (err) {
-    detail.replaceChildren(el("p", { class: "error" }, String(err.message)));
+    if (id === selected) detail.replaceChildren(el("p", { class: "error" }, String(err.message)));
     return;
   }
+  if (id !== selected) return; // another run was opened meanwhile, and has its own stream
   const feed = document.getElementById("timeline");
   feed.addEventListener("scroll", () => {
     if (feed.scrollHeight - feed.scrollTop - feed.clientHeight < 24) clearUnseen();
@@ -303,14 +313,35 @@ function refreshGraph() {
     const id = selected;
     const box = document.getElementById("graph");
     if (!id || !box || box.hidden) return;
-    const view = await api(`/v1/runs/${encodeURIComponent(id)}/graph`);
-    if (id === selected) drawGraph(box, view);
+    try {
+      const view = await api(`/v1/runs/${encodeURIComponent(id)}/graph`);
+      if (id === selected) drawGraph(box, view);
+    } catch (err) {
+      if (id === selected) fill(box, el("h2", {}, "Graph"), failed("the graph", err, refreshGraph));
+    }
   }, 150);
 }
 
+// What a panel says when its request failed
+function failed(what, err, retry) {
+  return el("div", {}, el("p", { class: "error" }, `Could not load ${what}: ${err.message}`),
+    el("button", { onclick: retry }, "Retry"));
+}
+
+// After an event or a decision: the page already shows the run, so a failure only adds a note
+function refreshRunLater() {
+  const id = selected;
+  refreshRun().catch((err) => {
+    const status = document.getElementById("stream-status");
+    if (id === selected && status) status.textContent = `the run could not be refreshed: ${err.message}`;
+  });
+}
+
 async function refreshRun() {
-  if (!selected) return;
-  const run = await api(`/v1/runs/${encodeURIComponent(selected)}`);
+  const id = selected;
+  if (!id) return;
+  const run = await api(`/v1/runs/${encodeURIComponent(id)}`);
+  if (id !== selected) return;
   lastRun = run;
   document.getElementById("summary").replaceChildren(
     el("h2", {}, "Run"),
@@ -365,7 +396,7 @@ function showActions(run) {
   if (approval && approval.status === "pending") {
     const action = run.actions.find((a) => a.id === approval.action_id) || run.actions[0];
     slot.append(approvalCard({ approval, action, key: action.key, me,
-      onDecided: (notice) => { pendingNotice = notice; refreshRun(); refreshRuns(); } }));
+      onDecided: (notice) => { pendingNotice = notice; refreshRunLater(); refreshRuns(); } }));
   }
 }
 
@@ -384,6 +415,8 @@ function describe(kind, payload) {
   if (kind === "recovery.checked") return payload.recovered ? "recovered" : "not recovered";
   if (kind === "run.finished") return [payload.status, payload.terminal_reason].filter(Boolean).join(": ");
   if (kind === "run.parked") return PARKED[payload.status] || "waiting";
+  if (kind === "run.put_back") return `trying again in ${Math.round(payload.retry_in_s)} s: ${payload.reason}`;
+  if (kind === "recovery.unknown") return `could not check: ${payload.error}`;
   if (kind === "approval.requested") return `expires ${clock(payload.expires_at)}`;
   return "";
 }
@@ -444,9 +477,9 @@ function show(id, kind, data, seq, live) {
   if (kind.startsWith("node.") || kind === "run.finished") refreshGraph();
   if (data.node === "investigator" && kind === "node.finished") loadEvidence(id);
   if (kind.startsWith("run.") || kind.startsWith("approval.") || kind.startsWith("action.") || kind.startsWith("remediation.") || kind === "recovery.checked") {
-    refreshRun(); refreshRuns();
+    refreshRunLater(); refreshRuns();
   }
-  if (kind === "recovery.sampled") showBanners();
+  if (kind === "recovery.sampled" || kind === "recovery.unknown") showBanners();
   if (kind === "run.finished") { loadEvidence(id); drawPlayer(); }
   if (kind === "context.assembled") loadMemory(id);
 }
@@ -483,7 +516,11 @@ async function follow(id) {
       // Closed without the run's end (a proxy's timeout looks like this): unless the run
       // has ended anyway, pick up where it stopped
       const run = await api(`/v1/runs/${encodeURIComponent(id)}`);
-      if (["completed", "escalated", "failed", "cancelled"].includes(run.status)) return;
+      if (id !== selected) return;
+      if (["completed", "escalated", "failed", "cancelled"].includes(run.status)) {
+        setConnection("ended", "Run ended");
+        return;
+      }
     } catch (err) {
       if (err.name === "AbortError" || id !== selected) return;
     }
@@ -577,7 +614,9 @@ async function loadEvidence(id) {
   const box = document.getElementById("evidence");
   if (!box) return;
   try {
-    ({ evidence } = await api(`/v1/runs/${encodeURIComponent(id)}/evidence`));
+    const found = await api(`/v1/runs/${encodeURIComponent(id)}/evidence`);
+    if (id !== selected) return;
+    evidence = found.evidence;
     evidenceError = null;
   } catch (err) {
     if (id !== selected) return;
@@ -587,7 +626,6 @@ async function loadEvidence(id) {
     showBanners();
     return;
   }
-  if (id !== selected) return;
   drawEvidence(box, evidence, chosen, openEvidence);
   paintBoard(current.final);
   paintLanes();
@@ -612,7 +650,13 @@ function episodeNow(m) {
 async function loadMemory(id) {
   const box = document.getElementById("memory");
   if (!box) return;
-  const { calls } = await api(`/v1/runs/${encodeURIComponent(id)}/memory`);
+  let calls;
+  try {
+    ({ calls } = await api(`/v1/runs/${encodeURIComponent(id)}/memory`));
+  } catch (err) {
+    if (id === selected) box.replaceChildren(el("h2", {}, "Memory"), failed("the memory", err, () => loadMemory(id)));
+    return;
+  }
   if (id !== selected) return;
   box.replaceChildren(el("h2", {}, `Memory (${calls.length} calls)`),
     ...(calls.length ? [] : [el("p", { class: "muted" }, "No call was given memory.")]),

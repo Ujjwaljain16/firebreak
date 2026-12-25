@@ -83,6 +83,8 @@ def test_the_first_tab_stop_skips_to_the_content(page: Page) -> None:
 
 
 def test_a_slow_list_shows_placeholders_not_an_empty_page(page: Page, queue: Engine) -> None:
+    # Signing in opens the overview too: let that finish, or its answer replaces the placeholders
+    expect(page.locator("#detail")).to_contain_text("No run is in progress.")
     held: list[Route] = []
     page.route("**/v1/runs?*", lambda route: held.append(route))  # never answered
     page.goto("/#/overview")

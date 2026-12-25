@@ -262,3 +262,42 @@ async def test_side_by_side_stops_the_rest_when_one_raises() -> None:
         await side_by_side([slow(), broken()])
     await asyncio.sleep(0)
     assert stopped == ["slow"]
+
+
+async def test_evidence_is_written_in_the_order_asked_whichever_answers_first(
+    tmp_path: Path,
+) -> None:
+    """The slowest is asked first, one fails at once, and the last repeats the first."""
+    waits = {"slow": 0.06, "mid": 0.03, "quick": 0.0}
+    asked: list[str] = []
+
+    async def run(ctx: ToolContext, args: BaseModel) -> dict[str, Any]:
+        assert isinstance(args, EchoArgs)
+        asked.append(args.text)
+        await asyncio.sleep(waits[args.text])
+        return {"echo": args.text}
+
+    spec = ToolSpec("echo", "Echo text back.", EchoArgs, run, token_cap=200)
+    sink: JsonlSink[Evidence] = JsonlSink(tmp_path / "evidence.jsonl")
+    ctx = ToolContext(None, None, None, WINDOW, pivot=1500)  # type: ignore[arg-type]
+    gateway = ToolGateway([spec], ctx, sink)
+    texts = ["slow", "", "mid", "quick", "slow"]
+    results = await gateway.call_all([("echo", {"text": text}) for text in texts])
+
+    written = [e.args["text"] for e in sink.read(Evidence)]
+    assert written == ["slow", "mid", "quick"]
+    assert sorted(asked) == ["mid", "quick", "slow"]
+    assert [r.kind for r in results] == [None, "invalid_args", None, None, None]
+    assert [r.duplicate for r in results] == [False, False, False, False, True]
+
+
+async def test_two_agents_asking_the_same_things_in_opposite_order_both_finish(
+    tmp_path: Path,
+) -> None:
+    recorder = Recorder(delay_s=0.01)
+    gateway, sink = _gateway(tmp_path, recorder)
+    there = [("echo", {"text": "a"}), ("echo", {"text": "b"})]
+    async with asyncio.timeout(2):
+        await asyncio.gather(gateway.call_all(there), gateway.call_all(there[::-1]))
+    assert sorted(recorder.calls) == ["a", "b"]
+    assert len(sink.read(Evidence)) == 2

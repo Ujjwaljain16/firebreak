@@ -63,6 +63,14 @@ class ToolResult:
     kind: ErrorKind | None = None
 
 
+@dataclass(frozen=True)
+class _Fetched:
+    tool: str
+    args: dict[str, Any]
+    fingerprint: str
+    evidence: Evidence | None  # None when a recording doesn't have it
+
+
 class Breaker:
     """Closed until FAILURES attempts in a row fail; then open for COOLDOWN_S, after which one
     probe is let through (half-open): success closes it, failure opens it again."""
@@ -133,6 +141,7 @@ class ToolGateway:
         self._breakers = {s.backend: Breaker(clock) for s in specs}
         self._down: set[str] = set()
         self._asking: dict[str, asyncio.Lock] = {}
+        self._unwritten: dict[str, Evidence] = {}  # fetched, and waiting for its turn
 
     def tool_params(self) -> list[dict[str, Any]]:
         """Tool definitions in the shape the Messages API takes."""
@@ -175,11 +184,29 @@ class ToolGateway:
             return "unavailable"
         return "match" if summary == evidence.summary else "mismatch"
 
-    async def call(self, name: str, args: Mapping[str, Any]) -> ToolResult:
+    async def call_all(self, calls: Sequence[tuple[str, Mapping[str, Any]]]) -> list[ToolResult]:
+        """The calls of one reply. They query at the same time, and their evidence is written in
+        the order asked, whichever answers first, so a run's record doesn't depend on timing."""
+        done = [asyncio.Event() for _ in calls]
+
+        async def one(i: int, name: str, args: Mapping[str, Any]) -> ToolResult:
+            try:
+                return await self.call(name, args, after=done[:i])
+            finally:
+                done[i].set()
+
+        return await side_by_side([one(i, *call) for i, call in enumerate(calls)])
+
+    async def call(
+        self, name: str, args: Mapping[str, Any], *, after: Sequence[asyncio.Event] = ()
+    ) -> ToolResult:
         async with span(name, "tool", args) as traced:
             started = time.perf_counter()
-            result = await self._call(name, args)
+            fetched = await self._fetch(name, args)
             metrics.TOOL_LATENCY.labels(name).observe(time.perf_counter() - started)
+            for earlier in after:
+                await earlier.wait()
+            result = fetched if isinstance(fetched, ToolResult) else self._settle(fetched)
             outcome = "error" if result.evidence is None else "ok"
             metrics.TOOL_CALLS.labels(name, outcome).inc()
             if result.evidence is None:
@@ -194,7 +221,7 @@ class ToolGateway:
                 )
             return result
 
-    async def _call(self, name: str, args: Mapping[str, Any]) -> ToolResult:
+    async def _fetch(self, name: str, args: Mapping[str, Any]) -> ToolResult | _Fetched:
         spec = self._specs.get(name)
         if spec is None:
             known = ", ".join(self._specs)
@@ -214,32 +241,44 @@ class ToolGateway:
         fingerprint = hashlib.sha256(
             json.dumps({"tool": name, "args": canonical}, sort_keys=True).encode()
         ).hexdigest()
-        # Calls run side by side; of two that are the same, the second waits for the first's answer
+        if self._recorded is not None:
+            return _Fetched(name, canonical, fingerprint, self._recorded.get(fingerprint))
+        # Of two calls that are the same, the second waits for the first's answer
         async with self._asking.setdefault(fingerprint, asyncio.Lock()):
-            return await self._answer(spec, parsed, canonical, fingerprint)
+            evidence = self._by_fingerprint.get(fingerprint) or self._unwritten.get(fingerprint)
+            if evidence is None:
+                answer = await self._query(spec, parsed, canonical, fingerprint)
+                if isinstance(answer, ToolResult):
+                    return answer
+                evidence = self._unwritten[fingerprint] = answer
+        return _Fetched(name, canonical, fingerprint, evidence)
 
-    async def _answer(
-        self, spec: ToolSpec, parsed: BaseModel, canonical: dict[str, Any], fingerprint: str
-    ) -> ToolResult:
-        name = spec.name
+    def _settle(self, fetched: _Fetched) -> ToolResult:
+        """Write what a call fetched, or say that the run already had it."""
+        fingerprint, evidence = fetched.fingerprint, fetched.evidence
+        self._unwritten.pop(fingerprint, None)
         if (prior := self._by_fingerprint.get(fingerprint)) is not None:
             fetched_by = self._earlier_attempt.get(fingerprint)
             if fetched_by is not None and fetched_by == self._tag()[1]:
                 del self._earlier_attempt[fingerprint]  # from now on it is a repeat, as before
                 return ToolResult(evidence=prior)
             return ToolResult(evidence=prior, duplicate=True)
-        if self._recorded is not None:
-            evidence = self._recorded.get(fingerprint)
-            if evidence is None:
-                raise EvidenceMiss(f"no recorded evidence for {name} {json.dumps(canonical)}")
-            return self._keep(evidence)
+        if evidence is None:
+            asked = f"{fetched.tool} {json.dumps(fetched.args)}"
+            raise EvidenceMiss(f"no recorded evidence for {asked}")
+        self._sink.append(evidence)
+        self._by_fingerprint[fingerprint] = evidence
+        self._ids.add(evidence.id)
+        return ToolResult(evidence=evidence)
 
+    async def _query(
+        self, spec: ToolSpec, parsed: BaseModel, canonical: dict[str, Any], fingerprint: str
+    ) -> Evidence | ToolResult:
+        name = spec.name
         started = time.perf_counter()
-        outcome = await self._run(spec, parsed)
-        if isinstance(outcome, ToolResult):
-            return outcome
-        summary = outcome
-
+        summary = await self._run(spec, parsed)
+        if isinstance(summary, ToolResult):
+            return summary
         tokens = approx_tokens(summary)
         if tokens > spec.token_cap:
             return ToolResult(
@@ -247,7 +286,7 @@ class ToolGateway:
                 "narrow the query (fewer series, a more specific selector)",
                 kind="too_large",
             )
-        evidence = Evidence(
+        return Evidence(
             id=f"ev-{fingerprint[:8]}",
             at=datetime.now(UTC),
             tool=name,
@@ -257,7 +296,6 @@ class ToolGateway:
             tokens=tokens,
             summary=summary,
         )
-        return self._keep(evidence)
 
     async def _run(self, spec: ToolSpec, parsed: Any) -> dict[str, Any] | ToolResult:
         result = await self._attempt(spec, parsed)
@@ -298,9 +336,3 @@ class ToolGateway:
                 # Full jitter: anywhere up to the exponential step, so retries don't line up
                 await self._sleep(random.uniform(0, self._backoff_s * 2**attempt))  # noqa: S311
         return failure
-
-    def _keep(self, evidence: Evidence) -> ToolResult:
-        self._sink.append(evidence)
-        self._by_fingerprint[evidence.fingerprint] = evidence
-        self._ids.add(evidence.id)
-        return ToolResult(evidence=evidence)

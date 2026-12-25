@@ -2686,7 +2686,7 @@ The M0 compatibility probe (2026-11-24) found that `langchain-mcp-adapters` 0.3.
   2. The marks are added after the request is hashed. Caching changes the price and not the answer, so recordings made without it still match.
   3. It is a profile setting (`prompt_caching`), off for the Companion profiles: their local gateway isn't the Claude API and wasn't checked for it.
   4. The API's `input_tokens` leaves out what the cache read or wrote. The token budget, the cost meter, traces and eval scores now add all of it up, so the token limit means what it did before.
-  5. Tool calls in one reply run at the same time and are answered in the order asked. Two identical calls are still one query and a repeat: the second waits for the first. A reply that also submits runs in order, as before. The Verifier re-runs cited queries side by side.
+  5. Tool calls in one reply run at the same time and are answered in the order asked. Two identical calls are still one query and a repeat: the second waits for the first. Evidence is written in the order asked, whichever answers first, because a resumed or replayed run depends on it. A reply that also submits runs in order, as before. The Verifier re-runs cited queries side by side.
   6. Reports are parsed again only when the file changes, and the run list reads only the top hypothesis of each diagnosis.
 - **Not measured:** no live call was made, so the saving is not a number yet. `cache_read_tokens` in `llm_calls` will show it.
 

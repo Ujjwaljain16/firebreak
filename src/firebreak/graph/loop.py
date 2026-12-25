@@ -20,7 +20,7 @@ from firebreak.harness.model_gateway import (
     ModelGateway,
     ToolParam,
 )
-from firebreak.harness.tool_gateway import ToolGateway, side_by_side
+from firebreak.harness.tool_gateway import ToolGateway, ToolResult
 
 
 class InvestigationError(Exception):
@@ -75,10 +75,10 @@ async def tool_loop[T](
     messages: list[MessageParam] = [user(opening)]
     nudged = rejected = False
 
-    async def look_up(use_id: str, name: str, payload: dict[str, Any]) -> dict[str, Any]:
-        if name not in usable:
-            return _result(use_id, f"tool {name!r} is not available to you", error=True)
-        outcome = await tools.call(name, payload)
+    def unusable(use_id: str, name: str) -> dict[str, Any]:
+        return _result(use_id, f"tool {name!r} is not available to you", error=True)
+
+    def answer(use_id: str, outcome: ToolResult) -> dict[str, Any]:
         if outcome.evidence is None:
             return _result(use_id, outcome.error or "failed", error=True)
         body = {"evidence_id": outcome.evidence.id, "summary": outcome.evidence.summary}
@@ -122,7 +122,12 @@ async def tool_loop[T](
 
         results: list[dict[str, Any]] = []
         if all(name != submit.name for _, name, _ in uses):
-            results = await side_by_side([look_up(*use) for use in uses])
+            calls = [(name, payload) for _, name, payload in uses if name in usable]
+            outcomes = iter(await tools.call_all(calls))
+            results = [
+                answer(use_id, next(outcomes)) if name in usable else unusable(use_id, name)
+                for use_id, name, _ in uses
+            ]
             uses = []
         for use_id, name, payload in uses:
             if name == submit.name:
@@ -134,7 +139,10 @@ async def tool_loop[T](
                 rejected = True
                 results.append(_result(use_id, verdict, error=True))
                 continue
-            results.append(await look_up(use_id, name, payload))
+            if name in usable:
+                results.append(answer(use_id, await tools.call(name, payload)))
+            else:
+                results.append(unusable(use_id, name))
 
         if step == max_steps - 2:
             results.append(

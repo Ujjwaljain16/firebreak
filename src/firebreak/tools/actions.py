@@ -8,7 +8,6 @@ import asyncio
 import json
 import os
 import shutil
-import subprocess
 import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
@@ -18,6 +17,7 @@ from typing import Any, Protocol
 import httpx
 
 from firebreak.domain.remediation import ProposedAction
+from firebreak.tools.commands import CommandFailed, run_command
 from firebreak.tools.deploys import template_version
 from firebreak.tools.telemetry import Backend
 
@@ -54,7 +54,14 @@ class Rollback:
         return self._deployer.running_version(action.target_service)
 
     def apply(self, action: ProposedAction) -> None:
-        self._deployer.deploy(action.target_service, action.params["to_version"])
+        service, params = action.target_service, action.params
+        now = self._deployer.running_version(service)
+        if now != params["from_version"]:
+            raise ActionError(
+                f"{service} is on {now!r}, not the {params['from_version']!r} this rollback was "
+                "approved for; nothing was changed"
+            )
+        self._deployer.deploy(service, params["to_version"])
 
     def landed(self, action: ProposedAction, before: str, now: str) -> bool:
         return now == action.params["to_version"]
@@ -86,10 +93,10 @@ type Runner = Callable[[Sequence[str]], str]
 
 
 def _run(argv: Sequence[str]) -> str:
-    done = subprocess.run(argv, capture_output=True, text=True, check=False)  # noqa: S603
-    if done.returncode != 0:
-        raise ActionError(f"{' '.join(argv[-3:])} failed: {done.stderr.strip()[-500:]}")
-    return done.stdout
+    try:
+        return run_command(argv)
+    except CommandFailed as exc:
+        raise ActionError(str(exc)) from exc
 
 
 class GymDeployer:

@@ -5,6 +5,8 @@ each time the run is claimed (after an approval, an expiry or a crash). It carri
 ledger, so calling it again never repeats a step.
 """
 
+import asyncio
+import time
 from typing import Any
 from urllib.parse import urlencode
 
@@ -318,3 +320,25 @@ async def test_in_the_gym_an_exhausted_service_is_restarted_once(
     assert outcome["status"] == "completed"
     assert restarts.restarted == ["payment"]
     assert gym.deploys == []
+
+
+async def test_a_slow_change_keeps_its_lease(queue: Engine) -> None:
+    class Slow(FakeGym):
+        def deploy(self, service: str, version: str) -> None:
+            time.sleep(0.8)  # a rollout that outlasts the lease
+            super().deploy(service, version)
+
+    gym = Slow()
+
+    async def execute(claimed: scheduler.Run) -> scheduler.Outcome:
+        return await _remediate(queue, claimed, _config(gym, FakeProm(gym)))
+
+    scheduler.enqueue(queue, ALERT, "single-agent")
+    worker = scheduler.Worker(queue, "w1", execute, lease_s=0.4, heartbeat_s=0.1)
+    working = asyncio.create_task(worker.run(until_empty=True))
+    takeovers = 0
+    while not working.done():
+        await asyncio.sleep(0.05)
+        takeovers += await asyncio.to_thread(scheduler.claim, queue, "w2") is not None
+    await working
+    assert (takeovers, gym.deploys) == (0, [("checkout", "1.4.0")])

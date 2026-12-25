@@ -12,6 +12,7 @@ ledger and a recovery check. It is called again each time the run is claimed, an
 from the ledger, so nothing is planned, asked or done twice.
 """
 
+import asyncio
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -283,7 +284,7 @@ async def _carry(
             target_service=action.target_service,
             environment=config.environment,
             diagnosis_status=diagnosis.status,
-            known_services=config.deployer.services(),
+            known_services=await asyncio.to_thread(config.deployer.services),
             # An undo is the one second action a run may take, and it's judged as the fix was
             executed_this_run=0,
             catalogue=catalogue,
@@ -330,7 +331,10 @@ async def _carry(
             why = f"approved, but nothing here can carry out {action.action_type}"
             return _end("escalated", diagnosis, why)
         events.add("action.executing", task=action.id, payload=dict(action.params))
-        entry = ledger.execute(engine, run.id, action.id, actuator)
+        # Off the event loop: a rollout takes minutes, and the heartbeat must keep the lease
+        entry = await asyncio.to_thread(
+            ledger.execute, engine, run.id, action.id, actuator, worker=run.lease_owner
+        )
         if entry.reconciled is not None:
             events.add("action.reconciled", task=action.id, payload=entry.reconciled.payload())
         kind = "action.succeeded" if entry.status == "succeeded" else "action.failed"

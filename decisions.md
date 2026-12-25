@@ -2625,3 +2625,12 @@ The M0 compatibility probe (2026-11-24) found that `langchain-mcp-adapters` 0.3.
   1. The index and `enqueue_once` count `resumable`, `waiting_approval` and `waiting_timer` as open too (`db.OPEN_RUN`). The migration lets the oldest of several open runs keep the group key, and the others go on ungrouped.
   2. A failed claim, finish or heartbeat is logged and tried again. It no longer ends the worker or silently stops the heartbeat.
 - **Evidence:** tests for a repeat during each parked state, a wake after a repeat, a failed claim, a failed heartbeat, and the migration on a database with duplicates. All fail on the old code.
+
+## D-155: a change runs off the event loop, under a lease, and only from the state it was approved for
+- **Context:** the ledger's `execute` blocked the worker's event loop. A rollout can take 300 s and the lease lasts 60 s, so no heartbeat was sent, another worker could take the run over mid-change, and the first worker's late result could overwrite the second's. Separately, a rollback approved as `1.5.0 → 1.4.0` went ahead even when the service had since moved to 1.5.1.
+- **Decision:**
+  1. `execute` runs in a thread, so the heartbeat keeps the lease.
+  2. Every move out of `approved` or `executing` is conditional on the action not having ended and on the worker still holding the lease. A worker without it gets `LeaseLost` before anything is changed.
+  3. A rollback reads the running version first and fails, changing nothing, unless it is the `from_version` that was approved. The run escalates.
+  4. `kubectl` and the gym's CLI share one runner (`tools/commands.py`) with a timeout. A missing program, a hang and a failure are all handled errors.
+- **Limits:** between the version check and the deploy there is still a moment in which someone else can deploy. Closing it needs a conditional update from the target itself.

@@ -6,7 +6,6 @@ replace?", so the `list_deploys` tool reads them all alike.
 
 import asyncio
 import json
-import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -14,6 +13,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from firebreak.tools.commands import CommandFailed, run_command
 from firebreak.tools.telemetry import DeployEvent, Logs, TelemetryError, Window, deploy_events
 
 
@@ -32,11 +32,15 @@ class LokiDeploys:
         return await deploy_events(self.loki, window, self.service_label)
 
 
+# A listing answers in seconds; the tool gateway gives up on it long before a rollout's timeout
+KUBECTL_TIMEOUT_S = 30.0
+
+
 def _kubectl(argv: Sequence[str]) -> str:
-    done = subprocess.run(argv, capture_output=True, text=True, check=False)  # noqa: S603
-    if done.returncode != 0:
-        raise TelemetryError(f"kubectl failed: {done.stderr.strip()[-300:]}", kind="unavailable")
-    return done.stdout
+    try:
+        return run_command(argv, KUBECTL_TIMEOUT_S)
+    except CommandFailed as exc:
+        raise TelemetryError(str(exc), kind="unavailable") from exc
 
 
 def _seconds(stamp: str) -> float:

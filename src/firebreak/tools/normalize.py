@@ -64,7 +64,9 @@ def summarize_series(
         values = [v for _, v in s.points]
         change = change_point(s.points, floor)
         row: dict[str, Any] = {
-            label: s.labels.get(label, ",".join(f"{k}={v}" for k, v in sorted(s.labels.items()))),
+            label: redact(
+                s.labels.get(label, ",".join(f"{k}={v}" for k, v in sorted(s.labels.items())))
+            ),
             "min": _num(min(values)),
             "max": _num(max(values)),
             "last": _num(values[-1]),
@@ -178,7 +180,7 @@ def _brief(span: Span) -> dict[str, Any]:
     attrs = {k: redact(str(span.attributes[k]))[:160] for k in _KEY_ATTRS if k in span.attributes}
     return {
         "service": span.service,
-        "name": span.name,
+        "name": redact(span.name)[:200],
         "duration_ms": _num(span.duration_ms),
         "error": span.error,
         **({"status_message": redact(span.status_message)[:200]} if span.status_message else {}),

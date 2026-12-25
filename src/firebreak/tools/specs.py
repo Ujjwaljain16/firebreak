@@ -11,6 +11,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from firebreak.security.redaction import redact
 from firebreak.tools.deploys import DeploySource, LokiDeploys
 from firebreak.tools.normalize import (
     summarize_deploys,
@@ -124,7 +125,7 @@ async def search_traces(ctx: ToolContext, args: SearchTraces) -> dict[str, Any]:
         "traces": [
             {
                 "trace_id": h.trace_id,
-                "root": f"{h.root_service} {h.root_name}".strip(),
+                "root": redact(f"{h.root_service} {h.root_name}".strip()),
                 "start": round(h.start),
                 "duration_ms": round(h.duration_ms, 1),
             }

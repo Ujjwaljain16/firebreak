@@ -1,3 +1,4 @@
+import json
 import random
 from dataclasses import replace
 from typing import Any
@@ -337,3 +338,9 @@ def test_range_samples_stay_inside_the_window_on_the_steps_grid() -> None:
     assert step_edges(Window(1001, 1999), 15) == (1005, 1995)
     assert step_edges(Window(1005, 1995), 15) == (1005, 1995)
     assert step_edges(Window(1001, 1004), 15) is None  # no multiple of the step inside
+
+
+async def test_secrets_in_names_and_labels_are_redacted() -> None:
+    row = summarize_series([Series({"dsn": "password=hunter2"}, [(0, 1.0)])], "service_name")
+    trace = summarize_trace([replace(_span("a", None, "web", 0, 10), name="GET /?api_key=hunter2")])
+    assert "hunter2" not in json.dumps([row, trace])

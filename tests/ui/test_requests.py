@@ -86,3 +86,20 @@ def test_every_agent_can_be_filtered_and_the_adaptive_one_has_a_graph(
     run_id = seed.queued(queue, agent="adaptive")
     page.goto(f"/#/runs/{run_id}/graph")
     expect(page.locator("#graph g.node")).to_have_count(7)  # five nodes, start and end
+
+
+def test_a_page_asked_for_twice_shows_the_second_answer(page: Page) -> None:
+    held: list[Route] = []
+    page.route("**/v1/runs?limit=60", lambda route: held.append(route))
+    page.goto("/#/demo")  # leaves the overview, so the next two are the only ones asked for
+    page.goto("/#/overview")
+    expect(page.locator("#detail .skeleton").first).to_be_visible()
+    page.wait_for_timeout(200)
+    first = list(held)
+    page.route("**/v1/approvals*", lambda route: route.fulfill(status=500, body="down"))
+    page.goto("/#/")
+    expect(page.locator("#detail .error")).to_be_visible()
+    for route in first:
+        route.fulfill(json={"runs": []})
+    page.wait_for_timeout(200)
+    expect(page.locator("#detail .error")).to_be_visible()

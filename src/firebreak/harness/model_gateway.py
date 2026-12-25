@@ -57,6 +57,10 @@ class ModelCallError(ModelGatewayError):
         self.retryable = retryable
 
 
+class PromptTooLong(ModelCallError):
+    pass
+
+
 class ModelRefusal(ModelGatewayError):
     def __init__(self, category: str | None) -> None:
         super().__init__(f"model refused (category: {category})")
@@ -65,6 +69,11 @@ class ModelRefusal(ModelGatewayError):
 
 class StructuredOutputError(ModelGatewayError):
     pass
+
+
+# This request got no answer, though the next one might. Any other failed call (an outage, a
+# wrong key, an unknown model) would fail the next one too, so the run stops on it
+NO_ANSWER = (ModelRefusal, StructuredOutputError, PromptTooLong)
 
 
 # Configuration --------------------------------------------------------------------------------
@@ -396,6 +405,10 @@ class ModelGateway:
         except (anthropic.APIConnectionError, anthropic.RateLimitError) as exc:
             raise ModelCallError(f"{type(exc).__name__}: {exc}", retryable=True) from exc
         except anthropic.APIStatusError as exc:
+            if exc.status_code == 413 or "prompt is too long" in exc.message:
+                raise PromptTooLong(
+                    f"HTTP {exc.status_code}: {exc.message}", retryable=False
+                ) from exc
             retryable = exc.status_code >= 500
             raise ModelCallError(f"HTTP {exc.status_code}: {exc.message}", retryable) from exc
 

@@ -2655,3 +2655,10 @@ The M0 compatibility probe (2026-11-24) found that `langchain-mcp-adapters` 0.3.
   2. A `resolved` notification gets 202 with no run (`run_id: null`). There is nothing left to investigate, and it used to start a run.
   3. The bearer token is checked before the body is read. A body over 1 MB gets 413 while it is still arriving.
   4. Credentials are compared as bytes, since `compare_digest` raises on non-ASCII text (a 500 instead of a 401).
+
+## D-159: what happens when the model gives no answer
+- **Context:** only a spent budget was handled. A refusal, a prompt that was too long or an overloaded API raised through the graph and ended the run as `failed`, with whatever the team had found lost. The SDK's own two retries cover seconds, not an outage.
+- **Decision:**
+  1. **No answer to this request** (refusal, malformed structured output, prompt too long): it stays with the agent that asked. An investigator is `failed` and the team goes on, the Verifier says `insufficient`, and the Lead or the single agent escalates.
+  2. **Temporary** (connection, 429, 5xx): the run is put back (`run.put_back`) and tried again after 1 minute, then 4, within its three attempts. It resumes from its checkpoint, so nothing already answered is paid for twice.
+  3. **Anything else** (a wrong key, an unknown model) fails the run, as before. Turning it into an escalation would let an evaluation with a bad key count as wrong answers.

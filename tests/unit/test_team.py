@@ -411,3 +411,34 @@ async def test_with_loki_down_the_team_finishes_on_the_other_signals(tmp_path: P
     statuses = {r.signal: r.status for r in final["results"]}
     assert statuses == {"metrics": "answered", "logs": "inconclusive"}
     assert final["diagnosis"].top_services(1) == ["payment"]
+
+
+REFUSED = calls() | {"stop_reason": "refusal"}
+
+
+async def test_a_refused_investigator_is_failed_and_the_team_goes_on(tmp_path: Path) -> None:
+    server = RoleServer(
+        lead=[
+            _decide("investigate", questions=QUESTIONS),
+            lambda b: _decide(
+                "verify", [_hyp("payment", "dependency_latency", 0.8, _cited(b, "metrics"))]
+            ),
+        ],
+        metrics=_investigate("query_metrics"),
+        logs=[REFUSED],
+        verifier=[REFUSED] * 4,
+    )
+    server.scripts["lead"] += [_decide("escalate")]
+    final, _ = await _run(server, tmp_path)
+    assert {r.signal: r.status for r in final["results"]} == {
+        "metrics": "answered",
+        "logs": "failed",
+    }
+    assert [v.status for v in final["verdicts"]] == ["insufficient"]
+
+
+async def test_a_refused_lead_escalates_with_what_was_found(tmp_path: Path) -> None:
+    server = RoleServer(lead=[REFUSED])
+    final, _ = await _run(server, tmp_path)
+    assert "refused" in final["escalation"]
+    assert final["diagnosis"].status == "inconclusive"

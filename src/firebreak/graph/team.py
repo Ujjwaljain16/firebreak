@@ -35,7 +35,7 @@ from firebreak.graph.state import owned, upsert_by_id
 from firebreak.graph.verifier import verdict_id, verify
 from firebreak.harness.budget import Budget
 from firebreak.harness.context import BOARD, FINDINGS, Briefing, Fitted, Focus, keep, tokens
-from firebreak.harness.model_gateway import BudgetExceeded, ModelGateway
+from firebreak.harness.model_gateway import NO_ANSWER, BudgetExceeded, ModelGateway
 from firebreak.harness.tool_gateway import ToolGateway
 from firebreak.telemetry.tracing import span
 
@@ -248,7 +248,7 @@ def build(
                 tool_name="decide",
                 tool_description="Record this round's hypotheses, questions and next step.",
             )
-        except BudgetExceeded as exc:
+        except (BudgetExceeded, *NO_ANSWER) as exc:
             return {"round": round_, "next": "escalate", "escalation": str(exc)}
         hypotheses = _ranked(decision.hypotheses)
         asked = {t.id for t in state.get("asked", [])}

@@ -11,7 +11,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from firebreak.domain.investigation import Finding, InvestigationTask, Signal
-from firebreak.graph.loop import InvestigationError, Submit, tool_loop
+from firebreak.graph.loop import InvestigationError, NoAnswer, Submit, tool_loop
 from firebreak.harness.model_gateway import ModelGateway
 from firebreak.harness.tool_gateway import ToolGateway
 
@@ -124,7 +124,8 @@ async def run_investigator(
     *,
     max_steps: int = MAX_STEPS,
 ) -> InvestigatorResult:
-    """Answer one task. Running out of steps or repairs is `inconclusive`, never a guess."""
+    """Answer one task. Running out of steps or repairs is `inconclusive`, never a guess, and
+    a model that wouldn't answer is `failed`. Either way the Lead goes on with the others."""
     services = f" Focus on: {', '.join(task.services)}." if task.services else ""
     try:
         return await tool_loop(
@@ -138,6 +139,7 @@ async def run_investigator(
             allowed=SIGNAL_TOOLS[task.signal],
         )
     except InvestigationError as exc:
+        status = "failed" if isinstance(exc, NoAnswer) else "inconclusive"
         return InvestigatorResult(
-            task_id=task.id, signal=task.signal, status="inconclusive", notes=str(exc)
+            task_id=task.id, signal=task.signal, status=status, notes=str(exc)
         )

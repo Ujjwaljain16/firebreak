@@ -24,6 +24,7 @@ LEASE_S = 60.0
 HEARTBEAT_S = 20.0
 # A run whose worker keeps dying is given up: retrying it forever would spend without end
 MAX_ATTEMPTS = 3
+RETRY_S = 60.0  # before the second attempt; four times as long before each one after
 
 type Terminal = Literal["completed", "escalated", "cancelled", "failed"]
 type Waiting = Literal["waiting_approval", "waiting_timer"]
@@ -167,13 +168,15 @@ def finish(
     diagnosis: Mapping[str, Any] | None = None,
     terminal_reason: str | None = None,
 ) -> bool:
-    """Record the end of a run. Refused (False) unless `worker` still holds the lease."""
+    """Record the end of a run. Refused (False) unless `worker` still holds the lease. With no
+    `diagnosis`, one stored when the run was parked stays."""
+    kept = {} if diagnosis is None else {"diagnosis": diagnosis}
     statement = (
         update(db.runs)
         .where(_owned(run_id, worker))
         .values(
             status=status,
-            diagnosis=diagnosis,
+            **kept,
             terminal_reason=terminal_reason,
             lease_owner=None,
             lease_expires_at=None,
@@ -194,11 +197,13 @@ def park(
     *,
     wake_at: datetime,
     status: Waiting = "waiting_approval",
+    diagnosis: Mapping[str, Any] | None = None,
 ) -> bool:
     """Set a run aside to wait, for a person or for time to pass: the worker lets go, and the
     run is claimed again once someone decides (`resumable`) or when `wake_at` passes. If they
     decided before the worker got here, it is `resumable` at once. Waiting isn't a crash, so
     the attempt count starts over."""
+    kept = {} if diagnosis is None else {"diagnosis": diagnosis}
     a = db.approvals
     asked = select(a.c.id).where(a.c.run_id == run_id)
     decided = asked.exists() & ~asked.where(a.c.status == "pending").exists()
@@ -212,6 +217,7 @@ def park(
                 else status
             ),
             wake_at=wake_at,
+            **kept,
             lease_owner=None,
             lease_expires_at=None,
             attempts=0,
@@ -220,6 +226,24 @@ def park(
     with engine.begin() as conn:
         db.lock_run(conn, run_id)  # a decision takes the same lock, so neither misses the other
         return conn.execute(statement).rowcount == 1
+
+
+def put_back(engine: Engine, run_id: str, worker: str, *, wait_s: float, reason: str) -> bool:
+    """Let go of a run that hit something temporary, to be tried again after `wait_s`. Unlike
+    parking, this counts as an attempt."""
+    wake_at = text("now() + make_interval(secs => :wait_s)").bindparams(wait_s=wait_s)
+    statement = (
+        update(db.runs)
+        .where(_owned(run_id, worker))
+        .values(status="waiting_timer", wake_at=wake_at, lease_owner=None, lease_expires_at=None)
+    )
+    with engine.begin() as conn:
+        if conn.execute(statement).rowcount != 1:
+            return False
+        run_events.append(
+            conn, run_id, "run.put_back", payload={"reason": reason, "retry_in_s": wait_s}
+        )
+        return True
 
 
 def request_cancel(engine: Engine, run_id: str) -> bool:
@@ -281,7 +305,9 @@ type Execute = Callable[[Run], Awaitable[Outcome]]
 class Worker:
     """Claims runs one at a time and executes each under a heartbeated lease.
 
-    An exception from `execute` ends the run as `failed`, with the error as its reason.
+    An exception from `execute` ends the run as `failed`, with the error as its reason. One
+    marked `retryable` (the model API is down or rate limited) puts the run back first, until
+    its attempts run out.
     """
 
     def __init__(
@@ -294,6 +320,7 @@ class Worker:
         heartbeat_s: float = HEARTBEAT_S,
         idle_s: float = 1.0,
         max_attempts: int = MAX_ATTEMPTS,
+        retry_s: float = RETRY_S,
     ) -> None:
         self._engine = engine
         self.name = name
@@ -302,6 +329,7 @@ class Worker:
         self._heartbeat_s = heartbeat_s
         self._idle_s = idle_s
         self._max_attempts = max_attempts
+        self._retry_s = retry_s
 
     async def _heartbeat(self, run_id: str, lost: asyncio.Event) -> None:
         while not lost.is_set():
@@ -328,7 +356,14 @@ class Worker:
         try:
             outcome = await self._execute(run)
         except Exception as exc:
-            outcome = Outcome(status="failed", terminal_reason=f"{type(exc).__name__}: {exc}")
+            reason = f"{type(exc).__name__}: {exc}"
+            if getattr(exc, "retryable", False) and run.attempts < self._max_attempts:
+                wait_s = self._retry_s * 4 ** (run.attempts - 1)
+                log.warning("%s will be tried again in %.0f s: %s", run.id, wait_s, reason)
+                put_back(self._engine, run.id, self.name, wait_s=wait_s, reason=reason)
+                return
+            log.exception("%s failed", run.id)
+            outcome = Outcome(status="failed", terminal_reason=reason)
         finally:
             heartbeat.cancel()
         # A run whose lease was lost belongs to another worker now; both writes refuse it
@@ -337,7 +372,14 @@ class Worker:
             wake_at = outcome.get("wake_at")
             if wake_at is None:
                 raise ValueError(f"a run that is {status} needs a wake_at")
-            if park(self._engine, run.id, self.name, wake_at=wake_at, status=status):
+            if park(
+                self._engine,
+                run.id,
+                self.name,
+                wake_at=wake_at,
+                status=status,
+                diagnosis=outcome.get("diagnosis"),
+            ):
                 metrics.RUNS.labels(status).inc()
             return
         if finish(

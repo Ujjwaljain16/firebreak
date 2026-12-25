@@ -13,12 +13,22 @@ from typing import Any, cast
 
 from firebreak.domain.records import Tier
 from firebreak.graph import spotlight
-from firebreak.harness.model_gateway import BudgetExceeded, MessageParam, ModelGateway, ToolParam
+from firebreak.harness.model_gateway import (
+    NO_ANSWER,
+    BudgetExceeded,
+    MessageParam,
+    ModelGateway,
+    ToolParam,
+)
 from firebreak.harness.tool_gateway import ToolGateway
 
 
 class InvestigationError(Exception):
     """An agent's loop ended without an acceptable submission."""
+
+
+class NoAnswer(InvestigationError):
+    """The model refused the request, or couldn't take one this long."""
 
 
 class OutOfSteps(InvestigationError):
@@ -77,6 +87,8 @@ async def tool_loop[T](
             )
         except BudgetExceeded as exc:
             raise InvestigationError(str(exc)) from exc
+        except NO_ANSWER as exc:
+            raise NoAnswer(str(exc)) from exc
         content: list[dict[str, Any]] = []
         uses: list[tuple[str, str, dict[str, Any]]] = []
         for block in reply.content:

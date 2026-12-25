@@ -11,6 +11,7 @@ from hypothesis import strategies as st
 from sqlalchemy import Engine, delete, text, update
 
 from firebreak.harness import db, scheduler
+from firebreak.harness.run_events import RunEvents
 from firebreak.harness.scheduler import Outcome, Run, Worker
 
 pytestmark = pytest.mark.db
@@ -215,3 +216,41 @@ async def test_a_heartbeat_survives_a_failed_renewal(
     await Worker(queue, "w1", execute, heartbeat_s=0.05).run(until_empty=True)
     assert beats > 2
     assert scheduler.get(queue, run_id).status == "completed"
+
+
+class Busy(Exception):
+    retryable = True
+
+
+async def test_a_temporary_error_puts_the_run_back_until_its_attempts_run_out(
+    queue: Engine,
+) -> None:
+    run_id = scheduler.enqueue(queue, ALERT, "single-agent")
+    tries = 0
+
+    async def execute(run: scheduler.Run) -> scheduler.Outcome:
+        nonlocal tries
+        tries += 1
+        raise Busy("overloaded")
+
+    worker = Worker(queue, "w1", execute, max_attempts=2, retry_s=60)
+    await worker.run(until_empty=True)
+    waiting = scheduler.get(queue, run_id)
+    assert (tries, waiting.status) == (1, "waiting_timer")  # not claimed again before its time
+    with queue.begin() as conn:
+        conn.execute(update(db.runs).values(wake_at=text("now() - interval '1 second'")))
+    await worker.run(until_empty=True)
+    ended = scheduler.get(queue, run_id)
+    assert (tries, ended.status, ended.terminal_reason) == (2, "failed", "Busy: overloaded")
+    kinds = [e.kind for e in RunEvents(queue, run_id).read()]
+    assert kinds == ["run.put_back", "run.finished"]
+
+
+async def test_an_ordinary_error_is_not_tried_again(queue: Engine) -> None:
+    run_id = scheduler.enqueue(queue, ALERT, "single-agent")
+
+    async def execute(run: scheduler.Run) -> scheduler.Outcome:
+        raise RuntimeError("bug")
+
+    await Worker(queue, "w1", execute).run(until_empty=True)
+    assert scheduler.get(queue, run_id).status == "failed"

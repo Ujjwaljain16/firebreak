@@ -31,6 +31,16 @@ class LlmCall(BaseModel):
     cost_usd: float | None
     latency_ms: int
 
+    @property
+    def tokens(self) -> int:
+        """All the tokens of the call. `input_tokens` counts only what the cache didn't handle."""
+        return (
+            self.input_tokens
+            + self.cache_read_tokens
+            + self.cache_write_tokens
+            + self.output_tokens
+        )
+
 
 class Evidence(BaseModel):
     """One tool result a diagnosis can cite. Only the tool gateway creates these (D-013)."""

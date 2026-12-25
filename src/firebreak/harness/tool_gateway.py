@@ -15,12 +15,12 @@ import hashlib
 import json
 import random
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from firebreak.domain.records import Evidence
 from firebreak.harness.records import Tag, untagged
@@ -29,6 +29,16 @@ from firebreak.telemetry.tracing import span
 from firebreak.tools.normalize import approx_tokens
 from firebreak.tools.specs import ToolContext, ToolSpec
 from firebreak.tools.telemetry import TelemetryError
+
+
+async def side_by_side[T](calls: Sequence[Coroutine[Any, Any, T]]) -> list[T]:
+    """Run them at the same time; answers in the order asked. If one raises, the rest stop."""
+    tasks = [asyncio.ensure_future(call) for call in calls]
+    try:
+        return await asyncio.gather(*tasks)
+    finally:
+        for task in tasks:
+            task.cancel()
 
 
 class EvidenceSink(Protocol):
@@ -122,6 +132,7 @@ class ToolGateway:
         self._sleep = sleep
         self._breakers = {s.backend: Breaker(clock) for s in specs}
         self._down: set[str] = set()
+        self._asking: dict[str, asyncio.Lock] = {}
 
     def tool_params(self) -> list[dict[str, Any]]:
         """Tool definitions in the shape the Messages API takes."""
@@ -203,6 +214,14 @@ class ToolGateway:
         fingerprint = hashlib.sha256(
             json.dumps({"tool": name, "args": canonical}, sort_keys=True).encode()
         ).hexdigest()
+        # Calls run side by side; of two that are the same, the second waits for the first's answer
+        async with self._asking.setdefault(fingerprint, asyncio.Lock()):
+            return await self._answer(spec, parsed, canonical, fingerprint)
+
+    async def _answer(
+        self, spec: ToolSpec, parsed: BaseModel, canonical: dict[str, Any], fingerprint: str
+    ) -> ToolResult:
+        name = spec.name
         if (prior := self._by_fingerprint.get(fingerprint)) is not None:
             fetched_by = self._earlier_attempt.get(fingerprint)
             if fetched_by is not None and fetched_by == self._tag()[1]:

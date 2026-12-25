@@ -16,8 +16,8 @@ cache_read = 0.10
 cache_write = 2.50
 
 [models.claude-haiku-5-5]
-# Input/output are for prompts up to 100K tokens. The cache prices are NOT from a source: they
-# assume 0.1x / 1.25x of input. Verify on the pricing page before relying on Haiku costs.
+# For prompts up to 100K tokens; a longer one costs five times as much, which isn't modelled.
+# Checked against the prompt caching page on 2026-12-25.
 input = 0.10
 output = 0.50
 cache_read = 0.01

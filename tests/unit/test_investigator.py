@@ -1,3 +1,4 @@
+import asyncio
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -96,6 +97,32 @@ async def test_investigates_then_submits_a_cited_diagnosis(tmp_path: Path) -> No
     assert {t["name"] for t in first["tools"]} == {"lookup", SUBMIT}
     (result,) = tool_results(server.bodies[1])
     assert json.loads(result["content"])["summary"] == {"service": "payment", "p95_s": 1.2}
+
+
+async def test_the_tools_of_one_reply_run_side_by_side_and_answer_in_order(tmp_path: Path) -> None:
+    both_asked = asyncio.Barrier(2)
+
+    async def meet(ctx: ToolContext, args: LookupArgs) -> dict[str, Any]:
+        await both_asked.wait()  # one at a time, neither call would ever finish
+        return {"service": args.service}
+
+    spec = ToolSpec("lookup", "Look up a service.", LookupArgs, meet, token_cap=200)
+    ctx = ToolContext(None, None, None, Window(1000, 2000), 1500)  # type: ignore[arg-type]
+    sink = JsonlSink[Evidence](tmp_path / "evidence.jsonl")
+    tools = ToolGateway([spec], ctx, sink, timeout_s=2, attempts=1)
+    asked = calls(
+        tool_use("lookup", {"service": "payment"}, "toolu_1"),
+        tool_use("nope", {}, "toolu_2"),
+        tool_use("lookup", {"service": "cart"}, "toolu_3"),
+    )
+    server = Server(asked, _submit_cited)
+    await investigate(ALERT, gateway(server, tmp_path), tools)
+
+    first, unknown, last = tool_results(server.bodies[1])
+    assert [r["tool_use_id"] for r in (first, unknown, last)] == ["toolu_1", "toolu_2", "toolu_3"]
+    assert json.loads(first["content"])["summary"] == {"service": "payment"}
+    assert unknown["is_error"]
+    assert json.loads(last["content"])["summary"] == {"service": "cart"}
 
 
 async def test_an_invented_citation_gets_one_repair(tmp_path: Path) -> None:

@@ -19,7 +19,7 @@ from firebreak.domain.investigation import Finding, Verdict
 from firebreak.graph import spotlight
 from firebreak.graph.loop import InvestigationError, Submit, tool_loop
 from firebreak.harness.model_gateway import ModelGateway
-from firebreak.harness.tool_gateway import ToolGateway
+from firebreak.harness.tool_gateway import ToolGateway, side_by_side
 
 SUBMIT = "submit_verdict"
 MAX_STEPS = 6
@@ -97,8 +97,8 @@ async def verify(
     if not hypothesis.evidence_ids:
         return _verdict(hypothesis, round_, "refuted", ["the hypothesis cites no evidence"])
     problems: list[str] = []
-    for evidence_id in cited:
-        outcome = await tools.replay(evidence_id)
+    outcomes = await side_by_side([tools.replay(evidence_id) for evidence_id in cited])
+    for evidence_id, outcome in zip(cited, outcomes, strict=True):
         if outcome == "missing":
             problems.append(f"{evidence_id} does not exist")
         elif outcome == "mismatch":

@@ -182,7 +182,11 @@ def load_run(run_dir: Path, agent: str | None = None) -> RunScore:
         evidence_valid=check_citations(diagnosis, {e["id"] for e in evidence}),
         tool_ms=tuple(int(e["latency_ms"]) for e in evidence if "latency_ms" in e),
         model_calls=len(calls),
-        input_tokens=sum(int(c.get("input_tokens", 0)) for c in calls),
+        input_tokens=sum(
+            int(c.get(k, 0))
+            for c in calls
+            for k in ("input_tokens", "cache_read_tokens", "cache_write_tokens")
+        ),
         output_tokens=sum(int(c.get("output_tokens", 0)) for c in calls),
         cost_usd=(
             sum(float(c["cost_usd"]) for c in metered)

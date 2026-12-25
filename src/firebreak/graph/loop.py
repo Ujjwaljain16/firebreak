@@ -20,7 +20,7 @@ from firebreak.harness.model_gateway import (
     ModelGateway,
     ToolParam,
 )
-from firebreak.harness.tool_gateway import ToolGateway
+from firebreak.harness.tool_gateway import ToolGateway, side_by_side
 
 
 class InvestigationError(Exception):
@@ -75,6 +75,17 @@ async def tool_loop[T](
     messages: list[MessageParam] = [user(opening)]
     nudged = rejected = False
 
+    async def look_up(use_id: str, name: str, payload: dict[str, Any]) -> dict[str, Any]:
+        if name not in usable:
+            return _result(use_id, f"tool {name!r} is not available to you", error=True)
+        outcome = await tools.call(name, payload)
+        if outcome.evidence is None:
+            return _result(use_id, outcome.error or "failed", error=True)
+        body = {"evidence_id": outcome.evidence.id, "summary": outcome.evidence.summary}
+        if outcome.duplicate:
+            body["note"] = "same call as before; this is the evidence already gathered"
+        return _result(use_id, spotlight.data(json.dumps(body, separators=(",", ":"))))
+
     for step in range(max_steps):
         try:
             reply = await model.create(
@@ -84,6 +95,7 @@ async def tool_loop[T](
                 messages=messages,
                 tools=tool_params,
                 max_tokens=4000,
+                continues=step + 1 < max_steps,
             )
         except BudgetExceeded as exc:
             raise InvestigationError(str(exc)) from exc
@@ -109,6 +121,9 @@ async def tool_loop[T](
             continue
 
         results: list[dict[str, Any]] = []
+        if all(name != submit.name for _, name, _ in uses):
+            results = await side_by_side([look_up(*use) for use in uses])
+            uses = []
         for use_id, name, payload in uses:
             if name == submit.name:
                 verdict = submit.accept(payload)
@@ -119,19 +134,7 @@ async def tool_loop[T](
                 rejected = True
                 results.append(_result(use_id, verdict, error=True))
                 continue
-            if name not in usable:
-                results.append(
-                    _result(use_id, f"tool {name!r} is not available to you", error=True)
-                )
-                continue
-            outcome = await tools.call(name, payload)
-            if outcome.evidence is None:
-                results.append(_result(use_id, outcome.error or "failed", error=True))
-                continue
-            body = {"evidence_id": outcome.evidence.id, "summary": outcome.evidence.summary}
-            if outcome.duplicate:
-                body["note"] = "same call as before; this is the evidence already gathered"
-            results.append(_result(use_id, spotlight.data(json.dumps(body, separators=(",", ":")))))
+            results.append(await look_up(use_id, name, payload))
 
         if step == max_steps - 2:
             results.append(

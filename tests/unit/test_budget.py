@@ -94,3 +94,13 @@ def test_a_resumed_run_does_not_get_its_time_back() -> None:
     budget = Budget(Sink(), Limits(max_seconds=100), spent_s=100)
     assert "time budget spent" in (budget.exhausted() or "")
     assert Budget(Sink(), Limits(max_seconds=100), spent_s=50).exhausted() is None
+
+
+def test_tokens_the_cache_handled_count_towards_the_budget() -> None:
+    cached = _call(10).model_copy(
+        update={"cache_read_tokens": 700, "cache_write_tokens": 200, "output_tokens": 5}
+    )
+    budget = Budget(Sink(), Limits(max_tokens=1_000), prior=[(cached, None)])
+    assert budget.tokens == 915
+    budget.append(cached)
+    assert budget.exhausted() == "token budget spent (1,830/1,000)"

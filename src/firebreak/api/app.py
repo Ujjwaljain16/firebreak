@@ -85,8 +85,6 @@ def _summary(row: Any) -> dict[str, Any]:
     alerts = alerting.alerts(row.alert)
     notes: dict[str, Any] = (alerts[0].get("annotations") if alerts else None) or {}
     labels = alerting.first_labels(row.alert)
-    diagnosis: dict[str, Any] = row.diagnosis or {}
-    hypotheses: list[dict[str, Any]] = diagnosis.get("hypotheses") or []
     return {
         "id": row.id,
         "status": row.status,
@@ -96,7 +94,7 @@ def _summary(row: Any) -> dict[str, Any]:
         # The alert's own label; Firebreak doesn't grade incidents itself
         "severity": labels.get("severity"),
         "summary": notes.get("summary"),
-        "top": hypotheses[0] if hypotheses else None,
+        "top": row.top,
         "approval_pending": bool(row.approval_pending),
         "created_at": row.created_at.isoformat(),
         "finished_at": row.finished_at.isoformat() if row.finished_at else None,
@@ -220,7 +218,10 @@ def create_app(
         c = db.llm_calls.c
         used = func.coalesce(
             func.sum(
-                c.record["input_tokens"].as_integer() + c.record["output_tokens"].as_integer()
+                c.record["input_tokens"].as_integer()
+                + func.coalesce(c.record["cache_read_tokens"].as_integer(), 0)
+                + func.coalesce(c.record["cache_write_tokens"].as_integer(), 0)
+                + c.record["output_tokens"].as_integer()
             ),
             0,
         )
@@ -310,7 +311,7 @@ def create_app(
                 runs.c.status,
                 runs.c.agent,
                 runs.c.alert,
-                runs.c.diagnosis,
+                runs.c.diagnosis[("hypotheses", "0")].label("top"),
                 runs.c.created_at,
                 runs.c.finished_at,
                 pending.label("approval_pending"),

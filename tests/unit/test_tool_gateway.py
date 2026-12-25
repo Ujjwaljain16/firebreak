@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from firebreak.domain.records import Evidence
 from firebreak.harness.records import JsonlSink
-from firebreak.harness.tool_gateway import ToolGateway
+from firebreak.harness.tool_gateway import ToolGateway, side_by_side
 from firebreak.tools.specs import READ_TOOLS, ToolContext, ToolSpec
 from firebreak.tools.telemetry import Loki, Prometheus, Tempo, Window
 
@@ -232,3 +232,33 @@ async def test_it_remembers_which_backends_are_still_down(tmp_path: Path) -> Non
     status["code"] = 200  # back: it no longer counts as down
     await gateway.call("query_metrics", {"promql": "up"})
     assert gateway.unavailable() == ()
+
+
+async def test_the_same_call_made_twice_at_once_is_one_query_and_a_repeat(tmp_path: Path) -> None:
+    recorder = Recorder(delay_s=0.02)
+    gateway, sink = _gateway(tmp_path, recorder)
+    first, second = await side_by_side([gateway.call("echo", {"text": "hi"}) for _ in range(2)])
+    assert recorder.calls == ["hi"]
+    assert [first.duplicate, second.duplicate] == [False, True]
+    assert first.evidence == second.evidence
+    assert len(sink.read(Evidence)) == 1
+
+
+async def test_side_by_side_stops_the_rest_when_one_raises() -> None:
+    stopped: list[str] = []
+
+    async def slow() -> None:
+        try:
+            await asyncio.sleep(5)
+        except asyncio.CancelledError:
+            stopped.append("slow")
+            raise
+
+    async def broken() -> None:
+        await asyncio.sleep(0)
+        raise LookupError("broken")
+
+    with pytest.raises(LookupError):
+        await side_by_side([slow(), broken()])
+    await asyncio.sleep(0)
+    assert stopped == ["slow"]

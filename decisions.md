@@ -2679,3 +2679,13 @@ The M0 compatibility probe (2026-11-24) found that `langchain-mcp-adapters` 0.3.
   3. With spotlighting on, what the agents pass on is marked too: the hypothesis, findings and evidence the Verifier opens with, and the board, findings and verdicts in the Lead's brief. A planted instruction could arrive there in an agent's own words. It stays off by default (D-151), and with it off no prompt changes.
   4. `list_deploys` uses Loki's circuit breaker only when the deploys come from Loki. When one of several sources is down, the others still answer and the missing one is named in the result.
 - **Left as it is:** GitHub deploys carry commit SHAs, which the Planner refuses as versions, so it proposes no rollback for them. Rolling back to a SHA needs a mapping to what the target can run.
+
+## D-162: prompts are cached, tools of one reply run side by side
+- **Decision:**
+  1. On the `anthropic` profile the system prompt carries a cache mark, which covers the tools in front of it, so the runs and steps of a role share it. An agent's loop also caches its conversation, because the next step sends it again with more after it. One-off calls (`structured`) and a loop's last step don't: a cache write costs 1.25x plain input and nothing would read it.
+  2. The marks are added after the request is hashed. Caching changes the price and not the answer, so recordings made without it still match.
+  3. It is a profile setting (`prompt_caching`), off for the Companion profiles: their local gateway isn't the Claude API and wasn't checked for it.
+  4. The API's `input_tokens` leaves out what the cache read or wrote. The token budget, the cost meter, traces and eval scores now add all of it up, so the token limit means what it did before.
+  5. Tool calls in one reply run at the same time and are answered in the order asked. Two identical calls are still one query and a repeat: the second waits for the first. A reply that also submits runs in order, as before. The Verifier re-runs cited queries side by side.
+  6. Reports are parsed again only when the file changes, and the run list reads only the top hypothesis of each diagnosis.
+- **Not measured:** no live call was made, so the saving is not a number yet. `cache_read_tokens` in `llm_calls` will show it.

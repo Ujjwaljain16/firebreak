@@ -22,7 +22,7 @@ from firebreak.harness.policy import Environment
 from firebreak.harness.remediation import Remediation, remediate
 from firebreak.harness.run_events import RunEvents
 from firebreak.tools.actions import Rollback
-from tests.unit.durable import Crash, replay, start
+from tests.unit.durable import Crash, expected, replay, start
 
 pytestmark = pytest.mark.db
 
@@ -242,6 +242,22 @@ async def test_the_executor_hands_a_finished_investigation_to_remediation(
     assert gym.deploys == []
     kinds = [e.kind for e in RunEvents(queue, run.id).read()]
     assert kinds[-2:] == ["remediation.none", "run.finished"]
+
+
+async def test_a_fix_that_crashes_does_not_lose_the_diagnosis(
+    queue: Engine, checkpointer: AsyncPostgresSaver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def crashes(*_: object) -> None:
+        raise ConnectionError("the database went away")
+
+    monkeypatch.setattr("firebreak.api.worker.remediate", crashes)
+    run = await start(queue, "single-agent")
+    gym = FakeGym()
+    config = _config(gym, FakeProm(gym))
+    outcome = await RunExecutor(queue, checkpointer, replay("single-agent"), remediation=config)(
+        run
+    )
+    assert (outcome["status"], outcome.get("diagnosis")) == ("failed", expected("single-agent"))
 
 
 async def test_a_run_that_parks_for_approval_logs_it_and_does_not_fail(

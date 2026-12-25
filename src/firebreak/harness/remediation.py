@@ -16,10 +16,11 @@ import asyncio
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any, Protocol
 from urllib.parse import parse_qs, urlsplit
 
+import httpx
 from sqlalchemy import Engine
 
 from firebreak.domain import alert as alerting
@@ -28,9 +29,9 @@ from firebreak.domain.remediation import NoSafeAction, ProposedAction
 from firebreak.harness import ledger, policy
 from firebreak.harness.policy import Environment
 from firebreak.harness.run_events import RunEvents
-from firebreak.harness.scheduler import Outcome, Run, Terminal
+from firebreak.harness.scheduler import Outcome, Run, Terminal, stop_reason
 from firebreak.memory import runbooks
-from firebreak.tools.actions import Actuator, Deployer, Rollback
+from firebreak.tools.actions import ActionError, Actuator, Deployer, Rollback
 
 
 def alert_expression(alert: Mapping[str, Any]) -> str | None:
@@ -141,7 +142,9 @@ def plan(given: PlannerInput) -> ProposedAction | NoSafeAction:
 
 
 class Probe(Protocol):
-    async def firing(self, expr: str) -> bool: ...
+    async def firing(self, expr: str) -> bool:
+        """Raises ActionError when there is no telling."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -152,6 +155,7 @@ class Remediation:
     settle_s: float = 60.0  # after the change, before the first check
     checks: int = 3  # recovered only if the alert's condition is false at every one
     interval_s: float = 20.0
+    unknown_for_s: float = 300.0  # how long a check that can't be made is tried again
     approval_ttl: timedelta = ledger.APPROVAL_TTL
     # Whose runbooks decide what may run; runs carry no tenant until M9
     tenant_id: str = "default"
@@ -327,6 +331,8 @@ async def _carry(
         if actuator is None:  # approved, but this worker was started without a way to do it
             why = f"approved, but nothing here can carry out {action.action_type}"
             return _end("escalated", diagnosis, why)
+        if entry.status == "approved" and _cancelled(engine, run):
+            return _end("cancelled", diagnosis, f"cancelled before the {label} was made")
         events.add("action.executing", task=action.id, payload=dict(action.params))
         # Off the event loop: a rollout takes minutes, and the heartbeat must keep the lease
         entry = await asyncio.to_thread(
@@ -342,8 +348,17 @@ async def _carry(
     return entry
 
 
+def _cancelled(engine: Engine, run: Run) -> bool:
+    return stop_reason(engine, run) == "cancelled"
+
+
 def _entry(engine: Engine, run_id: str, action_id: str) -> ledger.Entry:
     return next(e for e in ledger.actions(engine, run_id) if e.action.id == action_id)
+
+
+def _wait(diagnosis: Diagnosis, until: datetime) -> Outcome:
+    rendered = diagnosis.model_dump(mode="json")
+    return Outcome(status="waiting_timer", diagnosis=rendered, wake_at=until)
 
 
 async def _recovery(
@@ -358,7 +373,8 @@ async def _recovery(
 
     Every check is due at a fixed time after the change landed. Until it is, the run parks
     rather than holding a worker, and each check taken is recorded once, so a resumed run
-    takes the next one and repeats none."""
+    takes the next one and repeats none. A check that can't be made says nothing about the
+    service: it is tried again for a while, then a person takes over."""
     landed = ledger.finished_at(engine, run.id, action.id)
     if landed is None:
         raise RuntimeError(f"{action.id} succeeded with no finish time")
@@ -369,11 +385,21 @@ async def _recovery(
     }
     for check in range(len(sampled), config.checks):
         due = landed + timedelta(seconds=config.settle_s + check * config.interval_s)
-        if ledger.database_now(engine) < due:
-            return Outcome(
-                status="waiting_timer", diagnosis=diagnosis.model_dump(mode="json"), wake_at=due
-            )
-        firing = await config.probe.firing(action.recovery_query)
+        if _cancelled(engine, run):
+            return _end("cancelled", diagnosis, "cancelled before recovery was confirmed")
+        now = ledger.database_now(engine)
+        if now < due:
+            return _wait(diagnosis, due)
+        try:
+            firing = await config.probe.firing(action.recovery_query)
+        except (ActionError, httpx.HTTPError) as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            unknown = {"action": action.id, "check": check, "error": error}
+            events.add("recovery.unknown", task=f"{action.id}#{check}", payload=unknown)
+            if now < due + timedelta(seconds=config.unknown_for_s):
+                return _wait(diagnosis, now + timedelta(seconds=config.interval_s))
+            why = f"could not tell whether {action.target_service} recovered: {error}"
+            return _end("escalated", diagnosis, why)
         sample = {"action": action.id, "check": check, "firing": firing}
         events.add("recovery.sampled", task=f"{action.id}#{check}", payload=sample)
         sampled[check] = firing

@@ -33,6 +33,8 @@ def _timeline_line(e: Event) -> str | None:
         "approval.decided": f"{p.get('by')} {p.get('decision')} the fix"
         + (f": {p['reason']}." if p.get("reason") else "."),
         "action.executing": "The fix started.",
+        "recovery.unknown": f"Recovery could not be checked: {p.get('error')}.",
+        "run.put_back": f"The run was set aside to try again later: {p.get('reason')}.",
         "recovery.checked": "The alert stopped firing."
         if p.get("recovered")
         else "The alert still fired after the fix.",

@@ -345,6 +345,12 @@ def _fail(
     _move(engine, run_id, action_id, "failed", worker=worker, **ended)
 
 
+def _why(exc: Exception) -> str:
+    """An actuator reports what it expects as `ActionError`. Anything else it raises must end
+    the action too, or it would stay `executing` on a run that is over."""
+    return str(exc) if isinstance(exc, ActionError) else f"{type(exc).__name__}: {exc}"
+
+
 def _reconcile(
     engine: Engine, run_id: str, entry: Entry, actuator: Actuator, worker: str | None
 ) -> Reconciliation:
@@ -352,8 +358,8 @@ def _reconcile(
     action, before = entry.action, entry.observed_before
     try:
         now = actuator.observe(action)
-    except ActionError as exc:
-        _fail(engine, run_id, action.id, f"could not tell whether it landed: {exc}", worker)
+    except Exception as exc:
+        _fail(engine, run_id, action.id, f"could not tell whether it landed: {_why(exc)}", worker)
         return Reconciliation("unknown", before, None)
     if before is None:  # left by a version that didn't record it: nothing to compare with
         _fail(
@@ -397,10 +403,9 @@ def _execute(
     else:
         try:
             before = actuator.observe(action)
-        except ActionError as exc:
-            _fail(
-                engine, run_id, action_id, f"could not read the target before acting: {exc}", worker
-            )
+        except Exception as exc:
+            why = f"could not read the target before acting: {_why(exc)}"
+            _fail(engine, run_id, action_id, why, worker)
             return _get(engine, run_id, action_id)
     started = {"started_at": text("now()"), "observed_before": before}
     if not _move(engine, run_id, action_id, "executing", worker=worker, **started):
@@ -408,8 +413,8 @@ def _execute(
     try:
         actuator.apply(action)
         after = actuator.observe(action)
-    except ActionError as exc:
-        _fail(engine, run_id, action_id, str(exc), worker)
+    except Exception as exc:
+        _fail(engine, run_id, action_id, _why(exc), worker)
     else:
         if actuator.landed(action, before, after):
             values = {"observed_after": after, "finished_at": text("now()")}

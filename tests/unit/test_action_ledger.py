@@ -226,3 +226,18 @@ def test_a_decision_made_before_the_run_parks_wakes_it_at_once(
     ledger.decide(queue, approval, approve=approve, by="alice")
     assert scheduler.park(queue, run_id, "w1", wake_at=ledger.expiry(queue, approval))
     assert scheduler.claim(queue, "w2") is not None
+
+
+@pytest.mark.parametrize("breaks", ["running_version", "deploy"])
+def test_an_unexpected_error_still_ends_the_action(
+    queue: Engine, run_id: str, breaks: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_: object) -> None:
+        raise KeyError("items")
+
+    gym = FakeDeployer()
+    monkeypatch.setattr(gym, breaks, broken)
+    ledger.propose(queue, run_id, ROLLBACK)
+    ledger.approve_automatically(queue, run_id, ROLLBACK.id)
+    done = ledger.execute(queue, run_id, ROLLBACK.id, Rollback(gym))
+    assert (done.status, "KeyError" in (done.error or "")) == ("failed", True)

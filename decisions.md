@@ -2662,3 +2662,12 @@ The M0 compatibility probe (2026-11-24) found that `langchain-mcp-adapters` 0.3.
   1. **No answer to this request** (refusal, malformed structured output, prompt too long): it stays with the agent that asked. An investigator is `failed` and the team goes on, the Verifier says `insufficient`, and the Lead or the single agent escalates.
   2. **Temporary** (connection, 429, 5xx): the run is put back (`run.put_back`) and tried again after 1 minute, then 4, within its three attempts. It resumes from its checkpoint, so nothing already answered is paid for twice.
   3. **Anything else** (a wrong key, an unknown model) fails the run, as before. Turning it into an escalation would let an evaluation with a bad key count as wrong answers.
+
+## D-160: "no data" is not "recovered"
+- **Context:** the recovery check asked Prometheus whether the alert's expression returned anything. A service that died after the fix returns nothing either, so it counted as recovered. A Prometheus outage during the check failed the run and lost its diagnosis.
+- **Decision:**
+  1. When the alert isn't firing, the probe also asks whether the metrics in its expression have recent data, over the alert's own range. One live metric is enough, because the error counter in `errors / requests` may not exist when all is well. A histogram has to be moving, because a collector goes on exposing a dead process's last counts for minutes.
+  2. A check that can't be made is recorded as `recovery.unknown` and tried again for five minutes. Then the run escalates with its diagnosis. The fix isn't undone, since nothing says it failed.
+  3. A cancel is honoured before a change starts and between recovery checks. A change already under way is finished and recorded.
+  4. An actuator error of any type ends the action as `failed`, so no action stays `executing` on a run that is over. A parked, cancelled or crashed run keeps its diagnosis.
+- **Limits:** a gauge or plain counter that a collector still exposes for a dead process counts as data. The query is tested on the gym's alert expressions as text and against a fake Prometheus, not yet against a real one.

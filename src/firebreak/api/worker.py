@@ -12,6 +12,7 @@ made it, so a task that runs again sends exactly the requests it sent the first 
 
 import asyncio
 import functools
+import logging
 from collections.abc import Callable, Sequence
 from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
@@ -54,6 +55,9 @@ CHECKPOINT_TYPES = (
     ("firebreak.domain.investigation", "Verdict"),
     ("firebreak.graph.signals", "InvestigatorResult"),
 )
+
+
+log = logging.getLogger(__name__)
 
 
 def checkpoint_serde() -> JsonPlusSerializer:
@@ -313,7 +317,12 @@ class RunExecutor:
             return Outcome(status="escalated", diagnosis=rendered, terminal_reason=escalation)
         if self._remediation is None:
             return Outcome(status="completed", diagnosis=rendered)
-        return await remediate(self._engine, run, diagnosis, deploys, self._remediation, events)
+        try:
+            return await remediate(self._engine, run, diagnosis, deploys, self._remediation, events)
+        except Exception as exc:  # what was found is worth keeping whatever the fix ran into
+            log.exception("%s: the remediation failed", run.id)
+            why = f"the remediation failed: {type(exc).__name__}: {exc}"
+            return Outcome(status="failed", diagnosis=rendered, terminal_reason=why)
 
     async def _drive(
         self,

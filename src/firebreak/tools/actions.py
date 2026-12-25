@@ -7,6 +7,7 @@ import gym code (D-037). A Kubernetes cluster is driven through `kubectl`, with 
 import asyncio
 import json
 import os
+import re
 import shutil
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -226,20 +227,68 @@ class KubernetesTarget:
             raise ActionError(f"{service} was not restarted")
 
 
+_GROUPING = re.compile(r"\b(?:by|without|on|ignoring|group_left|group_right)\s*\([^)]*\)")
+_SELECTOR = re.compile(
+    r"""(?<![\w:.])([a-zA-Z_:][\w:]*+)  # a metric name
+    \s*(\{(?:[^{}"]|"(?:[^"\\]|\\.)*")*\})?  # its label matchers
+    \s*(?:\[(\w+)[^\]]*\])?  # its range
+    (?!\s*\()""",
+    re.VERBOSE,
+)
+_WORDS = frozenset(
+    {
+        *("and", "or", "unless", "bool", "offset", "atan2", "inf", "nan"),
+        *("by", "without", "on", "ignoring", "group_left", "group_right"),
+    }
+)
+_REQUESTS = ("_count", "_bucket", "_sum")
+
+
+def has_data(expr: str) -> str | None:
+    """PromQL that returns something while there is data behind an alert's expression, or None
+    if no metric could be read from it.
+
+    An alert over a dead service returns nothing, just like one that has recovered. One live
+    metric is enough: the error counter in `errors / requests` may not exist when all is well.
+    A histogram has to be moving, since a collector goes on exposing a dead process's last
+    counts for minutes."""
+    live: dict[str, None] = {}
+    for name, labels, window in _SELECTOR.findall(_GROUPING.sub(" ", expr)):
+        if name.lower() in _WORDS:
+            continue
+        over = f"{name}{labels}[{window or '1m'}]"
+        if name.endswith(_REQUESTS):
+            live[f"sum(increase({over})) > 0"] = None
+        else:
+            live[f"count(last_over_time({over})) > 0"] = None
+    return " or ".join(live) or None
+
+
 class PrometheusProbe:
-    """Is an alert's condition true right now? An instant query returns a series while it is."""
+    """Is an alert's condition true right now? An instant query returns a series while it is,
+    and nothing once it isn't, or when there is no data to tell by (an ActionError)."""
 
     def __init__(self, backend: Backend, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self._backend = backend
         self._transport = transport
 
     async def firing(self, expr: str) -> bool:
-        async with self._backend.client(self._transport) as client:
-            resp = await client.get(f"{self._backend.url}/api/v1/query", params={"query": expr})
-        if resp.status_code != 200:
-            raise ActionError(f"recovery query failed ({resp.status_code}): {resp.text[:300]}")
-        result: list[Any] = resp.json()["data"]["result"]
-        return bool(result)
+        if await self._query(expr):
+            return True
+        evidence = has_data(expr)
+        if evidence is not None and not await self._query(evidence):
+            raise ActionError("the alert's metrics have no recent data")
+        return False
+
+    async def _query(self, expr: str) -> list[Any]:
+        try:
+            async with self._backend.client(self._transport) as client:
+                resp = await client.get(f"{self._backend.url}/api/v1/query", params={"query": expr})
+            if resp.status_code != 200:
+                raise ActionError(f"recovery query failed ({resp.status_code}): {resp.text[:300]}")
+            return resp.json()["data"]["result"]
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            raise ActionError(f"recovery query failed: {type(exc).__name__}: {exc}") from exc
 
 
 class FileTarget:

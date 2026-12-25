@@ -1,6 +1,7 @@
 """The run queue on real Postgres: exclusive claims, expiring leases, only the owner writes."""
 
 import asyncio
+import logging
 import threading
 from collections import Counter
 from typing import Any
@@ -262,3 +263,19 @@ def test_another_tenants_run_is_left_alone(queue: Engine) -> None:
         conn.execute(update(db.runs).values(tenant_id="acme"))
     assert scheduler.claim(queue, "w1") is None  # it would be judged by the wrong runbooks
     assert scheduler.get(queue, run_id).status == "queued"
+
+
+async def test_a_worker_logs_which_runs_it_took_and_how_they_ended(
+    queue: Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="firebreak")
+    run_id = scheduler.enqueue(queue, ALERT, "single-agent")
+
+    async def execute(run: Run) -> Outcome:
+        return Outcome(status="escalated", terminal_reason="out of budget")
+
+    await Worker(queue, "w1", execute).run(until_empty=True)
+    assert [r.getMessage() for r in caplog.records] == [
+        f"w1 took {run_id} (single-agent, attempt 1)",
+        f"{run_id} ended as escalated: out of budget",
+    ]

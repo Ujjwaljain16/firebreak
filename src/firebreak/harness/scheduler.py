@@ -349,8 +349,10 @@ class Worker:
                 lost.set()
 
     async def run_one(self, run: Run) -> None:
+        log.info("%s took %s (%s, attempt %d)", self.name, run.id, run.agent, run.attempts)
         if run.attempts > self._max_attempts:
             reason = f"gave up after {self._max_attempts} attempts"
+            log.warning("%s %s", run.id, reason)
             if finish(self._engine, run.id, self.name, "failed", terminal_reason=reason):
                 metrics.RUNS.labels("failed").inc()
             return
@@ -384,6 +386,7 @@ class Worker:
                 diagnosis=outcome.get("diagnosis"),
             ):
                 metrics.RUNS.labels(status).inc()
+                log.info("%s is %s until %s", run.id, status, wake_at.isoformat())
             return
         if finish(
             self._engine,
@@ -394,6 +397,7 @@ class Worker:
             terminal_reason=outcome.get("terminal_reason"),
         ):
             metrics.RUNS.labels(status).inc()
+            log.info("%s ended as %s: %s", run.id, status, outcome.get("terminal_reason") or "-")
             age = (datetime.now(UTC) - run.created_at).total_seconds()
             metrics.RUN_DURATION.labels(status).observe(max(age, 0.0))
 

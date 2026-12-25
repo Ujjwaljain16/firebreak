@@ -9,6 +9,7 @@ and the runs. The rest look after an install: `doctor`, `token`, `audit`, `topol
 import argparse
 import asyncio
 import json
+import logging
 import os
 import socket
 import sys
@@ -40,6 +41,13 @@ def _default_on(flag: bool | None, replay: Path | None) -> bool:
     """A live worker learns from its own incidents unless told not to; a replay can't, since
     a briefing would change the prompts its recording answers."""
     return flag if flag is not None else replay is None
+
+
+def _log_to_stderr() -> None:
+    """The long-running commands say what they are doing. Only Firebreak's own loggers speak
+    below a warning: a client library's would repeat every request's URL."""
+    logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("firebreak").setLevel(logging.INFO)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -138,6 +146,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.write(asyncio.run(sync_topology(args.tenant, manifest)))
         return 0
     if args.command == "worker":
+        _log_to_stderr()
         if args.metrics_port is not None:
             metrics.serve(args.metrics_port)
         work = serve(
@@ -154,6 +163,7 @@ def main(argv: list[str] | None = None) -> int:
         asyncio.run(work, loop_factory=event_loop)
         return 0
     if args.command == "api":
+        _log_to_stderr()
         return serve_api(args.port)
 
     out: Path = args.out or args.alert.parent

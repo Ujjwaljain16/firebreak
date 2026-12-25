@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine, insert, inspect
+from sqlalchemy import Engine, delete, insert, inspect, select, text
 
 from firebreak.domain.records import Evidence, LlmCall
 from firebreak.harness import db
@@ -125,4 +125,33 @@ def test_migrations_go_down_and_up_again(pg_url: str) -> None:
     try:
         assert ours <= set(inspect(engine).get_table_names())
     finally:
+        engine.dispose()
+
+
+@pytest.mark.db
+def test_groups_with_two_open_runs_keep_the_oldest_when_the_index_widens(pg_url: str) -> None:
+    engine = db.connect(pg_url)
+    before = "b3c5d7e9f1a2"
+    rows = [("old", "waiting_approval"), ("new", "queued"), ("ended", "completed")]
+    try:
+        migrate(engine, before, down=True)
+        with engine.begin() as conn:
+            for minute, (run_id, status) in enumerate(rows):
+                conn.execute(
+                    text(
+                        "INSERT INTO runs (id, status, agent, alert, group_key, created_at) VALUES "
+                        "(:id, :status, 'single-agent', '{}', 'widened', "
+                        "now() + make_interval(mins => :minute))"
+                    ),
+                    {"id": run_id, "status": status, "minute": minute},
+                )
+        migrate(engine)
+        with engine.begin() as conn:
+            ids = [r for r, _ in rows]
+            query = select(db.runs.c.id, db.runs.c.group_key).where(db.runs.c.id.in_(ids))
+            keys = {row.id: row.group_key for row in conn.execute(query)}
+            conn.execute(delete(db.runs).where(db.runs.c.id.in_(ids)))
+        assert keys == {"old": "widened", "new": None, "ended": "widened"}
+    finally:
+        migrate(engine)
         engine.dispose()

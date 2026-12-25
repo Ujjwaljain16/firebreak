@@ -34,6 +34,9 @@ from sqlalchemy import (
 
 DEFAULT_URL = "postgresql+psycopg://firebreak:firebreak@127.0.0.1:5433/firebreak"
 
+# A run that hasn't ended, parked ones included: they come back to `running` when they wake
+OPEN_RUN = text("status IN ('queued', 'running', 'resumable', 'waiting_approval', 'waiting_timer')")
+
 metadata = MetaData()
 
 runs = Table(
@@ -63,7 +66,7 @@ runs = Table(
         "runs_one_open_per_group",
         "group_key",
         unique=True,
-        postgresql_where=text("status IN ('queued', 'running')"),
+        postgresql_where=OPEN_RUN,
     ),
 )
 

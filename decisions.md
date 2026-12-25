@@ -2618,3 +2618,10 @@ The M0 compatibility probe (2026-11-24) found that `langchain-mcp-adapters` 0.3.
   - **A gap in the rule:** on fanout-deploy-01 the single agent answered `no_fault` and missed the incident entirely. The rule never hands a `no_fault` answer over, which made sense for false alarms but loses this one.
   - The samples are small (24 choosing, 4 held out), so 0.50 is a better default, not a measured optimum.
 - **Revisit when:** more held-out runs exist (k≥3 on gym-real), or a `no_fault` answer is checked before it is accepted.
+
+## D-154: a parked run still counts as its group's open run
+- **Context:** the one-open-run-per-group index (D-066's dedup) was written before runs could park. It covered `queued` and `running` only, so an alert repeated during an approval wait started a second run. When the first woke, its claim broke the index, and the worker died on it at every restart, with the rest of the queue stuck behind.
+- **Decision:**
+  1. The index and `enqueue_once` count `resumable`, `waiting_approval` and `waiting_timer` as open too (`db.OPEN_RUN`). The migration lets the oldest of several open runs keep the group key, and the others go on ungrouped.
+  2. A failed claim, finish or heartbeat is logged and tried again. It no longer ends the worker or silently stops the heartbeat.
+- **Evidence:** tests for a repeat during each parked state, a wake after a repeat, a failed claim, a failed heartbeat, and the migration on a database with duplicates. All fail on the old code.

@@ -7,6 +7,7 @@ results are refused: every write after a claim checks `lease_owner`.
 """
 
 import asyncio
+import logging
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
@@ -29,6 +30,10 @@ type Waiting = Literal["waiting_approval", "waiting_timer"]
 # Parked: no worker holds it until someone decides, or until `wake_at`
 WAITING: tuple[Waiting, ...] = ("waiting_approval", "waiting_timer")
 PARKED = (*WAITING, "resumable")
+# A run that hasn't ended. Must match the `runs_one_open_per_group` index
+OPEN = ("queued", "running", *PARKED)
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -81,7 +86,7 @@ def enqueue_once(
         .values(id=run_id, status="queued", agent=agent, alert=alert, group_key=group)
         .on_conflict_do_nothing(
             index_elements=["group_key"],
-            index_where=runs.c.status.in_(["queued", "running"]),
+            index_where=db.OPEN_RUN,
         )
         .returning(runs.c.id)
     )
@@ -89,9 +94,7 @@ def enqueue_once(
         if conn.execute(statement).first() is not None:
             return run_id, False
         open_run = conn.execute(
-            select(runs.c.id).where(
-                runs.c.group_key == group, runs.c.status.in_(["queued", "running"])
-            )
+            select(runs.c.id).where(runs.c.group_key == group, runs.c.status.in_(OPEN))
         ).scalar_one()
     return open_run, True
 
@@ -288,7 +291,15 @@ class Worker:
     async def _heartbeat(self, run_id: str, lost: asyncio.Event) -> None:
         while not lost.is_set():
             await asyncio.sleep(self._heartbeat_s)
-            if not renew(self._engine, run_id, self.name, lease_s=self._lease_s):
+            try:
+                held = await asyncio.to_thread(
+                    renew, self._engine, run_id, self.name, lease_s=self._lease_s
+                )
+            except Exception:  # a database blip: the lease outlives a missed beat or two
+                log.exception("could not renew the lease on %s", run_id)
+                continue
+            if not held:
+                log.warning("%s lost the lease on %s", self.name, run_id)
                 lost.set()
 
     async def run_one(self, run: Run) -> None:
@@ -328,10 +339,17 @@ class Worker:
 
     async def run(self, *, until_empty: bool = False) -> None:
         while True:
-            run = claim(self._engine, self.name, lease_s=self._lease_s)
-            if run is None:
+            try:
+                run = claim(self._engine, self.name, lease_s=self._lease_s)
+                if run is not None:
+                    await self.run_one(run)
+                    continue
+            except Exception:
+                # The run keeps its lease until it lapses, then any worker may retry it
+                log.exception("worker %s could not claim or finish a run", self.name)
+                if until_empty:
+                    raise
+            else:
                 if until_empty:
                     return
-                await asyncio.sleep(self._idle_s)
-                continue
-            await self.run_one(run)
+            await asyncio.sleep(self._idle_s)

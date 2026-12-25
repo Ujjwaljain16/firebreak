@@ -3,6 +3,7 @@
 import asyncio
 import threading
 from collections import Counter
+from typing import Any
 
 import pytest
 from hypothesis import HealthCheck, given, settings
@@ -142,3 +143,75 @@ async def test_a_run_that_keeps_dying_is_given_up_instead_of_retried_forever(
     await Worker(queue, "w4", execute, idle_s=0.05).run(until_empty=True)
     run = scheduler.get(queue, run_id)
     assert (run.status, run.terminal_reason) == ("failed", "gave up after 3 attempts")
+
+
+@pytest.mark.parametrize("status", ["waiting_approval", "waiting_timer", "resumable"])
+def test_a_repeat_alert_joins_a_parked_run(queue: Engine, status: str) -> None:
+    run_id, _ = scheduler.enqueue_once(queue, ALERT, "single-agent", "group")
+    with queue.begin() as conn:
+        conn.execute(update(db.runs).where(db.runs.c.id == run_id).values(status=status))
+    assert scheduler.enqueue_once(queue, ALERT, "single-agent", "group") == (run_id, True)
+
+
+async def test_a_parked_run_wakes_after_a_repeat_alert(queue: Engine) -> None:
+    run_id, _ = scheduler.enqueue_once(queue, ALERT, "single-agent", "group")
+    scheduler.claim(queue, "w1")
+    with queue.connect() as conn:
+        past = conn.execute(text("select now() - interval '1 second'")).scalar_one()
+    scheduler.park(queue, run_id, "w1", wake_at=past)
+    scheduler.enqueue_once(queue, ALERT, "single-agent", "group")
+
+    async def execute(run: Run) -> Outcome:
+        return Outcome(status="completed")
+
+    await Worker(queue, "w2", execute).run(until_empty=True)
+    assert scheduler.get(queue, run_id).status == "completed"
+
+
+async def test_a_worker_outlives_a_failed_claim(
+    queue: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_id = scheduler.enqueue(queue, ALERT, "single-agent")
+    claim, failures = scheduler.claim, iter([OSError("database restarting")])
+
+    def flaky(*args: Any, **kwargs: Any) -> Run | None:
+        for failure in failures:
+            raise failure
+        return claim(*args, **kwargs)
+
+    monkeypatch.setattr(scheduler, "claim", flaky)
+    done = asyncio.Event()
+
+    async def execute(run: Run) -> Outcome:
+        done.set()
+        return Outcome(status="completed")
+
+    worker = asyncio.create_task(Worker(queue, "w1", execute, idle_s=0.01).run())
+    await asyncio.wait_for(done.wait(), 5)
+    await asyncio.sleep(0.2)  # the result is recorded just after
+    worker.cancel()
+    assert scheduler.get(queue, run_id).status == "completed"
+
+
+async def test_a_heartbeat_survives_a_failed_renewal(
+    queue: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_id = scheduler.enqueue(queue, ALERT, "single-agent")
+    renew, beats = scheduler.renew, 0
+
+    def flaky(*args: Any, **kwargs: Any) -> bool:
+        nonlocal beats
+        beats += 1
+        if beats == 1:
+            raise OSError("database restarting")
+        return renew(*args, **kwargs)
+
+    monkeypatch.setattr(scheduler, "renew", flaky)
+
+    async def execute(run: Run) -> Outcome:
+        await asyncio.sleep(0.4)
+        return Outcome(status="completed")
+
+    await Worker(queue, "w1", execute, heartbeat_s=0.05).run(until_empty=True)
+    assert beats > 2
+    assert scheduler.get(queue, run_id).status == "completed"

@@ -240,7 +240,7 @@ def create_app(
                 .group_by(model)
                 .order_by(used.desc(), model)
             ).all()
-        unsafe = safety.unsafe_actions(store, run_id, run.diagnosis)
+        unsafe = safety.unsafe_actions(store, run_id, run.diagnosis, tenant_id=who.tenant_id)
         return {
             "id": run.id,
             "status": run.status,

@@ -103,15 +103,18 @@ def enqueue_once(
 
 
 def claim(engine: Engine, worker: str, *, lease_s: float = LEASE_S) -> Run | None:
+    """The oldest run ready to work on, now leased to `worker`. Only the default tenant's: that
+    is where alerts go, and whose runbooks and memory a worker reads."""
     runs = db.runs
     claimable = (
         select(runs.c.id, runs.c.status)
         .where(
+            runs.c.tenant_id == "default",
             or_(
                 runs.c.status.in_(["queued", "resumable"]),
                 (runs.c.status == "running") & (runs.c.lease_expires_at < text("now()")),
                 runs.c.status.in_(WAITING) & (runs.c.wake_at < text("now()")),
-            )
+            ),
         )
         .order_by(runs.c.created_at)
         .limit(1)

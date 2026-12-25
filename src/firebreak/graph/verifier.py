@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from firebreak.domain.diagnosis import Hypothesis
 from firebreak.domain.investigation import Finding, Verdict
+from firebreak.graph import spotlight
 from firebreak.graph.loop import InvestigationError, Submit, tool_loop
 from firebreak.harness.model_gateway import ModelGateway
 from firebreak.harness.tool_gateway import ToolGateway
@@ -111,11 +112,11 @@ async def verify(
     claims = [{"claim": f.claim, "evidence_ids": list(f.evidence_ids)} for f in findings]
     opening = (
         "Hypothesis to test:\n"
-        + json.dumps(hypothesis.model_dump(mode="json"), indent=1)
+        + spotlight.data(json.dumps(hypothesis.model_dump(mode="json"), indent=1))
         + "\n\nSupporting findings:\n"
-        + json.dumps(claims, indent=1)
+        + spotlight.data(json.dumps(claims, indent=1))
         + "\n\nCited evidence:\n"
-        + json.dumps(evidence, separators=(",", ":"))
+        + spotlight.data(json.dumps(evidence, separators=(",", ":")))
     )
     try:
         return await tool_loop(

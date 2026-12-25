@@ -2671,3 +2671,11 @@ The M0 compatibility probe (2026-11-24) found that `langchain-mcp-adapters` 0.3.
   3. A cancel is honoured before a change starts and between recovery checks. A change already under way is finished and recorded.
   4. An actuator error of any type ends the action as `failed`, so no action stays `executing` on a run that is over. A parked, cancelled or crashed run keeps its diagnosis.
 - **Limits:** a gauge or plain counter that a collector still exposes for a dead process counts as data. The query is tested on the gym's alert expressions as text and against a fake Prometheus, not yet against a real one.
+
+## D-161: a run's time budget covers its working time, and a worker serves one tenant
+- **Decision:**
+  1. The 15-minute budget restarted each time a run resumed. A resumed run now starts from the time already worked, read from its event log: from each start or resume until it was set aside, or until the dead worker's last event. Waiting for a person isn't counted.
+  2. A worker claims only the default tenant's runs. That is where the webhook puts them (one webhook secret, one tenant) and whose runbooks, playbooks and memory the worker reads. A run of another tenant used to be judged by the wrong ones. The API's safety check uses the caller's tenant.
+  3. With spotlighting on, what the agents pass on is marked too: the hypothesis, findings and evidence the Verifier opens with, and the board, findings and verdicts in the Lead's brief. A planted instruction could arrive there in an agent's own words. It stays off by default (D-151), and with it off no prompt changes.
+  4. `list_deploys` uses Loki's circuit breaker only when the deploys come from Loki. When one of several sources is down, the others still answer and the missing one is named in the result.
+- **Left as it is:** GitHub deploys carry commit SHAs, which the Planner refuses as versions, so it proposes no rollback for them. Rolling back to a SHA needs a mapping to what the target can run.

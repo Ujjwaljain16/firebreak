@@ -1,5 +1,6 @@
 """The run event log: what a run did, in order, for the API to stream (`run_events`)."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -61,6 +62,25 @@ def close(conn: Connection, run_id: str, status: str, reason: str | None) -> Non
     if conn.execute(ended.limit(1)).first() is None:
         payload = {"status": status} | ({"terminal_reason": reason} if reason else {})
         append(conn, run_id, FINISHED, payload=payload)
+
+
+def worked_s(events: Sequence[Event]) -> float:
+    """How long workers have spent on a run, from its log: from each start or resume until it
+    was set aside, or the last thing logged before the worker died. Waits aren't counted."""
+    total = 0.0
+    began = latest = None
+    for event in events:
+        if event.kind in ("run.started", "run.resumed"):
+            if began is not None and latest is not None:
+                total += (latest - began).total_seconds()
+            began = event.at
+        latest = event.at
+        if event.kind in ("run.parked", "run.put_back") and began is not None:
+            total += (event.at - began).total_seconds()
+            began = None
+    if began is not None and latest is not None:
+        total += (latest - began).total_seconds()
+    return total
 
 
 class RunEvents:

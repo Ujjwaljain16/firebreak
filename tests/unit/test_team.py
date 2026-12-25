@@ -16,7 +16,7 @@ from firebreak.harness.records import JsonlSink
 from firebreak.harness.tool_gateway import ToolGateway
 from firebreak.tools.specs import ToolContext, ToolSpec
 from firebreak.tools.telemetry import Window
-from tests.unit.messages_api import Sink, calls, evidence_ids, gateway, tool_use
+from tests.unit.messages_api import Sink, calls, evidence_ids, gateway, tool_use, unmarked
 
 ALERT = {
     "status": "firing",
@@ -96,7 +96,12 @@ def _decide(
 
 def _brief(body: dict[str, Any]) -> dict[str, Any]:
     text = body["messages"][0]["content"]
-    return json.loads(text.split("Investigation state:\n", 1)[1])
+    brief = json.loads(text.split("Investigation state:\n", 1)[1])
+    # With spotlighting on, a part is the same JSON as marked text
+    return {
+        k: json.loads(unmarked(v)) if isinstance(v, str) and v.startswith("<") else v
+        for k, v in brief.items()
+    }
 
 
 def _cited(body: dict[str, Any], signal: str) -> list[str]:

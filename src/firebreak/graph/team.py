@@ -179,6 +179,10 @@ def _lead_brief(state: TeamState, budget: Budget) -> tuple[str, tuple[Fitted, ..
         brief["hypotheses_omitted"] = board_omitted
     brief["questions_asked_so_far"] = [question(t) for t in state.get("asked", [])]
     brief["verdicts"] = [v.model_dump(mode="json") for v in state.get("verdicts", [])]
+    if spotlight.enabled():
+        # Written by other agents, but from what they read in the telemetry
+        for part in ("hypotheses", "questions_asked_so_far", "verdicts"):
+            brief[part] = spotlight.data(json.dumps(brief[part], indent=1))
     sections = (
         _section(BOARD[0], board, board_omitted, _render),
         _section(FINDINGS[0], shown, findings_omitted, _claim),

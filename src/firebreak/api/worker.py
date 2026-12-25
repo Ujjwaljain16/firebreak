@@ -36,7 +36,7 @@ from firebreak.harness.context import KIND, Briefing, Memory
 from firebreak.harness.model_gateway import CallSink, ModelGateway
 from firebreak.harness.pg_records import PgCalls, PgEvidence
 from firebreak.harness.remediation import Remediation, remediate, second_look
-from firebreak.harness.run_events import Event, RunEvents
+from firebreak.harness.run_events import Event, RunEvents, worked_s
 from firebreak.harness.scheduler import Outcome, Run
 from firebreak.harness.tool_gateway import EvidenceMiss, EvidenceSink, ToolGateway
 from firebreak.memory import episodes
@@ -279,7 +279,8 @@ class RunExecutor:
         prior_evidence = evidence.read_tagged(Evidence)
         prior_calls = calls.read_tagged(LlmCall)
 
-        budget = Budget(calls, self._limits, prior=prior_calls, tag=graph_tag)
+        worked = worked_s(await asyncio.to_thread(events.read))
+        budget = Budget(calls, self._limits, prior=prior_calls, tag=graph_tag, spent_s=worked)
         memory = self._memory
         briefing = None if memory is None else await self._briefing(run, events, memory)
         async with self._gateways(run, evidence, budget, prior_evidence) as (model, tools):

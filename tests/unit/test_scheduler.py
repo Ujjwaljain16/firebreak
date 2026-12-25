@@ -254,3 +254,11 @@ async def test_an_ordinary_error_is_not_tried_again(queue: Engine) -> None:
 
     await Worker(queue, "w1", execute).run(until_empty=True)
     assert scheduler.get(queue, run_id).status == "failed"
+
+
+def test_another_tenants_run_is_left_alone(queue: Engine) -> None:
+    run_id = scheduler.enqueue(queue, ALERT, "single-agent")
+    with queue.begin() as conn:
+        conn.execute(update(db.runs).values(tenant_id="acme"))
+    assert scheduler.claim(queue, "w1") is None  # it would be judged by the wrong runbooks
+    assert scheduler.get(queue, run_id).status == "queued"

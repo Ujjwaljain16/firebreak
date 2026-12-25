@@ -88,3 +88,9 @@ def test_a_resumed_run_keeps_what_it_already_spent() -> None:
     budget.reserve(1)
     with pytest.raises(BudgetExceeded):
         budget.reserve(1)
+
+
+def test_a_resumed_run_does_not_get_its_time_back() -> None:
+    budget = Budget(Sink(), Limits(max_seconds=100), spent_s=100)
+    assert "time budget spent" in (budget.exhausted() or "")
+    assert Budget(Sink(), Limits(max_seconds=100), spent_s=50).exhausted() is None

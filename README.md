@@ -699,9 +699,9 @@ restart` does. Approve or reject from the dashboard's inbox.
   `?agent=adaptive` (or `poe alert ... --agent adaptive`). The cheap single
   agent goes first. The team takes over only when that answer is weak: no
   answer, an inconclusive one, or two different services within 0.50
-  confidence of each other. On held-out incidents it got 3 of 4 right first
-  time, against 1 of 4 for the single agent and 4 of 4 for the team, at about
-  half the team's tokens (D-153).
+  confidence of each other. On held-out incidents it would have got 3 of 4
+  right first time, against 1 of 4 for the single agent and 4 of 4 for the
+  team, at about half the team's tokens (D-153).
 - **Looks again after a fix that didn't help.** When a fix is undone, a
   live worker queues one more investigation of the same alert. That run is told what
   was tried and that it failed, and if it fails too, a person takes over.

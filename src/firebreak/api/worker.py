@@ -13,14 +13,18 @@ made it, so a task that runs again sends exactly the requests it sent the first 
 import asyncio
 import functools
 import logging
-from collections.abc import Callable, Sequence
-from contextlib import AbstractAsyncContextManager
+from collections.abc import AsyncGenerator, Callable, Sequence
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any, cast
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.config import get_config
+from psycopg import AsyncConnection
+from psycopg.rows import DictRow, dict_row
+from psycopg_pool import AsyncConnectionPool
 from sqlalchemy import Engine
 
 from firebreak.baselines import graph_walk, heuristic
@@ -30,7 +34,7 @@ from firebreak.domain.records import Evidence, LlmCall
 from firebreak.graph import adaptive, single, team
 from firebreak.graph.loop import InvestigationError
 from firebreak.graph.verifier import verdict_id
-from firebreak.harness import ledger, scheduler
+from firebreak.harness import db, ledger, scheduler
 from firebreak.harness.budget import Budget, Limits
 from firebreak.harness.context import KIND, Briefing, Memory
 from firebreak.harness.model_gateway import CallSink, ModelGateway
@@ -62,6 +66,31 @@ log = logging.getLogger(__name__)
 
 def checkpoint_serde() -> JsonPlusSerializer:
     return JsonPlusSerializer(allowed_msgpack_modules=CHECKPOINT_TYPES)
+
+
+@asynccontextmanager
+async def checkpoints(libpq_url: str) -> AsyncGenerator[AsyncPostgresSaver]:
+    """Checkpoints over one connection that is tested before each use and replaced if the
+    database dropped it, so a worker outlives a restart."""
+    pool_type = AsyncConnectionPool[AsyncConnection[DictRow]]
+    pool = pool_type(
+        libpq_url,
+        # The first three are what the saver sets on a connection it opens itself
+        kwargs={
+            "autocommit": True,
+            "prepare_threshold": 0,
+            "row_factory": dict_row,
+            "connect_timeout": db.CONNECT_TIMEOUT_S,
+        },
+        min_size=1,
+        max_size=1,
+        check=pool_type.check_connection,
+        open=False,
+    )
+    async with pool:
+        saver = AsyncPostgresSaver(pool, serde=checkpoint_serde())
+        await saver.setup()
+        yield saver
 
 
 type Gateways = Callable[

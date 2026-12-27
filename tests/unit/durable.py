@@ -14,9 +14,9 @@ from typing import Any
 
 import pytest
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-from sqlalchemy import Engine, delete, make_url
+from sqlalchemy import Engine, delete
 
-from firebreak.api.worker import checkpoint_serde, graph_tag
+from firebreak.api.worker import checkpoints, graph_tag
 from firebreak.domain.diagnosis import Diagnosis
 from firebreak.domain.records import Evidence, LlmCall
 from firebreak.harness import db, scheduler
@@ -142,9 +142,7 @@ def queue(pg: Engine) -> Engine:
 
 @pytest.fixture
 async def checkpointer(pg_url: str) -> AsyncIterator[AsyncPostgresSaver]:
-    url = make_url(pg_url).set(drivername="postgresql").render_as_string(hide_password=False)
-    async with AsyncPostgresSaver.from_conn_string(url, serde=checkpoint_serde()) as saver:
-        await saver.setup()
+    async with checkpoints(db.libpq_url(pg_url)) as saver:
         yield saver
 
 

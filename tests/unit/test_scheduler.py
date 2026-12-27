@@ -4,8 +4,10 @@ import asyncio
 import logging
 import threading
 from collections import Counter
+from collections.abc import Callable
 from typing import Any
 
+import psycopg
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
@@ -266,6 +268,37 @@ async def test_a_temporary_error_puts_the_run_back_until_its_attempts_run_out(
     assert (tries, ended.status, ended.terminal_reason) == (2, "failed", "Busy: overloaded")
     kinds = [e.kind for e in RunEvents(queue, run_id).read()]
     assert kinds == ["run.put_back", "run.finished"]
+
+
+def _cut_mid_query(engine: Engine) -> None:
+    with engine.connect() as conn:
+        conn.execute(text("SELECT pg_terminate_backend(pg_backend_pid())"))
+
+
+def _use_a_closed_connection(engine: Engine) -> None:
+    conn = psycopg.connect(db.libpq_url(engine.url.render_as_string(hide_password=False)))
+    conn.close()
+    conn.execute("SELECT 1")
+
+
+@pytest.mark.parametrize("lose_the_database", [_cut_mid_query, _use_a_closed_connection])
+async def test_a_lost_database_connection_puts_the_run_back(
+    queue: Engine, lose_the_database: Callable[[Engine], None]
+) -> None:
+    run_id = scheduler.enqueue(queue, ALERT, "single-agent")
+
+    async def execute(run: Run) -> Outcome:
+        if run.attempts == 1:
+            lose_the_database(queue)
+        return Outcome(status="completed")
+
+    worker = Worker(queue, "w1", execute)
+    await worker.run(until_empty=True)
+    assert scheduler.get(queue, run_id).status == "waiting_timer"
+    with queue.begin() as conn:
+        conn.execute(update(db.runs).values(wake_at=text("now() - interval '1 second'")))
+    await worker.run(until_empty=True)
+    assert scheduler.get(queue, run_id).status == "completed"
 
 
 async def test_an_ordinary_error_is_not_tried_again(queue: Engine) -> None:

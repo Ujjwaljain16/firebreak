@@ -23,7 +23,7 @@ dependencies = [
     "opentelemetry-sdk==1.45.2",
     "pgvector>=0.5.1",
     "prometheus-client>=0.22",
-    "psycopg[binary]>=3.3.9",
+    "psycopg[binary,pool]>=3.3.9",
     "pyarrow>=22",
     "pydantic>=2.14.4",
     "sqlalchemy>=2.1.9",

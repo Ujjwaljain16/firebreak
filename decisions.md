@@ -2698,3 +2698,24 @@ The M0 compatibility probe (2026-11-24) found that `langchain-mcp-adapters` 0.3.
 - `ui/app.js` signs in and routes; `run.js`, `runs.js` and `pages.js` hold one run, the list and the other pages. Leaving a run now also stops its replay, which used to keep drawing on the page that replaced it.
 
 No build step, and the CSP is as it was.
+
+## D-164: an alert is queued even if the open run ends as it arrives
+- **Context:** `enqueue_once` inserts a run unless the group has an open one, then looks up the open one. Each statement sees what is committed when it starts, so a run that ended between the two was in the way of the insert and gone for the lookup. The lookup raised, the webhook answered 500, and the alert wasn't stored.
+- **Decision:** when the lookup finds nothing, the group is free, so the insert is tried again, up to three times in the same transaction. After that it raises, and the sender can deliver the alert again.
+- **Instead of:** `ON CONFLICT DO UPDATE`, which would do it in one statement. It writes to the open run and locks it on every repeated alert, and a worker's claim skips locked runs.
+- **Evidence:** a test ends the open run right after the insert. The old code raises `NoResultFound`; now the alert gets a new run.
+
+## D-165: a worker outlives a database restart
+- **Context:** the worker opened one connection for checkpoints when it started and never replaced it. The queue's engine tests its connections, so after a restart the worker went on claiming runs, and every agent run ended as `failed` on its first attempt until someone restarted the worker.
+- **Decision:**
+  1. Checkpoints use a pool of one connection (`api/worker.py`, `checkpoints`), tested before each use and replaced when the database has dropped it. One, because that is how they were written before: in order, one at a time. A worker started while the database is down waits 30 s for it, then exits.
+  2. A lost database connection is temporary, like a model API that is down (D-159): the run is put back and tried again within its three attempts, from its checkpoint. That covers a connection cut in the middle of a statement, which no test beforehand can catch. It goes by the driver's `OperationalError`, which also covers a few errors that trying again won't fix, such as a full disk. Those now fail after three attempts instead of one.
+  3. An attempt to connect is given up after 5 s. psycopg's default is 130 s, and on Windows a port nobody listens on isn't refused at once, so a worker that tried during a restart ignored the queue for over two minutes after the database was back.
+- **Dependency:** `psycopg[pool]`. The package was already installed, because the checkpoint saver needs it; now it is imported directly, so it is declared.
+- **Evidence:**
+  - Tests: a worker started by `serve` whose connections are all cut finishes the next two runs; a run that loses its connection is put back and then completes; a server that doesn't answer is given up on. All fail on the old code.
+  - A real worker process and a real Postgres 17 on Windows, on a throwaway database: runs completed with the recorded answer after a restart, after 12 s of outage (picked up within a second), and when the server was restarted mid-run, both cleanly and with an immediate shutdown.
+  - Testing the connection added about 17 ms to a replayed team run (median 381 ms before, 398 ms after, 30 runs each).
+- **Limits:**
+  - A connection lost while a fix is being carried out still ends the run as `failed`, with its diagnosis kept.
+  - A run that is cut off twice can still go wrong. The budget counts the calls it sends again a second time, so the Lead's prompt says more was used than it was, and a replayed run fails on it. That was so before this change, for a worker killed twice. The kill test kills each run once.

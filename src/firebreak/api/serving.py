@@ -8,7 +8,6 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import uvicorn
-from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
 from firebreak.api.app import create_app
 from firebreak.api.wiring import (
@@ -25,7 +24,7 @@ from firebreak.api.worker import (
     EpisodeWriter,
     Gateways,
     RunExecutor,
-    checkpoint_serde,
+    checkpoints,
     graph_tag,
 )
 from firebreak.domain.records import Evidence
@@ -124,9 +123,7 @@ async def serve(
     writer = EpisodeWriter(engine, embeddings.from_env(os.environ)) if remember else None
     briefed = memory_from_env(engine) if memory else None
     gateways = live_gateways if replay is None else replay_gateways(replay)
-    saver = AsyncPostgresSaver.from_conn_string(db.libpq_url(), serde=checkpoint_serde())
-    async with saver as checkpointer:
-        await checkpointer.setup()
+    async with checkpoints(db.libpq_url()) as checkpointer:
         prometheus = os.environ.get("FIREBREAK_PROMETHEUS_URL", PROMETHEUS_URL)
         remediation = None
         if remediate:

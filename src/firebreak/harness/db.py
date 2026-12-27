@@ -35,6 +35,9 @@ from sqlalchemy import (
 )
 
 DEFAULT_URL = "postgresql+psycopg://firebreak:firebreak@127.0.0.1:5433/firebreak"
+# psycopg's default is 130 s, and on Windows a port nobody listens on isn't refused at once: a
+# worker that tries while the database is down would ignore the queue for that long
+CONNECT_TIMEOUT_S = 5
 
 # A run that hasn't ended, parked ones included: they come back to `running` when they wake
 OPEN_RUN = text("status IN ('queued', 'running', 'resumable', 'waiting_approval', 'waiting_timer')")
@@ -213,4 +216,8 @@ def libpq_url(database_url: str | None = None) -> str:
 
 
 def connect(database_url: str | None = None) -> Engine:
-    return create_engine(database_url or url(), pool_pre_ping=True)
+    return create_engine(
+        database_url or url(),
+        pool_pre_ping=True,
+        connect_args={"connect_timeout": CONNECT_TIMEOUT_S},
+    )

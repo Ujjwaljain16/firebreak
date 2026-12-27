@@ -14,8 +14,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal, NotRequired, TypedDict
 
+import psycopg
 from sqlalchemy import Engine, case, func, insert, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import OperationalError
 
 from firebreak.harness import db, run_events
 from firebreak.telemetry import metrics
@@ -25,6 +27,7 @@ HEARTBEAT_S = 20.0
 # A run whose worker keeps dying is given up: retrying it forever would spend without end
 MAX_ATTEMPTS = 3
 RETRY_S = 60.0  # before the second attempt; four times as long before each one after
+ENQUEUE_TRIES = 3
 
 type Terminal = Literal["completed", "escalated", "cancelled", "failed"]
 type Waiting = Literal["waiting_approval", "waiting_timer"]
@@ -93,13 +96,15 @@ def enqueue_once(
         )
         .returning(runs.c.id)
     )
+    open_run = select(runs.c.id).where(runs.c.group_key == group, runs.c.status.in_(OPEN))
     with engine.begin() as conn:
-        if conn.execute(statement).first() is not None:
-            return run_id, False
-        open_run = conn.execute(
-            select(runs.c.id).where(runs.c.group_key == group, runs.c.status.in_(OPEN))
-        ).scalar_one()
-    return open_run, True
+        for _ in range(ENQUEUE_TRIES):
+            if conn.execute(statement).first() is not None:
+                return run_id, False
+            # None if that run ended since the insert, which leaves the group free again
+            if (found := conn.execute(open_run).scalar_one_or_none()) is not None:
+                return found, True
+    raise RuntimeError(f"the open run of {group!r} kept ending as this alert was queued")
 
 
 def claim(engine: Engine, worker: str, *, lease_s: float = LEASE_S) -> Run | None:
@@ -305,12 +310,18 @@ class Outcome(TypedDict):
 type Execute = Callable[[Run], Awaitable[Outcome]]
 
 
+def _temporary(exc: Exception) -> bool:
+    """The model API is down or rate limited (`retryable`), or the database connection was
+    lost. The checkpointer raises psycopg's own error, everything else SQLAlchemy's."""
+    lost = isinstance(exc, (psycopg.OperationalError, OperationalError))
+    return lost or getattr(exc, "retryable", False)
+
+
 class Worker:
     """Claims runs one at a time and executes each under a heartbeated lease.
 
-    An exception from `execute` ends the run as `failed`, with the error as its reason. One
-    marked `retryable` (the model API is down or rate limited) puts the run back first, until
-    its attempts run out.
+    An exception from `execute` ends the run as `failed`, with the error as its reason. A
+    temporary one puts the run back first, until its attempts run out.
     """
 
     def __init__(
@@ -362,7 +373,7 @@ class Worker:
             outcome = await self._execute(run)
         except Exception as exc:
             reason = f"{type(exc).__name__}: {exc}"
-            if getattr(exc, "retryable", False) and run.attempts < self._max_attempts:
+            if _temporary(exc) and run.attempts < self._max_attempts:
                 wait_s = self._retry_s * 4 ** (run.attempts - 1)
                 log.warning("%s will be tried again in %.0f s: %s", run.id, wait_s, reason)
                 put_back(self._engine, run.id, self.name, wait_s=wait_s, reason=reason)

@@ -90,6 +90,19 @@ def test_a_resumed_run_keeps_what_it_already_spent() -> None:
         budget.reserve(1)
 
 
+def test_a_call_two_dead_attempts_both_sent_is_counted_once() -> None:
+    # A live model answers the same request at a different length each time. The second attempt
+    # went by the first one's count, so the third must too
+    prior = [(_call(100), "t1"), (_call(70), "t1")]
+    task = "t1"
+    budget = Budget(Sink(), prior=prior, tag=lambda: (1, task))
+    assert (budget.calls, budget.tokens) == (0, 0)  # not sent again yet
+    budget.append(_call(80))
+    assert (budget.calls, budget.tokens) == (1, 100)
+    task = "t2"
+    assert (budget.calls, budget.tokens) == (1, 100)
+
+
 def test_a_resumed_run_does_not_get_its_time_back() -> None:
     budget = Budget(Sink(), Limits(max_seconds=100), spent_s=100)
     assert "time budget spent" in (budget.exhausted() or "")

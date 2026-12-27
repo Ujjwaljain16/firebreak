@@ -117,3 +117,18 @@ async def test_a_task_killed_after_its_call_was_recorded_resumes_to_the_same_res
         await RunExecutor(queue, checkpointer, replay("multi-agent", crash_after_record=n))(run)
     outcome = await RunExecutor(queue, checkpointer, replay("multi-agent"))(run)
     assert outcome.get("diagnosis") == expected("multi-agent")
+
+
+@pytest.mark.parametrize("n", [1, 2, 6], ids=["lead", "first-investigator", "mid-fan-out"])
+async def test_a_run_killed_twice_resumes_to_the_same_result(
+    queue: Engine, checkpointer: AsyncPostgresSaver, n: int
+) -> None:
+    # The second attempt dies right after sending one of the first one's calls again, so the
+    # ledger holds that call twice. The Lead's next brief must still count it once
+    run = await start(queue, "multi-agent")
+    for crash_after_record in (n, 1):
+        gateways = replay("multi-agent", crash_after_record=crash_after_record)
+        with pytest.raises(Crash):
+            await RunExecutor(queue, checkpointer, gateways)(run)
+    outcome = await RunExecutor(queue, checkpointer, replay("multi-agent"))(run)
+    assert outcome.get("diagnosis") == expected("multi-agent")

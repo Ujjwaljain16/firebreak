@@ -2719,3 +2719,12 @@ No build step, and the CSP is as it was.
 - **Limits:**
   - A connection lost while a fix is being carried out still ends the run as `failed`, with its diagnosis kept.
   - A run that is cut off twice can still go wrong. The budget counts the calls it sends again a second time, so the Lead's prompt says more was used than it was, and a replayed run fails on it. That was so before this change, for a worker killed twice. The kill test kills each run once.
+
+## D-166: a call is counted once however many times its run died
+- **Context:** a task that runs again after a crash sends its first attempt's calls again, and the budget counts each of them once (D-069). It paired one earlier call with one repeat. Every attempt records its own calls, so after a second death the ledger held the same call twice, one of the two was never paired, and the Lead's brief said more had been used than was. A live run got a different prompt and a smaller budget. A replayed one failed with `CassetteMiss`.
+- **Decision:** when a run resumes, `Budget` keeps one of each call: same task, same request, same outcome. A task never sends the same request twice within one attempt, because every step adds to its conversation, so a second copy can only come from another attempt. The first copy is kept, because its tokens are what the second attempt counted.
+- **Unchanged:** a run killed once, and the `llm_calls` table, which still has a row for every call really made, so cost reporting sees them all (D-064).
+- **Evidence:**
+  - Tests: a team run killed twice, at three different points, ends with the recorded answer, and the budget alone counts a call from two dead attempts once. All fail on the old code.
+  - A team run killed twice at ten different points: 1 of 10 gave the recorded answer before, 10 of 10 after. Killed once: 10 of 10 both times.
+- **Limit:** the kill test (`poe test-chaos`) still kills each run once. Two deaths are covered in process only.

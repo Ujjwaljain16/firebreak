@@ -2698,3 +2698,9 @@ The M0 compatibility probe (2026-11-24) found that `langchain-mcp-adapters` 0.3.
 - `ui/app.js` signs in and routes; `run.js`, `runs.js` and `pages.js` hold one run, the list and the other pages. Leaving a run now also stops its replay, which used to keep drawing on the page that replaced it.
 
 No build step, and the CSP is as it was.
+
+## D-164: an alert is queued even if the open run ends as it arrives
+- **Context:** `enqueue_once` inserts a run unless the group has an open one, then looks up the open one. Each statement sees what is committed when it starts, so a run that ended between the two was in the way of the insert and gone for the lookup. The lookup raised, the webhook answered 500, and the alert wasn't stored.
+- **Decision:** when the lookup finds nothing, the group is free, so the insert is tried again, up to three times in the same transaction. After that it raises, and the sender can deliver the alert again.
+- **Instead of:** `ON CONFLICT DO UPDATE`, which would do it in one statement. It writes to the open run and locks it on every repeated alert, and a worker's claim skips locked runs.
+- **Evidence:** a test ends the open run right after the insert. The old code raises `NoResultFound`; now the alert gets a new run.

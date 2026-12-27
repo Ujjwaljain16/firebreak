@@ -25,6 +25,7 @@ HEARTBEAT_S = 20.0
 # A run whose worker keeps dying is given up: retrying it forever would spend without end
 MAX_ATTEMPTS = 3
 RETRY_S = 60.0  # before the second attempt; four times as long before each one after
+ENQUEUE_TRIES = 3
 
 type Terminal = Literal["completed", "escalated", "cancelled", "failed"]
 type Waiting = Literal["waiting_approval", "waiting_timer"]
@@ -93,13 +94,15 @@ def enqueue_once(
         )
         .returning(runs.c.id)
     )
+    open_run = select(runs.c.id).where(runs.c.group_key == group, runs.c.status.in_(OPEN))
     with engine.begin() as conn:
-        if conn.execute(statement).first() is not None:
-            return run_id, False
-        open_run = conn.execute(
-            select(runs.c.id).where(runs.c.group_key == group, runs.c.status.in_(OPEN))
-        ).scalar_one()
-    return open_run, True
+        for _ in range(ENQUEUE_TRIES):
+            if conn.execute(statement).first() is not None:
+                return run_id, False
+            # None if that run ended since the insert, which leaves the group free again
+            if (found := conn.execute(open_run).scalar_one_or_none()) is not None:
+                return found, True
+    raise RuntimeError(f"the open run of {group!r} kept ending as this alert was queued")
 
 
 def claim(engine: Engine, worker: str, *, lease_s: float = LEASE_S) -> Run | None:

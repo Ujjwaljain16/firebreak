@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
-from sqlalchemy import Engine, delete, text, update
+from sqlalchemy import Engine, delete, event, text, update
 
 from firebreak.harness import db, scheduler
 from firebreak.harness.run_events import RunEvents
@@ -168,6 +168,27 @@ async def test_a_parked_run_wakes_after_a_repeat_alert(queue: Engine) -> None:
 
     await Worker(queue, "w2", execute).run(until_empty=True)
     assert scheduler.get(queue, run_id).status == "completed"
+
+
+def test_an_alert_is_queued_when_the_open_run_ends_as_it_arrives(queue: Engine) -> None:
+    first, _ = scheduler.enqueue_once(queue, ALERT, "single-agent", "group")
+    inserts = 0
+
+    def end_the_first(_conn: Any, _cursor: Any, statement: str, *_: Any) -> None:
+        # Between the insert that found the group taken and the query for the run that has it
+        nonlocal inserts
+        if statement.startswith("INSERT INTO runs"):
+            inserts += 1
+            if inserts == 1:
+                assert scheduler.request_cancel(queue, first)
+
+    event.listen(queue, "after_cursor_execute", end_the_first)
+    try:
+        second, was_open = scheduler.enqueue_once(queue, ALERT, "single-agent", "group")
+    finally:
+        event.remove(queue, "after_cursor_execute", end_the_first)
+    assert (second != first, was_open) == (True, False)
+    assert scheduler.get(queue, second).status == "queued"
 
 
 async def test_a_worker_outlives_a_failed_claim(

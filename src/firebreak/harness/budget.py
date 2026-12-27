@@ -44,13 +44,15 @@ class Budget:
         task, which sees the budget as it was when its first attempt started (D-069)."""
         self._inner = inner
         self.limits = limits or Limits()
-        self._calls = len(prior)
-        self._tokens = sum(r.tokens for r, _ in prior)
+        # Every attempt records its own calls, so after two deaths the same call can be in `prior`
+        # twice. The first one is kept: its tokens are what the second attempt counted
+        once = {(task, r.request_hash, r.outcome): r.tokens for r, task in reversed(prior)}
+        self._calls = len(once)
+        self._tokens = sum(once.values())
         self._tag = tag
         self._pending: dict[str | None, list[tuple[str, str, int]]] = {}
-        for r, task in prior:
-            entry = (r.request_hash, r.outcome, r.tokens)
-            self._pending.setdefault(task, []).append(entry)
+        for (task, request, outcome), tokens in once.items():
+            self._pending.setdefault(task, []).append((request, outcome, tokens))
         self._held_calls = 0
         self._held_tokens = 0
         self._started = time.monotonic() - spent_s
